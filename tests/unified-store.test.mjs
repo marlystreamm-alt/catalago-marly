@@ -28,3 +28,11 @@ test("stock cards consolidate only interchangeable units, never different plans 
   assert.equal(groups[0].count, 2);
   assert.equal(groups[0].product.id, "oldest");
 });
+test("shop images fit without cropping, and out-of-stock products can be requested",async()=>{
+  const [storefront,customer,css]=await Promise.all(["src/components/customer/storefront.tsx","src/components/customer/customer-store.tsx","src/styles.css"].map(p=>readFile(new URL(`../${p}`,import.meta.url),"utf8")));
+  assert.match(css,/\.ma2-product-image-inner>img\{[^}]*object-fit:contain;object-position:center/);
+  assert.match(storefront,/manual\(product\)\|\|!available\?"Solicitar":"Comprar"/);
+  assert.match(storefront,/else await customerSubmit/);
+  assert.match(customer,/<Storefront embedded preview/);
+  assert.doesNotMatch(storefront,/Comprar con saldo/);
+});

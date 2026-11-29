@@ -35,7 +35,8 @@ import {Sheet,SheetContent,SheetHeader,SheetTitle,SheetDescription} from "@/comp
 import {useIsMobile} from "@/hooks/use-mobile";
 import {useMa2Appearance} from "@/hooks/use-ma2-appearance";
 import { StoreNotices } from "@/components/workspace/store-notices";
-import { Storefront } from "@/components/customer/storefront";
+import { Storefront, ProductCover } from "@/components/customer/storefront";
+import {storefrontLoad} from "@/lib/customer/storefront.functions";
 import { prepareGalleryImage } from "@/lib/gallery/image";
 import { AccessLoading } from "@/components/customer/access-loading";
 import { BusinessCover } from "@/components/catalog/business-cover";
@@ -159,6 +160,8 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
       setProductsError(err(e));
     }
   }, [slug]);
+  const [catalogImages,setCatalogImages]=useState<Record<string,string>>({});
+  useEffect(()=>{if(slug!=="ma2"||!data||data.mustChange||tab!=="tienda"||!sku)return;let active=true;void storefrontLoad().then(result=>{if(active)setCatalogImages(Object.fromEntries(result.products.map(p=>[p.key,p.image])));}).catch(()=>{});return()=>{active=false;};},[slug,Boolean(data),data?.mustChange,data?.priceTier,tab,sku]);
   useEffect(() => {
     if (data && !data.mustChange && (tab === "tienda" || tab === "inicio")) void loadProducts();
   }, [Boolean(data), data?.mustChange, data?.priceTier, tab, loadProducts]);
@@ -228,19 +231,15 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
   const productGrid = (list: Product[], limit?: number) => (
     <div className="buyer-product-grid">
       {groupProducts(list).slice(0, limit).map(({product: p, count}) => (
-        <article key={p.id} className="buyer-product">
-          <div className={`buyer-product-cover ${p.kind === "profile" ? "violet" : "aqua"}`}>
-            <span className="buyer-pill">
-              {p.kind === "profile" ? "👤 Perfil" : "📺 Cuenta completa"}
-            </span>
-            <h3>{p.name}</h3>
-          </div>
+        <article key={p.id} className="buyer-product ma2-shop-card">
+          <div className="p-4 pb-0"><ProductCover name={p.name} image={catalogImages[pricingKey(p.name,p.kind,p.months)]}/></div>
           <div className="p-4 space-y-3">
+            <h3 className="ma2-shop-title">{p.name}</h3>
             <p className="text-sm text-muted-foreground">
               {p.type} · {p.months} mes(es){p.expiresOn ? ` · vence ${p.expiresOn}` : ""}
             </p>
             <div className="flex items-center justify-between gap-2">
-              <strong className="text-xl text-primary">{money(p.priceCents / 100)}</strong>
+              <strong className="ma2-shop-price text-primary">{money(p.priceCents / 100)}</strong>
               <span className="text-xs font-semibold text-emerald-700">● {count} disponible{count === 1 ? "" : "s"}</span>
             </div>
             <Button
@@ -248,7 +247,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
               disabled={busy || Boolean(data?.mustChange)}
               onClick={() => void buy(p)}
             >
-              Comprar con saldo
+              Comprar
             </Button>
           </div>
         </article>
@@ -576,7 +575,9 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                     Ver todo →
                   </button>
                 </div>
-                {productsError ? (
+                {!shop.id ? (
+                  <Storefront embedded preview onSelect={(key,name)=>{setSku(key);setQuery(name);setKind("all");setTab("tienda");void loadProducts();}}/>
+                ) : productsError ? (
                   <p role="alert">{productsError}</p>
                 ) : products.length ? (
                   productGrid(products, 4)

@@ -407,6 +407,14 @@ body.ma2-appearance-active [role="dialog"],body.ma2-appearance-active [role="lis
 .ma2-brand-promo { background:linear-gradient(135deg,color-mix(in oklch,var(--ma2-wash-one,#cbf3f7) 42%,var(--card)),color-mix(in oklch,var(--ma2-wash-two,#ece1fa) 42%,var(--card)));color:var(--foreground);border:1px solid var(--border);border-radius:15px; }
 .dark .ma2-brand-promo { background:linear-gradient(135deg,color-mix(in oklch,var(--ma2-wash-one,#cbf3f7) 12%,var(--card)),color-mix(in oklch,var(--ma2-wash-two,#ece1fa) 12%,var(--card))); }
 .ma2-unified .ma2-product-cover{background:linear-gradient(135deg,color-mix(in oklch,var(--primary) 12%,var(--card)),color-mix(in oklch,var(--ma2-wash-two,#ece1fa) 35%,var(--card)));color:var(--primary)}
+.ma2-product-image{width:100%;aspect-ratio:2/1;position:relative;overflow:hidden;border-radius:14px;min-width:0;}
+.ma2-product-image-inner{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;}
+.ma2-product-image-inner>img{display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:center;}
+.ma2-shop-card{font-family:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.45;}
+.ma2-shop-title{font-weight:750;letter-spacing:-.035em;font-size:1.25rem;line-height:1.2;overflow-wrap:anywhere;}
+.ma2-shop-price{font-weight:800;font-size:1.5rem;letter-spacing:-.04em;font-variant-numeric:tabular-nums;line-height:1.2;}
+.ma2-shop-action{min-height:44px;letter-spacing:.01em;font-weight:700;}
+.ma2-shop-card select{font-size:.875rem;max-width:100%;min-width:0;}
 .ma2-unified .seller-logo img { border-radius:inherit; }
 @media(max-width:760px){.ma2-unified .buyer-top{min-height:58px;padding:7px 12px;gap:6px}.ma2-unified .buyer-top h1{font-size:12px}.ma2-unified .buyer-top .buyer-balance{padding:6px 9px;font-size:12px}.ma2-unified .buyer-top .seller-icon-button{width:30px;height:30px}.ma2-unified .buyer-top .seller-exit{padding:7px;}.ma2-unified .buyer-top .buyer-header-label{font-size:9px}.ma2-unified .buyer-content{padding:24px 14px 50px}}
 .ma2-unified .buyer-balance { background:color-mix(in oklch,var(--primary) 13%,var(--card)); color:var(--primary); border-color:color-mix(in oklch,var(--primary) 20%,var(--border)); }
