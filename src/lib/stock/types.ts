@@ -14,6 +14,8 @@ export type StockItem = {
   username: string;
   password: string;
   profilePin: string;
+  profileName?: string;
+  providerExpiresOn?: string | null;
   panelUrl: string;
   panelUsername: string;
   panelPassword: string;
