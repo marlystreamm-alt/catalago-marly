@@ -235,27 +235,16 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
   const closeSection=()=>{setSku("");setQuery("");setKind("all");setError("");setMenu(false);navigationHistory.current=[];currentTab.current="inicio";setTabState("inicio");window.scrollTo({top:0});};
   const backSection=()=>{if(tab==="tienda"&&sku){setSku("");setQuery("");setKind("all");setError("");return;}const previous=navigationHistory.current.pop()??"inicio";currentTab.current=previous;setTabState(previous);setSku("");setQuery("");setError("");setMenu(false);window.scrollTo({top:0});};
   const productGrid = (list: Product[], limit?: number) => (
-    <div className="buyer-product-grid">
+    <div className="ma2-shop-grid">
       {groupProducts(list).slice(0, limit).map(({product: p, count}) => (
-        <article key={p.id} className="buyer-product ma2-shop-card">
-          <div className="p-4 pb-0"><ProductCover name={p.name} image={catalogImages[pricingKey(p.name,p.kind,p.months)]}/></div>
-          <div className="p-4 space-y-3">
-            <h3 className="ma2-shop-title">{p.name}</h3>
-            <p className="text-sm text-muted-foreground">
-              {p.type} · {p.months} mes(es){p.expiresOn ? ` · vence ${p.expiresOn}` : ""}
-            </p>
-            <div className="flex items-center justify-between gap-2">
-              <strong className="ma2-shop-price text-primary">{money(p.priceCents / 100)}</strong>
-              <span className="text-xs font-semibold text-emerald-700">● {count} disponible{count === 1 ? "" : "s"}</span>
-            </div>
-            <Button
-              className="w-full"
-              disabled={busy || Boolean(data?.mustChange)}
-              onClick={() => void buy(p)}
-            >
-              Comprar
-            </Button>
-          </div>
+        <article key={p.id} className="seller-card ma2-shop-card flex min-w-0 flex-col gap-3">
+          <ProductCover name={p.name} image={catalogImages[pricingKey(p.name,p.kind,p.months)]}/>
+          <h3 className="ma2-shop-title ma2-card-name">{p.name}</h3>
+          <div className="ma2-card-plan"><span className="ma2-card-plan-label">{p.type} · {p.months} {p.months===1?"mes":"meses"}</span></div>
+          {p.expiresOn&&<p className="text-xs text-muted-foreground">Vence {p.expiresOn}</p>}
+          <p className="ma2-card-delivery">Entrega inmediata · {count} disponible{count === 1 ? "" : "s"}</p>
+          <strong className="ma2-shop-price mt-auto text-primary">{money(p.priceCents / 100)}</strong>
+          <button type="button" className="ma2-shop-action ma2-card-action rounded-xl bg-primary text-primary-foreground disabled:opacity-50" disabled={busy || Boolean(data?.mustChange)} onClick={() => void buy(p)}>Comprar</button>
         </article>
       ))}
     </div>
