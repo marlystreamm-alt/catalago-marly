@@ -555,9 +555,6 @@ function CatalogPage() {
               </div>
               <div className="flex flex-wrap items-center gap-2 [&_button]:rounded-xl">
                 {["clientes","revendedores"].includes(catalog.id) && <Button asChild size="sm" variant="outline"><a href={mainStoreLink("inicio")}>Mi cuenta</a></Button>}
-                <Button asChild size="sm" variant="ghost">
-                  <a href="/plataforma">Quiero mi propia tienda</a>
-                </Button>
                 <SessionAccess
                   onShowCatalog={() => setHomeView(false)}
                   onAddService={openNew}

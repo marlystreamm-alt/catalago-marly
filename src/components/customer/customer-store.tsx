@@ -49,7 +49,7 @@ import { mainStoreLink, type MainStoreView } from "@/lib/catalog/links";
 import { pricingKey } from "@/lib/customer/pricing";
 import { groupProducts } from "@/lib/customer/group-products";
 import { money, phoneNumber, STATUS } from "@/lib/workspace/model";
-import {customerIdentityOptions,customerRequestRecovery} from "@/lib/customer/identity.functions";
+import {customerIdentityOptions,customerRequestActivation,customerRequestRecovery} from "@/lib/customer/identity.functions";
 import {isCyberdocLogin} from "@/lib/customer/identity-policy";
 import {
   customerShopInfo,
@@ -105,6 +105,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
   useEffect(()=>{if(slug!=="ma2")return;let active=true;void (async()=>{const v=await customerIdentityOptions().catch(()=>({google:false,email:true}));const google=v.google||await (await import("@/lib/customer/identity-client")).customerGoogleAvailable();if(active)setIdentityOptions({...v,google});})();return()=>{active=false;};},[slug]);
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
+    [activationSent, setActivationSent] = useState(false),
     [name, setName] = useState(""),
     [wa, setWa] = useState(""),
     [confirmation, setConfirmation] = useState(""),
@@ -278,7 +279,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
       </main>
     );
   if (loading || !shop) return <AccessLoading/>;
-  const renderClientMenu=()=>data?<nav className="ma2-client-menu space-y-1" aria-label="Panel de cliente"><div className="rounded-2xl bg-card border p-3 mb-4"><div className="flex items-center gap-2"><span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/15 font-bold text-primary">{data.name.slice(0,1).toUpperCase()}</span><div className="min-w-0"><strong className="block truncate">{data.name}</strong><span className="block truncate text-xs text-muted-foreground">{data.email}</span></div></div><p className="mt-3 text-xs text-muted-foreground">Saldo disponible</p><strong className="text-xl text-primary">{money(data.balance)}</strong></div><p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Mi cuenta</p>{tabs.map(([key,label,Icon])=><button key={key} className={tab===key?"active":""} aria-current={tab===key?"page":undefined} disabled={data.mustChange&&key!=="cuenta"} onClick={()=>{setTab(key);if(key==="tienda"){setSku("");setQuery("");setKind("all");}if(key==="reportes")setReportKind("reports");if(key==="ayuda")setReportKind("questions");setMenu(false);setError("");window.scrollTo({top:0,behavior:"instant"});}}><Icon className="size-4"/>{label}</button>)}<a href={support} target="_blank" rel="noopener noreferrer"><LifeBuoy className="size-4"/> Ayuda por WhatsApp</a><a href="/plataforma"><ShoppingBag className="size-4"/>Quiero mi propia tienda</a></nav>:null;
+  const renderClientMenu=()=>data?<nav className="ma2-client-menu space-y-1" aria-label="Panel de cliente"><div className="rounded-2xl bg-card border p-3 mb-4"><div className="flex items-center gap-2"><span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/15 font-bold text-primary">{data.name.slice(0,1).toUpperCase()}</span><div className="min-w-0"><strong className="block truncate">{data.name}</strong><span className="block truncate text-xs text-muted-foreground">{data.email}</span></div></div><p className="mt-3 text-xs text-muted-foreground">Saldo disponible</p><strong className="text-xl text-primary">{money(data.balance)}</strong></div><p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Mi cuenta</p>{tabs.map(([key,label,Icon])=><button key={key} className={tab===key?"active":""} aria-current={tab===key?"page":undefined} disabled={data.mustChange&&key!=="cuenta"} onClick={()=>{setTab(key);if(key==="tienda"){setSku("");setQuery("");setKind("all");}if(key==="reportes")setReportKind("reports");if(key==="ayuda")setReportKind("questions");setMenu(false);setError("");window.scrollTo({top:0,behavior:"instant"});}}><Icon className="size-4"/>{label}</button>)}<a href={support} target="_blank" rel="noopener noreferrer"><LifeBuoy className="size-4"/> Ayuda por WhatsApp</a></nav>:null;
   return (
     <main
       className="buyer-app seller-app ma2-unified"
@@ -359,9 +360,6 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
             <p className="text-muted-foreground">Compra servicios y consulta tus entregas desde tu cuenta.</p>
             <BusinessCover appearance={normalizeAppearance(shop.appearance)} name={shop.name} />
             {!shop.id && <StoreNotices />}
-            {shop.id&&<a className="text-sm text-primary underline" href="/plataforma">
-              ¿Tienes un negocio? Contrata tu propia tienda
-            </a>}
           </section>
           <form
             className="seller-card ma2-login-card space-y-4"
@@ -369,6 +367,11 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
               e.preventDefault();
               void action(async () => {
                 if (mode === "register") {
+                  if (!shop.id) {
+                    await customerRequestActivation({ data: { email } });
+                    setActivationSent(true);
+                    return;
+                  }
                   if (password !== confirmation) throw new Error("Las contraseñas no coinciden");
                   await customerSignUp({ data: { slug, email, password, name, whatsapp: wa } });
                 } else {
@@ -407,7 +410,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
             }}
           >
             <h2 className="text-xl font-bold">{mode === "register" ? "Crea tu cuenta" : "Bienvenido de nuevo"}</h2>
-            {mode === "register" ? (
+            {mode === "register" && shop.id ? (
               <>
                 <label className="seller-field">
                   <span>Tu nombre</span>
@@ -440,10 +443,10 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                 autoComplete="username"
                 maxLength={254}
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => { setEmail(e.target.value); setActivationSent(false); }}
               />
             </label>
-            <label className="seller-field">
+            {(mode === "login" || shop.id) && <label className="seller-field">
               <span>Contraseña</span>
               <div className="relative"><Input
                 required
@@ -455,8 +458,8 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               /><button type="button" className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-muted-foreground" aria-label={showLoginPassword?"Ocultar contraseña":"Mostrar contraseña"} onClick={()=>setShowLoginPassword(v=>!v)}>{showLoginPassword?<EyeOff className="size-4"/>:<Eye className="size-4"/>}</button></div>
-            </label>
-            {mode === "register" ? (
+            </label>}
+            {mode === "register" && shop.id ? (
               <>
                 <p className="text-xs text-muted-foreground">
                   Al menos 10 caracteres con letras y números.
@@ -479,14 +482,17 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                 {error}
               </p>
             ) : null}
+            {mode === "register" && !shop.id && activationSent && (
+              <p role="status" className="text-sm">Revisa tu correo para activar tu cuenta.</p>
+            )}
             <Button disabled={busy} className="w-full">
               {busy
                 ? "Procesando…"
                 : mode === "register"
-                  ? "Crear cuenta y entrar"
+                  ? shop.id ? "Crear cuenta y entrar" : "Enviar enlace de activación"
                   : "Entrar"}
             </Button>
-            <p className="text-center text-sm text-muted-foreground">{mode==="register"?"¿Ya tienes cuenta?":"¿Todavía no tienes cuenta?"} <button type="button" className="font-bold text-primary underline-offset-4 hover:underline" onClick={()=>{setMode(mode==="register"?"login":"register");setPassword("");setConfirmation("");setShowLoginPassword(false);setError("");}}>{mode==="register"?"Entrar":"Regístrate aquí"}</button></p>
+            <p className="text-center text-sm text-muted-foreground">{mode==="register"?"¿Ya tienes cuenta?":"¿Todavía no tienes cuenta?"} <button type="button" className="font-bold text-primary underline-offset-4 hover:underline" onClick={()=>{setMode(mode==="register"?"login":"register");setActivationSent(false);setPassword("");setConfirmation("");setShowLoginPassword(false);setError("");}}>{mode==="register"?"Entrar":"Regístrate aquí"}</button></p>
             {!shop.id && mode === "login" && (
               <Button type="button" variant="ghost" className="w-full" disabled={busy} onClick={() => openRecovery()}>
                 Olvidé mi contraseña
@@ -502,11 +508,6 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
             >
               ¿Necesitas ayuda? Contactar soporte
             </a>
-            {!shop.id && (
-              <Button className="w-full" variant="outline" asChild>
-                <a href="/plataforma">Quiero mi propia tienda</a>
-              </Button>
-            )}
           </form>
         </div>
       ) : (

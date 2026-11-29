@@ -7,6 +7,79 @@ const password=z.string().min(10,"Usa al menos 10 caracteres").max(128).refine(v
 const ops=()=>import("@/lib/workspace/operations.server"),customer=()=>import("./customer.server");
 const neutral={ok:true as const};
 
+export const customerRequestActivation = createServerFn({ method: "POST" })
+  .validator((value: unknown) => z.object({ email }).parse(value))
+  .handler(async ({ data }) => {
+    const c = await customer();
+    await c.customerThrottle("customer-activation-mail", data.email, 3);
+    if (!eligibleIdentityEmail(data.email, (await import("./main-admin.server")).mainAdminEmail())) return neutral;
+    const { error } = await (await ops()).opsDB().auth.signInWithOtp({
+      email: data.email,
+      options: { shouldCreateUser: true, emailRedirectTo: CUSTOMER_IDENTITY_CALLBACK },
+    });
+    if (error) throw new Error("No se pudo enviar el correo. Intenta más tarde.");
+    return neutral;
+  });
+
+export const customerEmailLinkMode = createServerFn({ method: "POST" })
+  .validator((value: unknown) => z.object({ accessToken: token }).parse(value))
+  .handler(async ({ data }) => {
+    const identity = await (await import("./identity.server")).verifiedCustomerIdentity(data.accessToken, "otp");
+    const result = await (await ops()).opsDB().from("ma2_customer_accounts")
+      .select("activation_pending").is("business_id", null).eq("email", identity.email).maybeSingle();
+    if (result.error) throw new Error("No se pudo comprobar el enlace de correo.");
+    return { mode: !result.data ? "register" as const : "reset" as const, activating: !result.data || result.data.activation_pending };
+  });
+
+export const customerActivateFromLink = createServerFn({ method: "POST" })
+  .validator((value: unknown) => z.object({
+    accessToken: token,
+    password,
+    name: z.string().trim().max(100),
+    whatsapp: z.string().max(25),
+  }).parse(value))
+  .handler(async ({ data }) => {
+    const identity = await (await import("./identity.server")).verifiedCustomerIdentity(data.accessToken, "otp");
+    const c = await customer();
+    await c.customerThrottle("customer-activation", identity.email, 8);
+    const s = await ops();
+    const db = s.opsDB();
+    const existing = await db.from("ma2_customer_accounts").select("id")
+      .is("business_id", null).eq("email", identity.email).maybeSingle();
+    if (existing.error) throw new Error("No se pudo comprobar el acceso.");
+    if (existing.data) throw new Error("Este correo ya tiene acceso. Entra o usa Olvidé mi contraseña.");
+    const { validFullName } = await import("@/lib/workspace/model");
+    const { normalizedClientPhone } = await import("./remember-client.server");
+    const phone = normalizedClientPhone(data.whatsapp);
+    if (!phone || !validFullName(data.name)) throw new Error("Escribe tu nombre completo y un teléfono válido con lada.");
+    const contacts = (await s.readRecords("clients")).filter(record =>
+      !record.data.shopId || record.data.shopId === "main",
+    );
+    const emailMatches = contacts.filter(record => record.data.email?.trim().toLowerCase() === identity.email);
+    const phoneMatches = contacts.filter(record => normalizedClientPhone(record.data.whatsapp || "") === phone);
+    const match = emailMatches[0];
+    if (emailMatches.length > 1 || phoneMatches.some(record => record.id !== match?.id) ||
+        (match && (match.status !== "active" || (match.data.whatsapp && phoneMatches.length === 0)))) {
+      throw new Error("Tu historial requiere revisión administrativa. Solicita que vinculen tu correo a tu ficha.");
+    }
+    const p = await import("./password.server");
+    const salt = p.customerSalt();
+    const payload = match ? null : await (await import("@/lib/deliveries/deliveries.server"))
+      .encryptPayload({ email: identity.email, whatsapp: phone, shopId: "main" });
+    const result = await db.rpc("ma2_customer_activate_email", {
+      p_client: match?.id ?? null,
+      p_version: match?.version ?? null,
+      p_email: identity.email,
+      p_session: identity.sessionId,
+      p_hash: await p.customerHash(data.password, salt),
+      p_salt: salt,
+      p_name: data.name,
+      p_payload: payload,
+    });
+    if (result.error || !result.data) throw new Error("No se pudo activar. Si tu correo ya está vinculado, recupera tu acceso.");
+    return neutral;
+  });
+
 export const customerRequestRecovery=createServerFn({method:"POST"}).validator((v:unknown)=>z.object({email}).parse(v)).handler(async({data})=>{
  const c=await customer(),db=(await ops()).opsDB();
  await c.customerThrottle("customer-recovery",data.email,3);
@@ -33,7 +106,7 @@ export const customerResetFromLink=createServerFn({method:"POST"}).validator((v:
  return neutral;
 });
 
-export const customerGoogleAccess=createServerFn({method:"POST"}).validator((v:unknown)=>z.object({accessToken:token,currentPassword:z.string().max(128).optional(),name:z.string().trim().max(100).optional(),whatsapp:z.string().max(25).optional()}).parse(v)).handler(async({data})=>{
+export const customerGoogleAccess=createServerFn({method:"POST"}).validator((v:unknown)=>z.object({accessToken:token,currentPassword:z.string().max(128).optional()}).parse(v)).handler(async({data})=>{
  const c=await customer(),s=await ops(),db=s.opsDB();
  const identity=await (await import("./identity.server")).verifiedCustomerIdentity(data.accessToken,"oauth");
  await c.customerThrottle("customer-google",identity.email,10);
@@ -43,17 +116,10 @@ export const customerGoogleAccess=createServerFn({method:"POST"}).validator((v:u
  if(a&&(!a.active||a.access_mode!=="normal"||(a.identity_user_id&&a.identity_user_id!==identity.subject)))throw Error("Esta cuenta no admite acceso con Google");
  if(a){const record=await s.readRecord(a.client_id);if(record.module!=="clients"||record.status!=="active")throw Error("Tu acceso está suspendido");}
  if(a&&!a.identity_user_id&&!data.currentPassword)return {status:"link" as const,email:identity.email};
- if(!a&&(!data.name||!data.whatsapp))return {status:"register" as const,email:identity.email,name:identity.name};
+ if(!a)throw Error("Para activar tu cuenta, regístrate con tu correo electrónico.");
  const p=await import("./password.server");
- let salt="",hash="",payload="";
- if(a&&!a.identity_user_id&&!(await p.customerMatches(data.currentPassword||"",a.salt,a.password_hash)))throw Error("La contraseña no es correcta. Puedes restablecerla por correo.");
- if(!a){
-  const {validFullName,validWhatsApp,phoneNumber}=await import("@/lib/workspace/model");
-  if(!validFullName(data.name||"")||!validWhatsApp(data.whatsapp||""))throw Error("Escribe tu nombre completo y WhatsApp con lada");
-  salt=p.customerSalt();hash=await p.customerHash(crypto.randomUUID()+crypto.randomUUID(),salt);
-  payload=await (await import("@/lib/deliveries/deliveries.server")).encryptPayload({email:identity.email,whatsapp:phoneNumber(data.whatsapp!),shopId:"main"});
- }
- const r=await db.rpc("ma2_customer_google_verified",{p_email:identity.email,p_subject:identity.subject,p_session:identity.sessionId,p_current_hash:a&&!a.identity_user_id?a.password_hash:null,p_name:a?null:data.name,p_hash:hash,p_salt:salt,p_payload:payload});
+ if(!a.identity_user_id&&!(await p.customerMatches(data.currentPassword||"",a.salt,a.password_hash)))throw Error("La contraseña no es correcta. Puedes restablecerla por correo.");
+ const r=await db.rpc("ma2_customer_google_verified",{p_email:identity.email,p_subject:identity.subject,p_session:identity.sessionId,p_current_hash:a.identity_user_id?null:a.password_hash,p_name:null,p_hash:"",p_salt:"",p_payload:""});
  if(r.error||!r.data)throw Error("No se pudo completar el acceso. Vuelve a iniciar sesión con Google.");
  await c.customerSession(String(r.data));return {status:"ok" as const};
 });

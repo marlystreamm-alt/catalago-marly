@@ -45,7 +45,7 @@ import {
   opsImportClients,
 } from "@/lib/workspace/operations.functions";
 import { getSavedCode } from "@/lib/notify/client";
-import { customerContactTier } from "@/lib/customer/manage.functions";
+import { customerContactTier, customerManageInvite } from "@/lib/customer/manage.functions";
 import { ContactPhoneInput } from "./contact-phone-input";
 import { copyText } from "@/lib/browser/clipboard";
 export const errorText = (e: unknown) =>
@@ -286,6 +286,21 @@ export function ResourcePanel({
                       }}>
                       <option value="retail">Cliente</option><option value="reseller">Revendedor</option>
                     </select></label>}
+                    {(!r.data.shopId || r.data.shopId === "main") && r.status === "active" && (
+                      <Button size="sm" variant="outline" disabled={busy} onClick={async () => {
+                        const email = window.prompt("Correo para activar la ficha de " + r.title, r.data.email || "")?.trim();
+                        if (!email) return;
+                        setBusy(true);
+                        try {
+                          await customerManageInvite({ data: { code: getSavedCode(), clientId: r.id, email } });
+                          toast.success("Enlace de activación enviado por correo");
+                        } catch (error) {
+                          toast.error(errorText(error));
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}>Autorizar acceso por correo</Button>
+                    )}
                     {onAssign ? <Button size="sm" disabled={busy || r.status !== "active"} onClick={() => onAssign(r.id)}>Asignar cuenta</Button> : null}
                     <Button size="sm" variant="outline" onClick={() => onWallet?.(r.id)}>
                       Saldo / crédito

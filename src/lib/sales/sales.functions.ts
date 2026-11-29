@@ -100,7 +100,10 @@ export const salesSaveConfig = createServerFn({ method: "POST" })
     return c;
   });
 
+const publicContractingVisible = false;
+
 export const salesGetPublicConfig = createServerFn({ method: "GET" }).handler(async () => {
+  if (!publicContractingVisible) return { enabled: false, plans: [], paymentInstructions: "" };
   const c = await loadConfig();
   return {
     enabled: c.enabled,
@@ -137,6 +140,7 @@ export const salesCreateRequest = createServerFn({ method: "POST" })
       .parse(v),
   )
   .handler(async ({ data }) => {
+    if (!publicContractingVisible) throw new Error("La contratación pública no está disponible");
     const c = await loadConfig();
     if (!c.enabled) throw new Error("Las contrataciones todavía no están habilitadas");
     const { normalizeShopWhatsApp, shopRequestId } = await import("./shop-request-identity.server");

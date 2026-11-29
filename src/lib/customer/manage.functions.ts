@@ -87,7 +87,7 @@ export const mainClientHistory = createServerFn({method:"POST"})
     const ctx=await context(data),db=ctx.s.opsDB();
     const page=async(build:(from:number)=>PromiseLike<{data:any[]|null;error:unknown}>)=>{const rows:any[]=[];for(let from=0;;from+=1000){const result=await build(from);if(result.error)throw new Error("No se pudo cargar el historial de clientes");rows.push(...(result.data||[]));if((result.data?.length||0)<1000)return rows;}};
     const [accounts,purchases,stock,released,orders]=await Promise.all([
-      page(from=>db.from("ma2_customer_accounts").select("id,client_id,email,active,must_change,price_tier").is("business_id",null).order("id").range(from,from+999)),
+      page(from=>db.from("ma2_customer_accounts").select("id,client_id,email,active,must_change,price_tier,activation_pending").is("business_id",null).order("id").range(from,from+999)),
       page(from=>db.from("ma2_customer_orders").select("id,client_id,stock_id,title,amount_cents,expires_on,created_at").is("business_id",null).order("id").range(from,from+999)),
       page(from=>db.from("stock_items").select("id,platform,account_type,client_whatsapp,client_name,delivered_on,expires_on,sale_price,related_order_id,status").is("business_id",null).not("delivered_on","is",null).order("id").range(from,from+999)),
       page(from=>db.from("ma2_released_stock_sales").select("id,stock_id,platform,account_type,client_whatsapp,client_name,delivered_on,expires_on,sale_price").is("business_id",null).order("id").range(from,from+999)),
@@ -152,6 +152,7 @@ export const customerManageReset = createServerFn({ method: "POST" })
       p = await import("./password.server"),
       salt = p.customerSalt(),
       password = "MA2-" + crypto.randomUUID().replaceAll("-", "").slice(0, 20);
+    if (a.activation_pending) throw new Error("El cliente debe activar su acceso por correo");
     const r = await ctx.s
       .opsDB()
       .from("ma2_customer_accounts")
@@ -195,25 +196,45 @@ export const customerManageInvite = createServerFn({ method: "POST" })
         : Boolean(client.data.shopId && client.data.shopId !== "main"))
     )
       throw new Error("Cliente no disponible en esta tienda");
-    const p = await import("./password.server"),
-      salt = p.customerSalt(),
-      password = "MA2-" + crypto.randomUUID().replaceAll("-", "").slice(0, 20);
-    const r = await ctx.s
-      .opsDB()
-      .from("ma2_customer_accounts")
-      .insert({
+    if (ctx.business) throw new Error("La activación por correo corresponde a Mi tienda MA²");
+    const { CUSTOMER_IDENTITY_CALLBACK, eligibleIdentityEmail } = await import("./identity-policy");
+    if (!eligibleIdentityEmail(data.email, (await import("./main-admin.server")).mainAdminEmail())) {
+      throw new Error("El correo no está disponible para activar clientes");
+    }
+    const contacts = await ctx.s.readRecords("clients");
+    const registeredEmail = client.data.email?.trim().toLowerCase();
+    if ((registeredEmail && registeredEmail !== data.email) || contacts.some(record =>
+      record.id !== client.id && (!record.data.shopId || record.data.shopId === "main") &&
+      record.data.email?.trim().toLowerCase() === data.email
+    )) throw new Error("Revisa el correo registrado y los contactos que lo utilizan antes de autorizar");
+
+    const db = ctx.s.opsDB();
+    const current = await db.from("ma2_customer_accounts")
+      .select("email,active,activation_pending").eq("client_id", client.id).maybeSingle();
+    if (current.error) throw new Error("No se pudo comprobar el acceso del cliente");
+    if (current.data && (!current.data.activation_pending || !current.data.active || current.data.email !== data.email)) {
+      throw new Error("La ficha ya tiene acceso asignado. Revisa la cuenta existente");
+    }
+    await (await import("./customer.server")).customerThrottle("admin-activation-mail", data.email, 3);
+    if (!current.data) {
+      const p = await import("./password.server");
+      const salt = p.customerSalt();
+      const result = await db.from("ma2_customer_accounts").insert({
         client_id: client.id,
-        business_id: ctx.business,
         email: data.email,
         salt,
-        password_hash: await p.customerHash(password, salt),
+        password_hash: await p.customerHash(crypto.randomUUID() + crypto.randomUUID(), salt),
         must_change: true,
+        activation_pending: true,
       });
-    if (r.error)
-      throw new Error(
-        "El cliente o correo ya tienen acceso. Usa Recuperar acceso para una cuenta existente",
-      );
-    return { password };
+      if (result.error) throw new Error("No se pudo autorizar. Revisa si el correo ya está asignado a otro cliente");
+    }
+    const sent = await db.auth.signInWithOtp({
+      email: data.email,
+      options: { shouldCreateUser: true, emailRedirectTo: CUSTOMER_IDENTITY_CALLBACK },
+    });
+    if (sent.error) throw new Error("La ficha quedó autorizada. Reintenta el envío del correo.");
+    return { ok: true };
   });
 export const customerManageReply = createServerFn({ method: "POST" })
   .validator((v: unknown) =>

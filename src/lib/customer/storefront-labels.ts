@@ -12,7 +12,7 @@ export function storefrontVariantLabel(product:Variant,family:string) {
   else if(normalize(family)==="hbo max")plan=plan.replace(/^(?:hbo(?:\s+max)?|max)\s*/i,"");
   else if(normalize(plan)===normalize(family))plan="";
   else if(plan.toLowerCase().startsWith(family.toLowerCase()+" "))plan=plan.slice(family.length).trim();
-  const kind=product.kind==="complete"?"Completa":product.kind==="profile"?"Perfil":"";
+  const kind=/^microsoft(?: 365)?$/i.test(family)?"Links":product.kind==="complete"?"Completa":product.kind==="profile"?"Perfil":"";
   return [plan,kind,duration].filter(Boolean).join(" · ")||family;
 }
 
