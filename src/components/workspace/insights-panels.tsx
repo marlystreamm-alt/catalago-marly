@@ -59,9 +59,9 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
       (r) =>
         (sales ? (!parents.has(r.id) && r.accountType!=="split_parent" && r.status!=="available") :
           (Boolean(r.clientName || r.deliveredOn) || (r.status==="expired" && !parents.has(r.id) && r.accountType!=="split_parent") || r.status==="review" || Boolean(r.expiresOn && r.expiresOn<=today))) &&
-        `${r.platform} ${stockPlatform(r.platform).label} ${r.clientName} ${r.clientWhatsapp}`
+        `${r.platform} ${stockPlatform(r.platform).label} ${r.clientName} ${r.clientWhatsapp} ${r.username||""}`
           .toLowerCase()
-          .includes(query.toLowerCase()),
+          .includes(query.trim().toLowerCase()),
     );
   const tone=(r:StockItem)=>r.status==="expired" && !parents.has(r.id) && r.accountType!=="split_parent"?"expired":renewalTone(daysRemaining(r.expiresOn,today),limits);
   const isReview=(r:StockItem)=>r.status==="review"&&tone(r)!=="expired";
