@@ -117,6 +117,8 @@ const blank = (): StockItem => ({
   username: "",
   password: "",
   profilePin: "",
+  profileName: "",
+  providerExpiresOn: null,
   panelUrl: "",
   panelUsername: "",
   panelPassword: "",
@@ -340,7 +342,7 @@ export function StockManagerDialog({
       .filter(x=>kindFilter==="all"||x.stockKind===kindFilter)
       .filter(x=>!familyFilter||platformFamily(x.platform)===familyFilter)
       .filter(x=>!providerFilter||x.provider?.trim()===providerFilter)
-      .filter((x) => !needle || `${x.platform} ${stockPlatform(x.platform).label} ${x.username} ${x.clientName} ${x.clientWhatsapp} ${x.provider||""} ${x.profilePin||""} ${x.expiresOn || ""}`.toLowerCase().includes(needle))
+      .filter((x) => !needle || `${x.platform} ${stockPlatform(x.platform).label} ${x.username} ${x.clientName} ${x.clientWhatsapp} ${x.provider||""} ${x.profileName||""} ${x.expiresOn || ""} ${x.providerExpiresOn||""}`.toLowerCase().includes(needle))
       .sort((a, b) => {
         const ad = a.expiresOn ? new Date(a.expiresOn).getTime() : Number.MAX_SAFE_INTEGER;
         const bd = b.expiresOn ? new Date(b.expiresOn).getTime() : Number.MAX_SAFE_INTEGER;
@@ -515,7 +517,8 @@ export function StockManagerDialog({
       `${x.platform}`,
       x.username ? `✉️ Correo: ${x.username}` : "",
       x.password ? `🔑 Contraseña: ${x.password}` : "",
-      x.profilePin ? `👤 Perfil / PIN: ${x.profilePin}` : "",
+      x.profileName ? `👤 Perfil: ${x.profileName}` : "",
+       x.profilePin ? `🔑 PIN: ${x.profilePin}` : "",
       x.panelUrl ? `🔗 Link: ${x.panelUrl}` : "",
       x.panelUsername ? `👤 Usuario: ${x.panelUsername}` : "",
       x.panelPassword ? `🔑 Contraseña: ${x.panelPassword}` : "",
@@ -753,7 +756,8 @@ export function StockManagerDialog({
                 const statusText = isExpired(x) ? "Caducada" : isContainer(x) ? "Dividida en perfiles · vigente" : x.status==="available"&&admin&&!availableIds.has(x.id)?"Datos incompletos":x.status === "review" ? "Validar cuenta" : ["assigned", "expiring"].includes(x.status) && d !== null && d <= 7 && d >= 0 ? `Por vencer · ${d === 0 ? "hoy" : `${d}d`}` : STOCK_STATUS_LABELS[x.status];
                 const platform = <><StockPlatformMark name={stockPlatform(x.platform).label} /><span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{stockPlatform(x.platform).label}</span>
-                  <span className="block text-xs font-medium text-muted-foreground">{x.stockKind === "profile" ? (x.parentStockId?`Perfil ${children.findIndex(child=>child.id===x.id)+1}`:"Perfil") : "Completa"}{x.clientName?` · ${x.clientName}`:""}</span>
+                  <span className="block text-xs font-medium text-muted-foreground">{x.stockKind === "profile" ? (x.profileName|| (x.parentStockId?`Perfil ${children.findIndex(child=>child.id===x.id)+1}`:"Perfil")) : "Completa"}{x.clientName?` · ${x.clientName}`:""}</span>
+                  {x.providerExpiresOn&&<span className={`block text-xs ${x.providerExpiresOn<businessToday()?"text-red-600 font-semibold":"text-muted-foreground"}`}>Proveedor: {x.providerExpiresOn}</span>}
                 </span></>;
                 const status = <span className="flex shrink-0 items-center gap-1.5 text-xs">
                   <span className={`size-2 shrink-0 rounded-full ${statusDot(x)}`} />{statusText}
@@ -786,7 +790,7 @@ export function StockManagerDialog({
                 if(!root||!children.length)return matched.map(renderUnit);
                 return <details key={rootId} className="seller-disclosure !rounded-none !border-x-0 !border-t-0">
                   <summary><StockPlatformMark name={stockPlatform(root.platform).label}/><span className="min-w-0 flex-1"><strong className="block text-sm">{stockPlatform(root.platform).label}</strong><span className="block truncate text-xs text-muted-foreground">{root.username}</span><span className="block text-xs">{children.filter(x=>availableIds.has(x.id)).length} de {children.length} perfiles disponibles</span></span></summary>
-                  <div className="seller-disclosure-body space-y-2"><p className="text-xs text-muted-foreground">{root.provider} · Vence: {root.expiresOn||"Sin fecha"}</p><Button size="sm" variant="outline" onClick={()=>setToolsItem(root)}>Datos de la cuenta</Button>{units.length?units.map(renderUnit):<p className="text-xs text-muted-foreground">Ningún perfil coincide con los filtros.</p>}</div>
+                  <div className="seller-disclosure-body space-y-2"><p className="text-xs text-muted-foreground">{root.provider} · Proveedor: {root.providerExpiresOn||"Sin fecha registrada"} · Vigencia base: {root.expiresOn||"Sin fecha"}</p><Button size="sm" variant="outline" onClick={()=>setToolsItem(root)}>Datos de la cuenta</Button>{units.length?units.map(renderUnit):<p className="text-xs text-muted-foreground">Ningún perfil coincide con los filtros.</p>}</div>
                 </details>;
               })}
               {!tabItems.length ? <p className="p-6 text-center text-sm text-muted-foreground">No hay cuentas para esta búsqueda.</p> : null}
@@ -823,14 +827,14 @@ export function StockManagerDialog({
               <div><Label>Tipo de stock</Label><Select value={splitOnSave?"split":form.stockKind} disabled={Boolean(form.id)} onValueChange={v=>{setSplitOnSave(v==="split");if(v==="split")setBulkMode(false);setForm({...form,stockKind:v==="profile"?"profile":"complete",accountType:v==="profile"?"Perfil":"Completa"});}}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="complete">Cuenta completa para vender</SelectItem>{!bulkMode&&can("stock_edit")&&can("stock_add")&&<SelectItem value="split">Cuenta completa para dividir en perfiles</SelectItem>}<SelectItem value="profile">Perfil individual ya separado</SelectItem></SelectContent></Select></div>
               {!bulkMode ? <div><Label>Usuario / correo</Label><Input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></div> : null}
               {!bulkMode ? <div><Label>Contraseña</Label><div className="relative"><Input type={showPass && can("stock_view_password") ? "text" : "password"} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="pr-10" /><Button type="button" variant="ghost" size="icon" className="absolute right-1 top-1/2 size-8 -translate-y-1/2" onClick={() => setShowPass((v) => !v)}>{showPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</Button></div></div> : null}
-              {!bulkMode ? <div><Label>Perfil / PIN</Label><Input value={form.profilePin} onChange={(e) => setForm({ ...form, profilePin: e.target.value })} /></div> : null}
+              {!bulkMode ? <><div><Label>Nombre del perfil</Label><Input value={form.profileName||""} placeholder="Ej. Perfil 1" onChange={(e) => setForm({ ...form, profileName: e.target.value })} /></div><div><Label>PIN del perfil</Label><Input value={form.profilePin} onChange={(e) => setForm({ ...form, profilePin: e.target.value })} /></div></> : null}
               <div><Label>Proveedor</Label><Input value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })} /></div>
               <div className="sm:col-span-3 space-y-3"><Button type="button" variant="outline" className="w-full justify-between" aria-expanded={panelOpen} onClick={() => setPanelOpen(v => !v)}><span>＋ Agregar panel</span><span>{panelOpen ? "⌃" : "⌄"}</span></Button>{panelOpen ? <div className="grid gap-3 rounded-xl border p-3 sm:grid-cols-3"><div><Label>🔗 Link</Label><Input value={form.panelUrl} onChange={(e) => setForm({ ...form, panelUrl: e.target.value })} /></div><div><Label>👤 Usuario</Label><Input value={form.panelUsername} onChange={(e) => setForm({ ...form, panelUsername: e.target.value })} /></div><div><Label>🔑 Contraseña</Label><Input type={showPass && can("stock_view_password") ? "text" : "password"} value={form.panelPassword} onChange={(e) => setForm({ ...form, panelPassword: e.target.value })} /></div></div> : null}</div>
               <div><Label>Costo</Label><Input type="number" min={0} step="0.01" value={form.cost || ""} onChange={(e) => setForm({ ...form, cost: Number(e.target.value) || 0 })} /></div>
               <div><Label>Precio de venta</Label><Input type="number" min={0} step="0.01" value={form.salePrice || ""} onChange={(e) => setForm({ ...form, salePrice: Number(e.target.value) || 0 })} /></div>
               {admin&&formPrice&&<p className="sm:col-span-3 text-xs text-muted-foreground">Tarifas guardadas · Público: {formPrice.retailCents==null?"Sin precio":`$${formPrice.retailCents/100}`} · Revendedor: {formPrice.resellerCents==null?"Sin precio":`$${formPrice.resellerCents/100}`}</p>}
               <div><Label>Fecha de compra</Label><Input type="date" value={form.acquiredOn || ""} onChange={(e) => setForm({ ...form, acquiredOn: e.target.value || null })} /></div>
-              <div className="sm:col-span-3 rounded-2xl border bg-muted/20 p-3 space-y-3"><Label>¿De cuánto tiempo es la cuenta?</Label><div className="flex flex-wrap gap-2">{[1,2,3,6,12].map(months=><Button key={months} type="button" size="sm" variant={(form.durationMonths||1)===months?"default":"outline"} onClick={()=>setForm({...form,durationMonths:months})}>{months===12?"1 año":`${months} ${months===1?"mes":"meses"}`}</Button>)}</div><label className="flex items-center justify-between gap-3 text-sm"><span>Contar la vigencia desde la venta</span><Switch checked={form.startsOnSale!==false} onCheckedChange={v=>setForm({...form,startsOnSale:v})}/></label><p className="text-xs text-muted-foreground">{form.startsOnSale!==false?"Al entregar, se propondrá el vencimiento automáticamente. Puedes ajustarlo antes de confirmar.":"Si no indicas un vencimiento base, se calcula desde la fecha de compra."}</p></div><div><Label>Vencimiento base</Label><Input type="date" value={form.expiresOn || ""} onChange={(e) => setForm({ ...form, expiresOn: e.target.value || null })} /></div>
+              <div className="sm:col-span-3 rounded-2xl border bg-muted/20 p-3 space-y-3"><Label>¿De cuánto tiempo es la cuenta?</Label><div className="flex flex-wrap gap-2">{[1,2,3,6,12].map(months=><Button key={months} type="button" size="sm" variant={(form.durationMonths||1)===months?"default":"outline"} onClick={()=>setForm({...form,durationMonths:months})}>{months===12?"1 año":`${months} ${months===1?"mes":"meses"}`}</Button>)}</div><label className="flex items-center justify-between gap-3 text-sm"><span>Contar la vigencia desde la venta</span><Switch checked={form.startsOnSale!==false} onCheckedChange={v=>setForm({...form,startsOnSale:v})}/></label><p className="text-xs text-muted-foreground">{form.startsOnSale!==false?"Al entregar, se propondrá el vencimiento automáticamente. Puedes ajustarlo antes de confirmar.":"Si no indicas un vencimiento base, se calcula desde la fecha de compra."}</p></div><div><Label>Vencimiento del proveedor</Label><Input type="date" value={form.providerExpiresOn||""} onChange={e=>setForm({...form,providerExpiresOn:e.target.value||null})}/><p className="text-xs text-muted-foreground">Control independiente del vencimiento del cliente; revisa antes de vender.</p></div><div><Label>Vencimiento del cliente / base</Label><Input type="date" value={form.expiresOn || ""} onChange={(e) => setForm({ ...form, expiresOn: e.target.value || null })} /></div>
               {form.id && form.status !== "available" ? <><div><Label>Cliente</Label><Input value={form.clientName} onChange={(e) => setForm({ ...form, clientName: e.target.value })} /></div><div><Label>WhatsApp</Label><Input value={form.clientWhatsapp} onChange={(e) => setForm({ ...form, clientWhatsapp: e.target.value })} /></div><div><Label>Pedido relacionado</Label><Input value={form.relatedOrderId} onChange={(e) => setForm({ ...form, relatedOrderId: e.target.value })} /></div></> : null}
               <div className="sm:col-span-3"><Label>Notas privadas</Label><Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></div>
               {bulkMode ? <div className="sm:col-span-3"><Label>Cuentas del lote</Label><Textarea rows={7} value={bulkText} onChange={(e) => setBulkText(e.target.value)} placeholder={'correo1@ejemplo.com | contraseña1 | PIN1\ncorreo2@ejemplo.com | contraseña2 | PIN2'} /><p className="mt-1 text-[11px] text-muted-foreground">Una cuenta por renglón: correo/usuario | contraseña | PIN. Las completas se revisan por plataforma y correo. Los perfiles pueden compartir correo.</p></div> : null}
@@ -850,10 +854,12 @@ export function StockManagerDialog({
               <DialogHeader><DialogTitle>⚙️ {toolsItem.platform}</DialogTitle><DialogDescription>Acciones y datos privados de esta cuenta.</DialogDescription></DialogHeader>
               <div className="grid gap-2 rounded-xl border p-3 text-sm sm:grid-cols-2">
                 {toolsItem.username ? <p><b>Usuario/correo:</b> {toolsItem.username}</p> : null}
+                {toolsItem.profileName&&<p><b>Perfil:</b> {toolsItem.profileName}</p>}
                 {toolsItem.profilePin ? <p><b>PIN:</b> {toolsItem.profilePin}</p> : null}
+                <p><b>Vigencia proveedor:</b> {toolsItem.providerExpiresOn||"Sin fecha registrada"}</p>
                 {toolsItem.clientName ? <p><b>Cliente:</b> {toolsItem.clientName}</p> : null}
                 {items.some(item => item.parentStockId === toolsItem.id) && <p>Cuenta dividida en perfiles. Cada perfil tiene su propia disponibilidad.</p>}
-                {toolsItem.expiresOn ? <p><b>Vence:</b> {toolsItem.expiresOn}</p> : null}
+                {toolsItem.expiresOn ? <p><b>Vigencia cliente/base:</b> {toolsItem.expiresOn}</p> : null}
                 {toolsItem.renewalStatus ? <p><b>Renovación:</b> {toolsItem.renewalStatus}</p> : null}
                 {toolsItem.renewalNotifiedAt ? <p><b>Último aviso:</b> {new Date(toolsItem.renewalNotifiedAt).toLocaleString("es-MX")}</p> : null}
                 {toolsItem.cost ? <p><b>Costo:</b> ${toolsItem.cost.toFixed(2)}</p> : null}
