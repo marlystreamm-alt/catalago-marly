@@ -87,13 +87,16 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
   const toggleTheme=()=>{const next=!dark;setDark(next);try{window.localStorage.setItem("ma2-buyer-theme",next?"dark":"light");}catch{}};
   const [shop, setShop] = useState<Awaited<ReturnType<typeof customerShopInfo>> | null>(null),
     [data, setData] = useState<View | null>(null),
-    [tab, setTab] = useState<string>(initialView),
+    [tab, setTabState] = useState<string>(initialView),
     [menu, setMenu] = useState(false),
     [mode, setMode] = useState("login"),
     [busy, setBusy] = useState(false),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
     [fatal, setFatal] = useState("");
+  const currentTab=useRef<string>(initialView);
+  const navigationHistory=useRef<string[]>([]);
+  const setTab=useCallback((next:string)=>{if(next===currentTab.current)return;navigationHistory.current.push(currentTab.current);currentTab.current=next;setTabState(next);},[]);
   const [showLoginPassword,setShowLoginPassword]=useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [recoveryEmail, setRecoveryEmail] = useState("");
@@ -205,7 +208,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
     }
   };
   const buy = async (p: Product) => {
-    if(data && Math.round(data.balance*100)<p.priceCents){toast.error("Saldo insuficiente. Recarga para continuar.");setTab("saldo");return;}
+    if(data && Math.round(data.balance*100)<p.priceCents){toast.error("Saldo insuficiente para comprar este servicio.");return;}
     if (
       !data ||
       busy ||
@@ -229,6 +232,8 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
       toast.success("Compra confirmada. Tu entrega está en Mis compras.");
     });
   };
+  const closeSection=()=>{setSku("");setQuery("");setKind("all");setError("");setMenu(false);navigationHistory.current=[];currentTab.current="inicio";setTabState("inicio");window.scrollTo({top:0});};
+  const backSection=()=>{if(tab==="tienda"&&sku){setSku("");setQuery("");setKind("all");setError("");return;}const previous=navigationHistory.current.pop()??"inicio";currentTab.current=previous;setTabState(previous);setSku("");setQuery("");setError("");setMenu(false);window.scrollTo({top:0});};
   const productGrid = (list: Product[], limit?: number) => (
     <div className="buyer-product-grid">
       {groupProducts(list).slice(0, limit).map(({product: p, count}) => (
@@ -341,7 +346,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                     setPassword("");
                     setShowLoginPassword(false);
                     setError("");
-                    setTab("inicio");
+                    closeSection();
                   })
                 }
               >
@@ -520,6 +525,8 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                   {tab === "inicio" ? `Hola, ${data.name}` : tabs.find((t) => t[0] === tab)?.[1]}
                 </h2>
               </div>
+              <div className="flex items-center gap-2">
+                {tab!=="inicio"&&!data.mustChange&&<><Button type="button" variant="outline" size="icon" aria-label="Regresar" onClick={backSection}><ArrowLeft className="size-4"/></Button><Button type="button" variant="outline" size="icon" aria-label="Cerrar sección" onClick={closeSection}><X className="size-4"/></Button></>}
               <Button
                 size="sm"
                 variant="outline"
@@ -533,6 +540,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
               >
                 Actualizar
               </Button>
+              </div>
             </div>
             {error ? (
               <p role="alert" className="seller-error mb-4">
@@ -577,7 +585,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                   </button>
                 </div>
                 {!shop.id ? (
-                  <Storefront embedded preview onRecharge={()=>setTab("saldo")} onSelect={(key,name)=>{setSku(key);setQuery(name);setKind("all");setTab("tienda");void loadProducts();}}/>
+                  <Storefront embedded preview onSelect={(key,name)=>{setSku(key);setQuery(name);setKind("all");setTab("tienda");void loadProducts();}}/>
                 ) : productsError ? (
                   <p role="alert">{productsError}</p>
                 ) : products.length ? (
@@ -590,12 +598,12 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                 )}
               </>
             ) : null}
-            {tab === "tienda" ? (!shop.id&&!sku?<Storefront embedded onRecharge={()=>setTab("saldo")} onPurchase={() => void load()} onSelect={(key,name)=>{setSku(key);setQuery(name);setKind("all");void loadProducts();}}/>:
+            {tab === "tienda" ? (!shop.id&&!sku?<Storefront embedded onPurchase={() => void load()} onSelect={(key,name)=>{setSku(key);setQuery(name);setKind("all");void loadProducts();}}/>:
               <>
                 <p className="mb-4 text-sm text-muted-foreground">
                   {data.priceTier === "reseller" ? "Estás viendo las tarifas de revendedor. Solo aparecen productos con precio de revendedor configurado." : "Precios para cliente normal."} Disponibilidad y precio comprobados al comprar. Recibe tus accesos aquí mismo.
                 </p>
-                {!shop.id&&<Button variant="outline" className="mb-3" onClick={()=>{setSku("");setQuery("");}}>Volver a todos los productos</Button>}
+                {!shop.id&&<Button variant="outline" className="mb-3" onClick={()=>{setSku("");setQuery("");}}><ArrowLeft className="size-4"/> Volver a todos los productos</Button>}
                 <Input
                   aria-label="Buscar producto"
                   placeholder="Buscar plataforma o producto…"
