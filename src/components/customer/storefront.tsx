@@ -29,12 +29,15 @@ export function ProductSpecs({kind,months,warrantyDays}:{kind:string;months:numb
   if(warrantyDays!=null&&warrantyDays>0)rows.push(["Garantía",`${warrantyDays} ${warrantyDays===1?"día":"días"}`]);
   return <dl className="space-y-1 text-xs leading-snug">{rows.map(([label,value])=><div key={label} className="break-words"><dt className="inline font-semibold">{label}:</dt>{" "}<dd className="inline text-muted-foreground">{value}</dd></div>)}</dl>;
 }
+const fiscalVariant=(name:string)=>/constancia de situaci[oó]n fiscal.*sin constancia/i.test(name)?"Sin constancia previa":/constancia de situaci[oó]n fiscal.*con constancia/i.test(name)?"Con constancia previa":"";
+const fiscalTitle=(name:string)=>fiscalVariant(name)?"Constancia de Situación Fiscal":name;
 function PlatformCard({ product, choose }: { product: Product; choose: (product: Product) => void }) {
   const name=product.name;
   const available=manual(product)||product.available>0;
   return <article className="seller-card ma2-shop-card flex min-w-0 flex-col gap-3">
     <ProductCover image={product.image} name={name}/>
-    <h3 className="ma2-shop-title ma2-card-name">{name}</h3>
+    <h3 className="ma2-shop-title ma2-card-name">{fiscalTitle(name)}</h3>
+    {fiscalVariant(name)&&<p className="text-xs font-semibold text-muted-foreground">{fiscalVariant(name)}</p>}
     <ProductSpecs kind={product.kind} months={product.months} warrantyDays={product.warrantyDays}/>
     <p className="ma2-card-delivery">{serviceDelivery(product)}</p>
     <strong className="ma2-shop-price mt-auto text-primary">{money(product.priceCents)}</strong>
@@ -91,7 +94,7 @@ export function Storefront({embedded=false,onSelect,onPurchase,preview=false}:{e
         <header className="shrink-0 border-b border-border px-3 py-2">
           <div className="flex items-center justify-between gap-2">
             <button type="button" aria-label="Regresar a la tienda" className="grid size-8 shrink-0 place-items-center rounded-lg hover:bg-muted" disabled={busy} onClick={()=>setSelected(null)}><ArrowLeft className="size-4"/></button>
-            <h2 id="request-heading" className="min-w-0 flex-1 text-center text-sm font-bold leading-tight">{selected.name}</h2>
+            <h2 id="request-heading" className="min-w-0 flex-1 text-center text-sm font-bold leading-tight">{fiscalTitle(selected.name)}</h2>
             <button type="button" aria-label="Cerrar solicitud" className="grid size-8 shrink-0 place-items-center rounded-lg hover:bg-muted" disabled={busy} onClick={()=>setSelected(null)}><X className="size-4"/></button>
           </div>
           <div className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-primary/10 px-3 py-2">
@@ -116,6 +119,7 @@ export function Storefront({embedded=false,onSelect,onPurchase,preview=false}:{e
             </div>}
             {structuredFields&&<fieldset className="space-y-2">
               <legend className="mb-1 text-xs font-bold text-primary">Datos del trámite</legend>
+              {fiscalVariant(selected.name)&&<p className="rounded-lg bg-primary/10 px-2.5 py-2 text-xs text-foreground">{fiscalVariant(selected.name)==="Con constancia previa"?"Ten a mano una constancia de situación fiscal anterior para consultar el IDCIF.":"No necesitas una constancia anterior. Ingresa el RFC y la CURP del titular."}</p>}
               {methods.length>0&&<label className="block text-xs font-semibold">Consultar con<select className={inputStyle} value={method} onChange={e=>setRequestMethod(e.target.value)}>{methods.map(item=><option key={item.key} value={item.key}>{item.label}</option>)}</select></label>}
               {selectedSection==="infonavit"&&<p className="text-xs text-muted-foreground">Completa al menos uno: NSS o CURP.</p>}
               {requestFields.map(field=><label key={field.key} className="block text-xs font-semibold">{field.label}{field.required===false&&selectedSection!=="infonavit"&&<span className="font-normal text-muted-foreground"> (opcional)</span>}
