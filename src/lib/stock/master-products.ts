@@ -97,3 +97,9 @@ export function groupPlatforms<T>(items: T[], nameOf: (item: T) => string) {
   }
   return Array.from(groups.values());
 }
+
+/** Stable catalogue order: keep a platform's plans adjacent, shortest duration first. */
+export function compareCatalogProducts<T extends {name:string;kind:string;months:number}>(a:T,b:T){
+  const family=(name:string)=>platformFamily(name).replace(/(?:\s*[·–-]\s*)?\b(?:\d+\s*(?:mes(?:es)?|a[nñ]os?)|anual(?:es)?|mensual(?:es)?)\b/gi,"").trim();
+  return family(a.name).localeCompare(family(b.name),"es",{sensitivity:"base",numeric:true})||a.months-b.months||a.name.localeCompare(b.name,"es",{sensitivity:"base",numeric:true})||a.kind.localeCompare(b.kind);
+}
