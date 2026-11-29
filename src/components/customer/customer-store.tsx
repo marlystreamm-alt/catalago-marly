@@ -205,6 +205,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
     }
   };
   const buy = async (p: Product) => {
+    if(data && Math.round(data.balance*100)<p.priceCents){toast.error("Saldo insuficiente. Recarga para continuar.");setTab("saldo");return;}
     if (
       !data ||
       busy ||
@@ -576,7 +577,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                   </button>
                 </div>
                 {!shop.id ? (
-                  <Storefront embedded preview onSelect={(key,name)=>{setSku(key);setQuery(name);setKind("all");setTab("tienda");void loadProducts();}}/>
+                  <Storefront embedded preview onRecharge={()=>setTab("saldo")} onSelect={(key,name)=>{setSku(key);setQuery(name);setKind("all");setTab("tienda");void loadProducts();}}/>
                 ) : productsError ? (
                   <p role="alert">{productsError}</p>
                 ) : products.length ? (
@@ -589,7 +590,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                 )}
               </>
             ) : null}
-            {tab === "tienda" ? (!shop.id&&!sku?<Storefront embedded onPurchase={() => void load()} onSelect={(key,name)=>{setSku(key);setQuery(name);setKind("all");void loadProducts();}}/>:
+            {tab === "tienda" ? (!shop.id&&!sku?<Storefront embedded onRecharge={()=>setTab("saldo")} onPurchase={() => void load()} onSelect={(key,name)=>{setSku(key);setQuery(name);setKind("all");void loadProducts();}}/>:
               <>
                 <p className="mb-4 text-sm text-muted-foreground">
                   {data.priceTier === "reseller" ? "Estás viendo las tarifas de revendedor. Solo aparecen productos con precio de revendedor configurado." : "Precios para cliente normal."} Disponibilidad y precio comprobados al comprar. Recibe tus accesos aquí mismo.
