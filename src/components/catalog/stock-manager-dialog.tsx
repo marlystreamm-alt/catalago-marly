@@ -554,6 +554,19 @@ export function StockManagerDialog({
     }
   }
 
+  async function earlyCancel(x: StockItem) {
+    if (busy || !can("stock_edit") || isContainer(x)) return;
+    const reason = window.prompt("Motivo de baja anticipada (sin suscripción, cancelación del proveedor, pérdida de acceso u otro):");
+    if (!reason?.trim()) return;
+    if (!window.confirm("¿Dar de baja esta unidad? Se conservarán sus datos y la fecha original de vencimiento.")) return;
+    setBusy(true);
+    try {
+      await persist({...x,status:"expired",notes:[x.notes, "Baja anticipada "+businessToday()+": "+reason.trim().slice(0,500)].filter(Boolean).join("\n").slice(0,3000)}, "");
+      await load(); setToolsItem(null); setStockTab("expired");
+      toast.success("Baja registrada");
+    } catch(e) { toast.error(err(e)); } finally { setBusy(false); }
+  }
+
   async function noRenew(x: StockItem) {
     await resolveReview(x, "nonrenewal");
   }
@@ -847,6 +860,7 @@ export function StockManagerDialog({
                 {can("stock_assign") && toolsItem.status === "available" && (!admin||availableIds.has(toolsItem.id)) ? <Button size="sm" variant="outline" onClick={() => openManualDelivery(toolsItem)}><PackageCheck className="mr-1 size-3.5" />Entrega manual</Button> : null}
                 <Button size="sm" variant="outline" onClick={() => void openHistory(toolsItem)}><History className="mr-1 size-3.5" />Ver historial</Button>
                 {["assigned","expiring","expired"].includes(toolsItem.status) && (toolsItem.clientName || toolsItem.deliveredOn) && can("stock_edit") ? <><Button size="sm" onClick={() => void informClient(toolsItem)}><BellRing className="mr-1 size-3.5" />Informar al cliente</Button><Button size="sm" variant="outline" onClick={() => void setRenewalStatus(toolsItem, "Quiere renovar")}>Quiere renovar</Button><Button size="sm" variant="outline" onClick={() => void renew(toolsItem)}>Renovar</Button><Button size="sm" variant="outline" onClick={() => void noRenew(toolsItem)}>No renovó</Button></> : null}
+                {can("stock_edit") && !isContainer(toolsItem) && toolsItem.status !== "expired" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void earlyCancel(toolsItem)}>Baja anticipada</Button> : null}
                 {can("stock_delete") ? <Button size="sm" variant="ghost" className="text-destructive" onClick={() => void remove(toolsItem.id)}><Trash2 className="mr-1 size-3.5" />Eliminar</Button> : null}
               </div>
             </> : null}
