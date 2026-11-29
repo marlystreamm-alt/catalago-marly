@@ -1,6 +1,6 @@
 import { groupPlatforms, platformFamily } from "@/lib/stock/master-products";
 import { useEffect,useState } from "react";
-import { Search,ShoppingBag,ShieldCheck,ArrowLeft,X } from "lucide-react";
+import { Search,ShoppingBag,ShieldCheck,ArrowLeft,X,LayoutGrid,User,Users,FileText,Receipt,HeartPulse,Home,ClipboardList,Link2 } from "lucide-react";
 import { mainStoreLink } from "@/lib/catalog/links";
 import { storefrontLoad,storefrontRequest } from "@/lib/customer/storefront.functions";
 import { appearanceStyle, normalizeAppearance } from "@/lib/appearance/theme";
@@ -11,6 +11,8 @@ type Data=Awaited<ReturnType<typeof storefrontLoad>>;
 type Product=Data["products"][number];
 const money=(c:number)=>new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN",maximumFractionDigits:2}).format(c/100);
 const manual=(p:Product)=>p.kind.startsWith("catalog-request-");
+const sectionIcons={all:LayoutGrid,profile:User,complete:Users,actas:FileText,sat:Receipt,imss:HeartPulse,infonavit:Home,otros:ClipboardList,links:Link2} as const;
+const sectionFilters=[["all","Todo"] as const,...serviceSections];
 
 export function ProductCover({image,name}:{image?:string;name:string}) {
   const [failedImage,setFailedImage]=useState("");
@@ -28,7 +30,7 @@ function PlatformCard({ name, items, choose }: { name: string; items: Product[];
     {options.length > 1 ? <label className="seller-field">
       <select aria-label={`Plan de ${name}`} className="w-full rounded-lg border bg-card p-2 text-sm" value={product.key} onChange={e => setChoice(e.target.value)}>
         {options.map(item => <option key={item.key} value={item.key}>{storefrontVariantLabel(item,name)}</option>)}
-      </select></label> : <p className="text-xs text-muted-foreground">{storefrontVariantLabel(product,name)}</p>}
+      </select></label> : product.kind==="catalog-request-tramites" ? null : <p className="text-xs text-muted-foreground">{storefrontVariantLabel(product,name)}</p>}
     {storefrontDeviceLabel(product,name)&&<p className="text-xs text-muted-foreground">{storefrontDeviceLabel(product,name)}</p>}
     <p className="text-xs font-medium">{serviceDelivery(product)}</p>
     <strong className="ma2-shop-price mt-auto text-primary">{money(product.priceCents)}</strong>
@@ -59,7 +61,7 @@ export function Storefront({embedded=false,onSelect,onPurchase,preview=false}:{e
   return <div className={embedded?"":"seller-app ma2-unified pb-24"} style={embedded?undefined:appearanceStyle(normalizeAppearance(data?.appearance))} data-season={embedded?undefined:normalizeAppearance(data?.appearance).season}>
     {!embedded&&<header className="sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur"><div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-4"><a href={mainStoreLink()} className="flex items-center gap-2 font-black text-xl"><span className="seller-logo">{normalizeAppearance(data?.appearance).logoImage?<img src={normalizeAppearance(data?.appearance).logoImage} alt="MA²" className="h-full w-full object-contain"/>:"MA²"}</span><span>MA² <small className="block text-[10px] font-semibold text-muted-foreground">TIENDA DIGITAL</small></span></a><div className="flex gap-2"><a className="rounded-xl border px-3 py-2 text-sm font-bold" href={mainStoreLink("cuenta")}>Mi cuenta</a><a className="rounded-xl bg-primary px-3 py-2 text-sm font-bold text-primary-foreground" href={mainStoreLink("saldo")}>Mi saldo</a></div></div></header>}
     <div className={embedded?"":"mx-auto max-w-6xl px-4"}>
-      <section id={preview?undefined:"productos"} className="scroll-mt-24 space-y-4 py-4">{!preview&&<><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="ma2-shop-title text-2xl">Explora la tienda</h2>{data?.role==="reseller"&&<span className="rounded-full bg-violet-100 px-3 py-1 text-xs font-bold text-violet-800">Precio revendedor</span>}</div><label className="flex items-center gap-2 rounded-xl border bg-card p-3"><Search size={20}/><input className="w-full bg-transparent outline-none" placeholder="Busca Disney, Netflix, Canva…" value={query} onChange={e=>setQuery(e.target.value)}/></label><div className="flex flex-wrap gap-2 pb-1">{[["all","Todo"],...serviceSections].map(([k,l])=><button key={k} aria-pressed={filter===k} onClick={()=>setFilter(k)} className={`shrink-0 rounded-full px-4 py-2 text-sm font-bold ${filter===k?"bg-primary text-primary-foreground":"border bg-card"}`}>{l}</button>)}</div></>}
+      <section id={preview?undefined:"productos"} className="scroll-mt-24 space-y-4 py-4">{!preview&&<><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="ma2-shop-title text-2xl">Explora la tienda</h2>{data?.role==="reseller"&&<span className="rounded-full bg-violet-100 px-3 py-1 text-xs font-bold text-violet-800">Precio revendedor</span>}</div><label className="flex items-center gap-2 rounded-xl border bg-card p-3"><Search size={20}/><input className="w-full bg-transparent outline-none" placeholder="Busca Disney, Netflix, Canva…" value={query} onChange={e=>setQuery(e.target.value)}/></label><div className="grid grid-cols-3 gap-2 pb-1 sm:grid-cols-4 lg:grid-cols-5">{sectionFilters.map(([k,l])=>{const Icon=sectionIcons[k];return <button key={k} type="button" aria-pressed={filter===k} onClick={()=>setFilter(k)} className={`flex min-h-[76px] min-w-0 flex-col items-center justify-center gap-1.5 rounded-2xl border px-2 py-3 text-center text-xs font-bold shadow-sm transition-colors sm:text-sm ${filter===k?"border-primary bg-primary text-primary-foreground":"border-border bg-card text-foreground"}`}><Icon aria-hidden="true" className="size-6 shrink-0"/><span className="leading-tight">{l}</span></button>;})}</div></>}
       {error?<button onClick={load} className="text-red-700">{error} Reintentar</button>:!data?<p>Consultando productos…</p>:products.length===0?<p className="rounded-xl border bg-card p-5">No hay productos en esta selección.</p>:preview ? <div className="ma2-shop-grid">
         {groupPlatforms(products, p => p.name).slice(0,4).map(group => <PlatformCard key={group.name} {...group} choose={choose}/>)}
       </div> : sections.map(section => <section key={section.id} className="space-y-3 pb-4">
