@@ -715,12 +715,17 @@ export function StockManagerDialog({
 
             {busy ? <Loader2 className="mx-auto size-5 animate-spin" /> : null}
             <div className="overflow-hidden rounded-2xl border">
-              {tabItems.map((x) => {
+              {Array.from(new Set(tabItems.map(x=>x.parentStockId||x.id))).map(rootId=>{
+                const root=items.find(x=>x.id===rootId);
+                const children=items.filter(x=>x.parentStockId===rootId);
+                const matched=tabItems.filter(x=>(x.parentStockId||x.id)===rootId);
+                const units=children.length?matched.filter(x=>x.id!==rootId):matched;
+                const renderUnit=(x:StockItem)=>{
                 const d = daysUntil(x.expiresOn);
                 const statusText = isExpired(x) ? "Caducada" : isContainer(x) ? "Dividida en perfiles · vigente" : x.status==="available"&&admin&&!availableIds.has(x.id)?"Datos incompletos":x.status === "review" ? "Validar cuenta" : ["assigned", "expiring"].includes(x.status) && d !== null && d <= 7 && d >= 0 ? `Por vencer · ${d === 0 ? "hoy" : `${d}d`}` : STOCK_STATUS_LABELS[x.status];
                 const platform = <><StockPlatformMark name={stockPlatform(x.platform).label} /><span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{stockPlatform(x.platform).label}</span>
-                  <span className="block text-xs font-medium text-muted-foreground">{x.stockKind === "profile" ? "Perfil" : "Completa"}</span>
+                  <span className="block text-xs font-medium text-muted-foreground">{x.stockKind === "profile" ? (x.profilePin||"Perfil") : "Completa"}</span>
                 </span></>;
                 const status = <span className="flex shrink-0 items-center gap-1.5 text-xs">
                   <span className={`size-2 shrink-0 rounded-full ${statusDot(x)}`} />{statusText}
@@ -749,6 +754,12 @@ export function StockManagerDialog({
                     </div>
                   </details>
                 );
+                };
+                if(!root||!children.length)return matched.map(renderUnit);
+                return <details key={rootId} className="seller-disclosure !rounded-none !border-x-0 !border-t-0">
+                  <summary><StockPlatformMark name={stockPlatform(root.platform).label}/><span className="min-w-0 flex-1"><strong className="block text-sm">{stockPlatform(root.platform).label}</strong><span className="block truncate text-xs text-muted-foreground">{root.username}</span><span className="block text-xs">{children.filter(x=>availableIds.has(x.id)).length} de {children.length} perfiles disponibles</span></span></summary>
+                  <div className="seller-disclosure-body space-y-2"><p className="text-xs text-muted-foreground">{root.provider} · Vence: {root.expiresOn||"Sin fecha"}</p><Button size="sm" variant="outline" onClick={()=>setToolsItem(root)}>Datos de la cuenta</Button>{(units.length?units:children).map(renderUnit)}</div>
+                </details>;
               })}
               {!tabItems.length ? <p className="p-6 text-center text-sm text-muted-foreground">No hay cuentas para esta búsqueda.</p> : null}
             </div>
