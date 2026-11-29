@@ -5,14 +5,11 @@ import { mainStoreLink } from "@/lib/catalog/links";
 import { storefrontLoad,storefrontRequest } from "@/lib/customer/storefront.functions";
 import { appearanceStyle, normalizeAppearance } from "@/lib/appearance/theme";
 import { toast } from "sonner";
+import { storefrontVariantLabel,storefrontDeviceLabel } from "@/lib/customer/storefront-labels";
 type Data=Awaited<ReturnType<typeof storefrontLoad>>;
 type Product=Data["products"][number];
 const money=(c:number)=>new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN",maximumFractionDigits:2}).format(c/100);
 const manual=(p:Product)=>p.kind.startsWith("catalog-request-");
-function variantLabel(product: Product) {
-  const kind = manual(product) ? "Por encargo" : product.kind === "complete" ? "Cuenta completa" : "Perfil";
-  return [product.name, kind, product.months > 0 ? product.months + (product.months === 1 ? " mes" : " meses") : ""].filter(Boolean).join(" · ");
-}
 
 export function ProductCover({image,name}:{image?:string;name:string}) {
   const [failedImage,setFailedImage]=useState("");
@@ -20,17 +17,18 @@ export function ProductCover({image,name}:{image?:string;name:string}) {
 }
 function PlatformCard({ name, items, choose }: { name: string; items: Product[]; choose: (product: Product) => void }) {
   const [choice, setChoice] = useState("");
-  const product = items.find(item => item.key === choice) ?? items.find(item => item.available || manual(item)) ?? items[0];
+  const options=[...items].sort((a,b)=>a.months-b.months);
+  const product = options.find(item => item.key === choice) ?? options.find(item => item.available || manual(item)) ?? options[0];
   const available = manual(product) || product.available > 0;
   const image=product.image||items.find(item=>item.image)?.image;
   return <article className="seller-card ma2-shop-card flex min-w-0 flex-col gap-3">
     <ProductCover image={image} name={name}/>
     <h3 className="ma2-shop-title">{name}</h3>
-    {items.length > 1 ? <label className="seller-field"><span>Elige una opción</span>
-      <select className="w-full rounded-lg border bg-card p-2 text-sm" value={product.key} onChange={e => setChoice(e.target.value)}>
-        {items.map(item => <option key={item.key} value={item.key}>{variantLabel(item)}{!manual(item) && !item.available ? " · Agotado" : ""}</option>)}
-      </select></label> : <p className="text-xs text-muted-foreground">{variantLabel(product)}</p>}
-    {product.description && <p className="text-xs text-muted-foreground">{product.description}</p>}
+    {options.length > 1 ? <label className="seller-field">
+      <select aria-label={`Plan de ${name}`} className="w-full rounded-lg border bg-card p-2 text-sm" value={product.key} onChange={e => setChoice(e.target.value)}>
+        {options.map(item => <option key={item.key} value={item.key}>{storefrontVariantLabel(item,name)}</option>)}
+      </select></label> : <p className="text-xs text-muted-foreground">{storefrontVariantLabel(product,name)}</p>}
+    {storefrontDeviceLabel(product,name)&&<p className="text-xs text-muted-foreground">{storefrontDeviceLabel(product,name)}</p>}
     <strong className="ma2-shop-price mt-auto text-primary">{money(product.priceCents)}</strong>
     <button className="ma2-shop-action rounded-xl bg-primary p-2 text-sm font-bold text-primary-foreground" onClick={() => choose(product)}>{manual(product)||!available?"Solicitar":"Comprar"}</button>
   </article>;

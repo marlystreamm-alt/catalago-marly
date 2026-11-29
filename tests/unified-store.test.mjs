@@ -39,3 +39,12 @@ test("shop images fit without cropping, and out-of-stock products can be request
   assert.match(customer,/<Storefront embedded preview/);
   assert.doesNotMatch(storefront,/Comprar con saldo/);
 });
+test("storefront options are concise and retain plan type and duration",async()=>{
+  const {storefrontVariantLabel,storefrontDeviceLabel}=await load("src/lib/customer/storefront-labels.ts");
+  for(const months of [1,3,6,12]) assert.equal(storefrontVariantLabel({name:"Canva por invitación · 1 año",kind:"catalog-request-creatividad",months},"Canva"),months===1?"1 mes":`${months} meses`);
+  const hbo={name:"HBO Max",kind:"complete",months:1};
+  assert.equal(storefrontVariantLabel(hbo,"HBO Max"),"Completa · 1 mes");
+  assert.equal(storefrontDeviceLabel(hbo,"HBO Max"),"4–5 dispositivos");
+  assert.equal(storefrontDeviceLabel({...hbo,kind:"profile"},"HBO Max"),"1 dispositivo");
+  assert.equal(storefrontVariantLabel({name:"Disney+ Premium",kind:"profile",months:3},"Disney+"),"Premium · Perfil · 3 meses");
+});
