@@ -720,7 +720,7 @@ export function StockManagerDialog({
           <Button size="sm" variant="ghost" onClick={() => setPlatformFilter(null)}>Quitar filtro</Button>
         </div>}
         {compact&&!initialClient&&<div className="grid grid-cols-2 gap-2" aria-label="Tipo de inventario">
-          {(["profile","complete"] as const).map(kind=><Button key={kind} type="button" variant={kindFilter===kind?"default":"outline"} aria-pressed={kindFilter===kind} className="h-auto min-h-12 whitespace-normal px-2 py-2 text-sm" onClick={()=>{setKindFilter(kind);setFamilyFilter("");setPlatformFilter(null);}}>{kind==="profile"?"Perfiles":"Cuentas completas"}</Button>)}
+          {(["profile","complete"] as const).map(kind=><Button key={kind} type="button" variant={kindFilter===kind?"default":"outline"} aria-pressed={kindFilter===kind} className="h-auto min-h-12 whitespace-normal px-2 py-2 text-sm" onClick={()=>{setKindFilter(kind);setFamilyFilter("");setPlatformFilter(null);}}>{kind==="profile"?"Perfiles":"Completas"}</Button>)}
         </div>}
         {compact&&<p className="text-xs text-muted-foreground">{availableUnits.filter(x=>(kindFilter==="all"||x.stockKind===kindFilter)&&availableIds.has(x.id)).length} listas para vender · {availableUnits.filter(x=>(kindFilter==="all"||x.stockKind===kindFilter)&&!availableIds.has(x.id)).length} incompletas</p>}
         {deletedStock && <section className="rounded-2xl border p-3 space-y-3">
