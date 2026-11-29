@@ -256,8 +256,9 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                   <label className="seller-field"><span>Vigencia verificada</span><Input type="date"
                     value={scope?unitExpiries[r.id]||"":familyExpiry} onChange={e=>scope?setUnitExpiries(current=>({...current,[r.id]:e.target.value})):setFamilyExpiry(e.target.value)} /></label>
                   <Button size="sm" disabled={busy||!(scope?unitExpiries[r.id]:familyExpiry)} onClick={()=>void (scope?verifyUnit(r,true):verifyFamily(root,family,true))}>Funciona · Liberar</Button>
+                  {scope==="vigencias"&&profiles.length>0&&profiles.map(profile=>profile.renewalStatus!=="Sin suscripción"&&<Button key={profile.id} size="sm" variant="outline" disabled={busy} onClick={()=>void verifyUnit(profile,false)}>Dar de baja solo {profile.profilePin||profile.clientName||"perfil"}</Button>)}
                   {!withoutSubscription && <Button size="sm" variant="outline" disabled={busy}
-                    onClick={()=>void (scope&&scope!=="vigencias"?verifyUnit(r,false):verifyFamily(root,family,false))}>Sin suscripción</Button>}
+                    onClick={()=>void (scope&&scope!=="vigencias"?verifyUnit(r,false):verifyFamily(root,family,false))}>Sin suscripción · Baja anticipada</Button>}
                 </div>
               </div>}
               {(!checking || Boolean(r.clientName || r.deliveredOn)) && <details className="mt-3">
