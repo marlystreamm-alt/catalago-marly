@@ -92,7 +92,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
   const manualById=new Map(manualRecords.map(record=>[record.id,record]));
   const clientById=new Map(clients.map(record=>[record.id,record]));
   const groupedRows=new Map<string,StockItem[]>();
-  for(const row of visibleRows){const id=scope==="deliveries"&&row.relatedOrderId&&comboById.has(row.relatedOrderId)?row.relatedOrderId:row.id;const group=groupedRows.get(id)||[];group.push(row);groupedRows.set(id,group);}
+  for(const row of visibleRows){const id=scope==="vigencias"?(row.parentStockId||row.id):scope==="deliveries"&&row.relatedOrderId&&comboById.has(row.relatedOrderId)?row.relatedOrderId:row.id;const group=groupedRows.get(id)||[];group.push(row);groupedRows.set(id,group);}
   if(scope==="deliveries"&&!query.trim()&&!platform&&kind==="all"&&days==="all")for(const combo of comboRecords)if(!groupedRows.has(combo.id))groupedRows.set(combo.id,[]);
   const representedManual=new Set(items.filter(row=>inScope(row)&&!parents.has(row.id)&&row.accountType!=="split_parent").flatMap(row=>[row.relatedOrderId,row.protectedDeliveryId]).filter(Boolean));
   const manualRows=scope==="deliveries"&&kind==="all"&&["all","unknown"].includes(days)?manualRecords.filter(record=>!representedManual.has(record.id)&&(!platform||platformFamily(record.data.platform||record.title)===platform)&&`${record.title} ${clientById.get(record.data.clientId)?.title||""} ${clientById.get(record.data.clientId)?.data.whatsapp||""}`.toLowerCase().includes(query.trim().toLowerCase())):[];
@@ -176,7 +176,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
         </DropdownMenuContent></DropdownMenu>
       </div>
       {error ? <div className="seller-error">{error}</div> : null}
-      {!sales&&scope&&!busy&&<p className="px-1 text-sm text-muted-foreground" role="status"><strong className="text-foreground">{scope==="deliveries"?entries.length:rows.length}</strong> {scope==="vigencias"?"cuentas · "+scoped.filter(needsValidation).length+" por validar":scope==="review"?"pendientes de validar":scope==="closed"?"bajas confirmadas":"entregas · de la más antigua a la más reciente"}</p>}
+      {!sales&&scope&&!busy&&<p className="px-1 text-sm text-muted-foreground" role="status"><strong className="text-foreground">{scope==="deliveries"||scope==="vigencias"?entries.length:rows.length}</strong> {scope==="vigencias"?"cuentas · "+scoped.filter(needsValidation).length+" por validar":scope==="review"?"pendientes de validar":scope==="closed"?"bajas confirmadas":"entregas · de la más antigua a la más reciente"}</p>}
       {sales && showSummary ? (
         <div className="seller-grid">
           <article className="seller-card">
@@ -206,10 +206,10 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
           {entries.map(({id,group,manual,date}) => {
           if(manual){const client=clientById.get(manual.data.clientId);const label=stockPlatform(manual.data.platform||manual.title).label;return <details key={id} className="seller-disclosure"><summary><StockPlatformMark name={label}/><span className="min-w-0 flex-1"><strong className="block text-sm">{manual.title}</strong><small className="block text-muted-foreground">{client?.title||"Cliente"} · Manual</small><small className="block text-muted-foreground">Entrega: {date.startsWith("9999")?"Sin fecha":date.slice(0,10).split("-").reverse().join("/")}{date.includes(" ")?` · ${date.slice(11,16)}`:""}</small></span></summary><div className="seller-disclosure-body space-y-2">{manual.data.reply&&manual.data.reply!=="Entrega manual"&&<Button size="sm" variant="outline" onClick={async()=>{try{await copyText(manual.data.reply);toast.success("Entrega copiada");}catch(e){toast.error(errorText(e));}}}>Copiar entrega</Button>}{manual.data.deliveryUrl&&<Button size="sm" variant="outline" onClick={async()=>{try{await copyText(manual.data.deliveryUrl);toast.success("Enlace copiado");}catch(e){toast.error(errorText(e));}}}>Copiar enlace de entrega</Button>}{!manual.data.reply&&!manual.data.deliveryUrl&&<p className="text-xs text-muted-foreground">Sin información de entrega guardada.</p>}</div></details>;}
           const combo=scope==="deliveries"?comboById.get(id):undefined;
-          const units=group.map((r) => {
-            const root = scope?r:items.find(item=>item.id===(r.parentStockId||r.id));
+          const units=(scope==="vigencias"?[items.find(item=>item.id===id)||group[0]]:group).map((r) => {
+            const root = scope&&scope!=="vigencias"?r:items.find(item=>item.id===(r.parentStockId||r.id));
             const profiles = root ? items.filter(item=>item.parentStockId===root.id) : [];
-            const checking = requiresCheck(r) && Boolean(root);
+            const checking = (scope==="vigencias"||requiresCheck(r)) && Boolean(root);
             const family = root ? [root,...profiles] : [];
             const withoutSubscription = checking && family.every(item=>item.renewalStatus==="Sin suscripción");
             const panel = root?.panelUrl?.trim();
@@ -247,7 +247,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                     target="_blank" rel="noopener noreferrer">Abrir panel</a></Button>}
                   {profiles.length>0 && <ul className="mt-3 divide-y">
                     {profiles.map((profile,index)=><li key={profile.id} className="py-2 text-sm">
-                      <b>Perfil {index+1}</b> · {profile.clientName || "Sin cliente"} · {profile.expiresOn || "Sin fecha"}
+                      <b>Perfil {index+1}</b> · {profile.clientName || "Sin cliente"} · {profile.expiresOn || "Sin fecha"} · {profile.status}
                       {profile.profilePin && <p>Perfil / PIN {profile.profilePin}</p>}
                     </li>)}
                   </ul>}
@@ -257,7 +257,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                     value={scope?unitExpiries[r.id]||"":familyExpiry} onChange={e=>scope?setUnitExpiries(current=>({...current,[r.id]:e.target.value})):setFamilyExpiry(e.target.value)} /></label>
                   <Button size="sm" disabled={busy||!(scope?unitExpiries[r.id]:familyExpiry)} onClick={()=>void (scope?verifyUnit(r,true):verifyFamily(root,family,true))}>Funciona · Liberar</Button>
                   {!withoutSubscription && <Button size="sm" variant="outline" disabled={busy}
-                    onClick={()=>void (scope?verifyUnit(r,false):verifyFamily(root,family,false))}>Sin suscripción</Button>}
+                    onClick={()=>void (scope&&scope!=="vigencias"?verifyUnit(r,false):verifyFamily(root,family,false))}>Sin suscripción</Button>}
                 </div>
               </div>}
               {(!checking || Boolean(r.clientName || r.deliveredOn)) && <details className="mt-3">
