@@ -39,8 +39,7 @@ export const customerSignUp = createServerFn({ method: "POST" })
     if(!validFullName(data.name))throw new Error("Escribe tu nombre completo y apellido");
     if(!validWhatsApp(data.whatsapp)) throw new Error("Escribe un WhatsApp válido con lada");
     await c.customerThrottle("signup", store.slug + ":" + data.email, 5);
-    if(!store.id&&data.email===(await import("./main-admin.server")).mainAdminEmail())throw new Error("No se pudo crear la cuenta. Si ya tienes acceso, inicia sesión.");
-    if(!store.id&&(await import("./identity-policy")).isCyberdocLogin(data.email))throw new Error("Este correo está reservado para accesos Cyberdoc.");
+    if (!store.id) throw new Error("Activa tu cuenta desde el enlace que recibirás por correo.");
     const p = await import("./password.server"),
       salt = p.customerSalt();
     const payload = await (
@@ -102,7 +101,7 @@ export const customerSignIn = createServerFn({ method: "POST" })
       a?.salt || "0".repeat(32),
       a?.password_hash || "0".repeat(64),
     );
-    if (!a || !a.active || !matches) {
+    if (!a || !a.active || a.activation_pending || !matches) {
       if (attempt === 5) return { ok: false as const, recoveryRequired: true };
       throw new Error("Correo o contraseña incorrectos");
     }

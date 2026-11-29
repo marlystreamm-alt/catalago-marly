@@ -43,6 +43,7 @@ test("storefront options are concise and retain plan type and duration",async()=
   const {storefrontVariantLabel,storefrontDeviceLabel}=await load("src/lib/customer/storefront-labels.ts");
   for(const months of [1,3,6,12]) assert.equal(storefrontVariantLabel({name:"Canva por invitación · 1 año",kind:"catalog-request-creatividad",months},"Canva"),months===1?"1 mes":`${months} meses`);
   const hbo={name:"HBO Max",kind:"complete",months:1};
+  assert.equal(storefrontVariantLabel({name:"Microsoft 365 por invitación",kind:"catalog-request-creatividad",months:12},"Microsoft 365"),"Links · 12 meses");
   assert.equal(storefrontVariantLabel(hbo,"HBO Max"),"Completa · 1 mes");
   assert.equal(storefrontDeviceLabel(hbo,"HBO Max"),"4–5 dispositivos");
   assert.equal(storefrontDeviceLabel({...hbo,kind:"profile"},"HBO Max"),"1 dispositivo");

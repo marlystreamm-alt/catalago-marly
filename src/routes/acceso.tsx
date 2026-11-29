@@ -1,6 +1,6 @@
 /** Acceso del dueño de un catálogo vendido: /acceso */
 import { useState } from "react";
-import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { KeyRound, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -65,7 +65,7 @@ function AccessPage() {
   };
 
   return (
-    <StoreBusinessPage actions={<Button size="sm" variant="ghost" asChild><Link to="/plataforma">Ver planes</Link></Button>}>
+    <StoreBusinessPage>
       <div className="mx-auto max-w-md px-4 py-6 sm:py-10">
       <form
         onSubmit={submit}

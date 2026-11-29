@@ -173,7 +173,7 @@ export function SalesDialog() {
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">Contratación en línea</p>
                   <p className="text-xs text-muted-foreground">
-                    Los planes se muestran en la tienda. Activa esta opción para aceptar solicitudes en línea.
+                    La contratación está oculta en la tienda pública.
                   </p>
                 </div>
                 <Switch
@@ -181,20 +181,6 @@ export function SalesDialog() {
                   onCheckedChange={(v) => void save({ ...cfg, enabled: v })}
                 />
               </div>
-              {cfg.enabled ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="mt-2 rounded-xl"
-                  onClick={async () => {
-                    await copyText(`${window.location.origin}/contratar`);
-                    toast.success("Enlace de contratación copiado");
-                  }}
-                >
-                  <Copy className="mr-1 size-3.5" />
-                  Copiar enlace de contratación
-                </Button>
-              ) : null}
             </section>
             <section className="space-y-3 rounded-2xl border p-3">
               <h3 className="text-sm font-semibold">Planes mensuales editables</h3>
