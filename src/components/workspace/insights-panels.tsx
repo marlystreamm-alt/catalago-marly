@@ -208,14 +208,14 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
           const combo=scope==="deliveries"?comboById.get(id):undefined;
           const units=(scope==="vigencias"?[items.find(item=>item.id===id)||group[0]]:group).map((r) => {
             const root = scope&&scope!=="vigencias"?r:items.find(item=>item.id===(r.parentStockId||r.id));
-            const profiles = root ? items.filter(item=>item.parentStockId===root.id) : [];
+            const profiles = root ? items.filter(item=>item.parentStockId===root.id).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id)) : [];
             const checking = (scope==="vigencias"||requiresCheck(r)) && Boolean(root);
             const family = root ? [root,...profiles] : [];
             const withoutSubscription = checking && family.every(item=>item.renewalStatus==="Sin suscripción");
             const panel = root?.panelUrl?.trim();
             const panelLink = panel && /^https?:\/\//i.test(panel) ? panel : null;
-            const delta = daysRemaining(r.expiresOn, today);
-            const color = tone(r);
+            const delta = daysRemaining(scope==="vigencias"&&profiles.length?(group[0]?.expiresOn||null):r.expiresOn, today);
+            const color = scope==="vigencias"&&profiles.length ? tone(group[0]||r) : tone(r);
             const { label } = stockPlatform(r.platform);
             return <details className="seller-disclosure" key={r.id}>
               <summary>
@@ -226,7 +226,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                   {!sales&&<span className="block text-xs text-muted-foreground">{r.expiresOn?`Vence: ${r.expiresOn.split("-").reverse().join("/")}`:"Sin fecha de vigencia"}</span>}
                   {scope==="deliveries"&&<span className="block text-xs text-muted-foreground">Entrega: {r.deliveredOn?r.deliveredOn.split("-").reverse().join("/"):"Sin fecha"}</span>}
                 </span>
-                <span className="flex shrink-0 flex-col items-end gap-1"><span className={`rounded-full border px-2 py-1 text-xs font-bold ${TONE_CLASSES[isClosed(r)||withoutSubscription?"expired":color]}`}>{isClosed(r)||withoutSubscription?"Sin suscripción":color === "expired" ? "Vencido" : delta === null ? "Sin fecha" : delta === 0 ? "Vence hoy" : `${delta} día${delta === 1 ? "" : "s"}`}</span>{(scope==="review"||scope==="vigencias"&&needsValidation(r))&&<span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">Por validar</span>}</span>
+                <span className="flex shrink-0 flex-col items-end gap-1"><span className={`rounded-full border px-2 py-1 text-xs font-bold ${TONE_CLASSES[isClosed(r)||withoutSubscription?"expired":color]}`}>{isClosed(r)||withoutSubscription?"Sin suscripción":color === "expired" ? "Vencido" : delta === null ? "Sin fecha" : delta === 0 ? "Vence hoy" : `${delta} día${delta === 1 ? "" : "s"}`}</span>{(scope==="review"||scope==="vigencias"&&(profiles.length?group.some(needsValidation):needsValidation(r)))&&<span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">Por validar</span>}</span>
               </summary>
               <div className="seller-disclosure-body">
               <p className="text-xs text-muted-foreground">
@@ -248,17 +248,20 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                   {profiles.length>0 && <ul className="mt-3 divide-y">
                     {profiles.map((profile,index)=><li key={profile.id} className="py-2 text-sm">
                       <b>Perfil {index+1}</b> · {profile.clientName || "Sin cliente"} · {profile.expiresOn || "Sin fecha"} · {profile.status}
-                      {profile.profilePin && <p>Perfil / PIN {profile.profilePin}</p>}
+                      {profile.profilePin && <p>PIN registrado</p>}
+                      {scope==="vigencias"&&!isClosed(profile)&&<div className="mt-2 flex flex-wrap items-center gap-2">
+                        {needsValidation(profile)&&<><Input className="w-40" aria-label={`Vigencia perfil ${index+1}`} type="date" value={unitExpiries[profile.id]||""} onChange={e=>setUnitExpiries(current=>({...current,[profile.id]:e.target.value}))}/><Button size="sm" disabled={busy||!unitExpiries[profile.id]} onClick={()=>void verifyUnit(profile,true)}>Funciona · Liberar</Button></>}
+                        <Button size="sm" variant="outline" disabled={busy} onClick={()=>void verifyUnit(profile,false)}>Dar de baja perfil {index+1}</Button>
+                      </div>}
                     </li>)}
                   </ul>}
                 </details>
                 <div className="seller-actions">
-                  <label className="seller-field"><span>Vigencia verificada</span><Input type="date"
+                  {!(scope==="vigencias"&&profiles.length)&&<><label className="seller-field"><span>Vigencia verificada</span><Input type="date"
                     value={scope?unitExpiries[r.id]||"":familyExpiry} onChange={e=>scope?setUnitExpiries(current=>({...current,[r.id]:e.target.value})):setFamilyExpiry(e.target.value)} /></label>
-                  <Button size="sm" disabled={busy||!(scope?unitExpiries[r.id]:familyExpiry)} onClick={()=>void (scope?verifyUnit(r,true):verifyFamily(root,family,true))}>Funciona · Liberar</Button>
-                  {scope==="vigencias"&&profiles.length>0&&profiles.map(profile=>profile.renewalStatus!=="Sin suscripción"&&<Button key={profile.id} size="sm" variant="outline" disabled={busy} onClick={()=>void verifyUnit(profile,false)}>Dar de baja solo {profile.profilePin||profile.clientName||"perfil"}</Button>)}
+                  <Button size="sm" disabled={busy||!(scope?unitExpiries[r.id]:familyExpiry)} onClick={()=>void (scope?verifyUnit(r,true):verifyFamily(root,family,true))}>Funciona · Liberar</Button></>}
                   {!withoutSubscription && <Button size="sm" variant="outline" disabled={busy}
-                    onClick={()=>void (scope&&scope!=="vigencias"?verifyUnit(r,false):verifyFamily(root,family,false))}>Sin suscripción · Baja anticipada</Button>}
+                    onClick={()=>void (scope&&(scope!=="vigencias"||!profiles.length)?verifyUnit(r,false):verifyFamily(root,family,false))}>{profiles.length?"Dar de baja toda la cuenta":"Sin suscripción · Baja anticipada"}</Button>}
                 </div>
               </div>}
               {(!checking || Boolean(r.clientName || r.deliveredOn)) && <details className="mt-3">
