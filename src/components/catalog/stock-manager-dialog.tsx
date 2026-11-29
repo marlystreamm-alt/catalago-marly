@@ -202,6 +202,7 @@ export function StockManagerDialog({
   const [q, setQ] = useState("");
   const [kindFilter,setKindFilter]=useState<"all"|"profile"|"complete">("all");
   const [familyFilter,setFamilyFilter]=useState("");
+  const [providerFilter,setProviderFilter]=useState("");
   const [availability,setAvailability]=useState<"all"|"ready"|"incomplete">("all");
   const [platformFilter, setPlatformFilter] = useState(initialPlatform);
   const [cyberdocOrders, setCyberdocOrders] = useState<CyberDocsOrder[]>([]);
@@ -305,6 +306,17 @@ export function StockManagerDialog({
   const isContainer = (x: StockItem) => parentIds.has(x.id) || x.accountType === "split_parent";
   const isExpired = (x: StockItem) => (!isContainer(x) && x.status === "expired") || Boolean(x.expiresOn && x.expiresOn < businessToday());
   const availableUnits=items.filter(x=>x.status==="available"&&!isContainer(x)&&!isExpired(x));
+  const providers=Array.from(new Set(items.map(x=>x.provider?.trim()).filter(Boolean))).sort((a,b)=>a.localeCompare(b,"es"));
+  const stockAlerts=useMemo(()=>{
+    const groups=new Map<string,{key:string;label:string;count:number}>();
+    for(const x of items){
+      if(x.accountType==="split_parent"||parentIds.has(x.id)) continue;
+      const platform=stockPlatform(x.platform); const key=`${platform.key}:${x.stockKind}:${x.durationMonths||1}`;
+      const label=`${platform.label} · ${x.stockKind==="profile"?"Perfil":"Completa"}${(x.durationMonths||1)>1?` · ${x.durationMonths} meses`:""}`;
+      const group=groups.get(key)||{key,label,count:0}; if(availableIds.has(x.id)) group.count++; groups.set(key,group);
+    }
+    return [...groups.values()].filter(x=>x.count<3).sort((a,b)=>a.count-b.count||a.label.localeCompare(b.label,"es"));
+  },[items,parentIds,availableIds]);
   const needsReview = (x: StockItem) => x.status === "review" && !isExpired(x);
   const soldItems = items.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x));
   const renewalItems = useMemo(
@@ -327,6 +339,7 @@ export function StockManagerDialog({
       .filter((x) => !platformFilter || stockPlatform(x.platform).key === platformFilter.key)
       .filter(x=>kindFilter==="all"||x.stockKind===kindFilter)
       .filter(x=>!familyFilter||platformFamily(x.platform)===familyFilter)
+      .filter(x=>!providerFilter||x.provider?.trim()===providerFilter)
       .filter((x) => !needle || `${x.platform} ${stockPlatform(x.platform).label} ${x.username} ${x.clientName} ${x.clientWhatsapp} ${x.provider||""} ${x.profilePin||""} ${x.expiresOn || ""}`.toLowerCase().includes(needle))
       .sort((a, b) => {
         const ad = a.expiresOn ? new Date(a.expiresOn).getTime() : Number.MAX_SAFE_INTEGER;
@@ -334,7 +347,7 @@ export function StockManagerDialog({
         if (stockTab === "expired") return (b.expiresOn || "").localeCompare(a.expiresOn || "") || b.createdAt.localeCompare(a.createdAt);
         return stockTab === "expiring" ? ad - bd : b.createdAt.localeCompare(a.createdAt);
       });
-  }, [items, stockTab, q, admin, availableIds, platformFilter,kindFilter,familyFilter,availability,compact,initialClient]);
+  }, [items, stockTab, q, admin, availableIds, platformFilter,kindFilter,familyFilter,providerFilter,availability,compact,initialClient]);
 
   async function persist(item: StockItem, success = "Registro guardado") {
     const saved = ownerToken
@@ -356,7 +369,7 @@ export function StockManagerDialog({
     if (!window.confirm(splitting ? `¿Guardar esta cuenta y convertirla en ${count} perfiles?` : "¿Está seguro de guardar estos cambios?")) return;
     setBusy(true);
     try {
-      const saved = await persist({ ...form, stockKind: form.stockKind || "complete", accountType: form.stockKind === "profile" ? "Perfil" : "Completa" }, "");
+      const saved = await persist({ ...form, stockKind: form.stockKind || "complete", accountType: form.id && isContainer(form) ? form.accountType : form.stockKind === "profile" ? "Perfil" : "Completa" }, "");
       // If conversion fails, keep the saved id so retrying cannot insert the complete again.
       setForm(saved);
       if (splitting) await splitAccount(saved.id, count);
@@ -678,10 +691,11 @@ export function StockManagerDialog({
           {can("stock_add") && <Button size="sm" className="h-10 shrink-0 gap-1 px-2.5" aria-label="Agregar stock" onClick={() => {
             setForm(blank()); setSplitOnSave(false); setBulkMode(false); setFormOpen(true);
           }}><Plus className="size-4" /><span>Agregar<span className="hidden sm:inline"> stock</span></span></Button>}
-          {compact&&<InventoryFilterMenu count={Number(Boolean(platformFilter))+Number(Boolean(familyFilter))+Number(kindFilter!=="all")+Number(availability!=="all")} onClear={()=>{setPlatformFilter(null);setFamilyFilter("");setKindFilter("all");setAvailability("all");}}>
+          {compact&&<InventoryFilterMenu count={Number(Boolean(platformFilter))+Number(Boolean(familyFilter))+Number(kindFilter!=="all")+Number(availability!=="all")+Number(Boolean(providerFilter))} onClear={()=>{setPlatformFilter(null);setFamilyFilter("");setKindFilter("all");setAvailability("all");setProviderFilter("");}}>
             {platformFilter&&<div className="flex items-center justify-between gap-1 text-xs"><span>{platformFilter.platform}</span><Button size="sm" variant="ghost" onClick={()=>setPlatformFilter(null)}>Quitar</Button></div>}
-            <label className="grid gap-1.5 text-xs font-medium"><span>Plataforma</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={familyFilter} onChange={e=>setFamilyFilter(e.target.value)}><option value="">Todas</option>{groupPlatforms(availableUnits,x=>x.platform).sort((a,b)=>a.name.localeCompare(b.name,"es")).map(group=><option key={group.name}>{group.name}</option>)}</select></label>
+            <label className="grid gap-1.5 text-xs font-medium"><span>Plataforma</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={familyFilter} onChange={e=>setFamilyFilter(e.target.value)}><option value="">Todas</option>{groupPlatforms(items,x=>x.platform).sort((a,b)=>a.name.localeCompare(b.name,"es")).map(group=><option key={group.name}>{group.name}</option>)}</select></label>
             <label className="grid gap-1.5 text-xs font-medium"><span>Tipo de cuenta</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={kindFilter} onChange={e=>setKindFilter(e.target.value as typeof kindFilter)}><option value="all">Todos</option><option value="profile">Perfiles</option><option value="complete">Cuentas completas</option></select></label>
+            <label className="grid gap-1.5 text-xs font-medium"><span>Proveedor</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={providerFilter} onChange={e=>setProviderFilter(e.target.value)}><option value="">Todos</option>{providers.map(provider=><option key={provider} value={provider}>{provider}</option>)}</select></label>
             {!initialClient&&<label className="grid gap-1.5 text-xs font-medium"><span>Disponibilidad</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={availability} onChange={e=>setAvailability(e.target.value as typeof availability)}><option value="all">Todas</option><option value="ready">Listas para vender</option><option value="incomplete">Datos incompletos</option></select></label>}
           </InventoryFilterMenu>}
           <DropdownMenu><DropdownMenuTrigger asChild><Button type="button" variant="outline" size="icon" className="size-10 shrink-0" aria-label="Opciones de inventario" title="Opciones de inventario"><Settings className="size-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-56 rounded-xl">
@@ -696,6 +710,7 @@ export function StockManagerDialog({
           <Button size="sm" variant="ghost" onClick={() => setPlatformFilter(null)}>Quitar filtro</Button>
         </div>}
         {compact&&<p className="text-xs text-muted-foreground">{availableIds.size} listas para vender · {availableUnits.length-availableIds.size} incompletas</p>}
+        {compact&&!initialClient&&stockAlerts.length>0&&<details className="rounded-xl border p-2 text-xs"><summary className="cursor-pointer font-semibold text-amber-700">Stock bajo · {stockAlerts.length} servicios</summary><div className="mt-2 grid gap-1">{stockAlerts.map(x=><div key={x.key} className="flex justify-between gap-2"><span>{x.label}</span><span className={x.count===0?"font-semibold text-red-600":"text-amber-700"}>{x.count} disponibles · sugerido +{3-x.count}</span></div>)}</div><p className="mt-2 text-muted-foreground">Objetivo orientativo: 3 unidades listas por servicio.</p></details>}
         {deletedStock && <section className="rounded-2xl border p-3 space-y-3">
           <div className="flex items-center justify-between"><h3 className="font-semibold">Papelera de inventario</h3><Button size="sm" variant="ghost" onClick={()=>setDeletedStock(null)}>Cerrar</Button></div>
           {deletedStock.length===0 && <p className="text-sm text-muted-foreground">No hay cuentas eliminadas para recuperar.</p>}
@@ -730,7 +745,7 @@ export function StockManagerDialog({
             <div className="overflow-hidden rounded-2xl border">
               {Array.from(new Set(tabItems.map(x=>x.parentStockId||x.id))).map(rootId=>{
                 const root=items.find(x=>x.id===rootId);
-                const children=items.filter(x=>x.parentStockId===rootId);
+                const children=items.filter(x=>x.parentStockId===rootId).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
                 const matched=tabItems.filter(x=>(x.parentStockId||x.id)===rootId);
                 const units=children.length?matched.filter(x=>x.id!==rootId):matched;
                 const renderUnit=(x:StockItem)=>{
@@ -738,12 +753,12 @@ export function StockManagerDialog({
                 const statusText = isExpired(x) ? "Caducada" : isContainer(x) ? "Dividida en perfiles · vigente" : x.status==="available"&&admin&&!availableIds.has(x.id)?"Datos incompletos":x.status === "review" ? "Validar cuenta" : ["assigned", "expiring"].includes(x.status) && d !== null && d <= 7 && d >= 0 ? `Por vencer · ${d === 0 ? "hoy" : `${d}d`}` : STOCK_STATUS_LABELS[x.status];
                 const platform = <><StockPlatformMark name={stockPlatform(x.platform).label} /><span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{stockPlatform(x.platform).label}</span>
-                  <span className="block text-xs font-medium text-muted-foreground">{x.stockKind === "profile" ? "Perfil" : "Completa"}</span>
+                  <span className="block text-xs font-medium text-muted-foreground">{x.stockKind === "profile" ? (x.parentStockId?`Perfil ${children.findIndex(child=>child.id===x.id)+1}`:"Perfil") : "Completa"}{x.clientName?` · ${x.clientName}`:""}</span>
                 </span></>;
                 const status = <span className="flex shrink-0 items-center gap-1.5 text-xs">
                   <span className={`size-2 shrink-0 rounded-full ${statusDot(x)}`} />{statusText}
                 </span>;
-                if (initialClient && x.status === "available" && can("stock_assign")) {
+                if (initialClient && availableIds.has(x.id) && can("stock_assign")) {
                   return <div key={x.id} className="flex items-center gap-2 border-b px-3 py-2 last:border-b-0">
                     {platform}{status}
                     <Button size="sm" disabled={busy} onClick={() => openManualDelivery(x)}>Asignar</Button>
@@ -771,7 +786,7 @@ export function StockManagerDialog({
                 if(!root||!children.length)return matched.map(renderUnit);
                 return <details key={rootId} className="seller-disclosure !rounded-none !border-x-0 !border-t-0">
                   <summary><StockPlatformMark name={stockPlatform(root.platform).label}/><span className="min-w-0 flex-1"><strong className="block text-sm">{stockPlatform(root.platform).label}</strong><span className="block truncate text-xs text-muted-foreground">{root.username}</span><span className="block text-xs">{children.filter(x=>availableIds.has(x.id)).length} de {children.length} perfiles disponibles</span></span></summary>
-                  <div className="seller-disclosure-body space-y-2"><p className="text-xs text-muted-foreground">{root.provider} · Vence: {root.expiresOn||"Sin fecha"}</p><Button size="sm" variant="outline" onClick={()=>setToolsItem(root)}>Datos de la cuenta</Button>{(units.length?units:children).map(renderUnit)}</div>
+                  <div className="seller-disclosure-body space-y-2"><p className="text-xs text-muted-foreground">{root.provider} · Vence: {root.expiresOn||"Sin fecha"}</p><Button size="sm" variant="outline" onClick={()=>setToolsItem(root)}>Datos de la cuenta</Button>{units.length?units.map(renderUnit):<p className="text-xs text-muted-foreground">Ningún perfil coincide con los filtros.</p>}</div>
                 </details>;
               })}
               {!tabItems.length ? <p className="p-6 text-center text-sm text-muted-foreground">No hay cuentas para esta búsqueda.</p> : null}
