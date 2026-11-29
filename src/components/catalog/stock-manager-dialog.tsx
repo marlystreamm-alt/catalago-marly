@@ -327,7 +327,7 @@ export function StockManagerDialog({
       .filter((x) => !platformFilter || stockPlatform(x.platform).key === platformFilter.key)
       .filter(x=>kindFilter==="all"||x.stockKind===kindFilter)
       .filter(x=>!familyFilter||platformFamily(x.platform)===familyFilter)
-      .filter((x) => !needle || `${x.platform} ${stockPlatform(x.platform).label} ${x.username} ${x.clientName} ${x.clientWhatsapp} ${x.expiresOn || ""}`.toLowerCase().includes(needle))
+      .filter((x) => !needle || `${x.platform} ${stockPlatform(x.platform).label} ${x.username} ${x.clientName} ${x.clientWhatsapp} ${x.provider||""} ${x.profilePin||""} ${x.expiresOn || ""}`.toLowerCase().includes(needle))
       .sort((a, b) => {
         const ad = a.expiresOn ? new Date(a.expiresOn).getTime() : Number.MAX_SAFE_INTEGER;
         const bd = b.expiresOn ? new Date(b.expiresOn).getTime() : Number.MAX_SAFE_INTEGER;
@@ -725,7 +725,7 @@ export function StockManagerDialog({
                 const statusText = isExpired(x) ? "Caducada" : isContainer(x) ? "Dividida en perfiles · vigente" : x.status==="available"&&admin&&!availableIds.has(x.id)?"Datos incompletos":x.status === "review" ? "Validar cuenta" : ["assigned", "expiring"].includes(x.status) && d !== null && d <= 7 && d >= 0 ? `Por vencer · ${d === 0 ? "hoy" : `${d}d`}` : STOCK_STATUS_LABELS[x.status];
                 const platform = <><StockPlatformMark name={stockPlatform(x.platform).label} /><span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{stockPlatform(x.platform).label}</span>
-                  <span className="block text-xs font-medium text-muted-foreground">{x.stockKind === "profile" ? (x.profilePin||"Perfil") : "Completa"}</span>
+                  <span className="block text-xs font-medium text-muted-foreground">{x.stockKind === "profile" ? "Perfil" : "Completa"}</span>
                 </span></>;
                 const status = <span className="flex shrink-0 items-center gap-1.5 text-xs">
                   <span className={`size-2 shrink-0 rounded-full ${statusDot(x)}`} />{statusText}
