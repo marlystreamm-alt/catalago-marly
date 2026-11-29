@@ -29,6 +29,7 @@ import {
   RefreshCw,
   Settings2,
   Settings,
+  Link2,
   Trash2,
   Warehouse,
 } from "lucide-react";
@@ -755,17 +756,19 @@ export function StockManagerDialog({
 
             {busy ? <Loader2 className="mx-auto size-5 animate-spin" /> : null}
             <div className="overflow-hidden rounded-2xl border">
-              {Array.from(new Set(tabItems.map(x=>x.parentStockId||x.id))).map(rootId=>{
-                const root=items.find(x=>x.id===rootId);
-                const children=items.filter(x=>x.parentStockId===rootId).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
-                const matched=tabItems.filter(x=>(x.parentStockId||x.id)===rootId);
-                const units=children.length?matched.filter(x=>x.id!==rootId):matched;
+              {Array.from(new Set(tabItems.map(x=>isMicrosoftProduct(x.platform)&&!x.parentStockId&& !isContainer(x)?`links:${x.durationMonths}`:x.parentStockId||x.id))).map(rootId=>{
+                const linkGroup=rootId.startsWith("links:");
+                const groupKey=(x:StockItem)=>isMicrosoftProduct(x.platform)&&!x.parentStockId&&!isContainer(x)?`links:${x.durationMonths}`:x.parentStockId||x.id;
+                const root=linkGroup?undefined:items.find(x=>x.id===rootId);
+                const children=items.filter(x=>linkGroup?groupKey(x)===rootId:x.parentStockId===rootId).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
+                const matched=tabItems.filter(x=>groupKey(x)===rootId);
+                const units=children.length&&!linkGroup?matched.filter(x=>x.id!==rootId):matched;
                 const renderUnit=(x:StockItem)=>{
                 const d = daysUntil(x.expiresOn);
                 const statusText = isExpired(x) ? "Caducada" : isContainer(x) ? "Dividida en perfiles · vigente" : x.status==="available"&&admin&&!availableIds.has(x.id)?"Datos incompletos":x.status === "review" ? "Validar cuenta" : ["assigned", "expiring"].includes(x.status) && d !== null && d <= 7 && d >= 0 ? `Por vencer · ${d === 0 ? "hoy" : `${d}d`}` : STOCK_STATUS_LABELS[x.status];
                 const platform = <><StockPlatformMark name={stockPlatform(x.platform).label} /><span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{stockPlatform(x.platform).label}</span>
-                  <span className="flex flex-wrap items-center gap-1 text-xs font-medium text-muted-foreground"><span className={x.stockKind==="profile"?"inline-flex rounded-full bg-sky-100 px-2 py-0.5 text-sky-800 dark:bg-sky-950 dark:text-sky-200":"inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-violet-800 dark:bg-violet-950 dark:text-violet-200"}>{x.stockKind==="profile"?"Perfiles":"Completa"}</span>{x.stockKind==="profile"&&(x.profileName||(x.parentStockId?`Perfil ${children.findIndex(child=>child.id===x.id)+1}`:""))}{x.clientName?` · ${x.clientName}`:""}</span>
+                  <span className="flex flex-wrap items-center gap-1 text-xs font-medium text-muted-foreground"><span className={x.stockKind==="profile"?"inline-flex rounded-full bg-sky-100 px-2 py-0.5 text-sky-800 dark:bg-sky-950 dark:text-sky-200":"inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-violet-800 dark:bg-violet-950 dark:text-violet-200"}>{isMicrosoftProduct(x.platform)?"Links":x.stockKind==="profile"?"Perfiles":"Completa"}</span>{!isMicrosoftProduct(x.platform)&&x.stockKind==="profile"&&(x.profileName||(x.parentStockId?`Perfil ${children.findIndex(child=>child.id===x.id)+1}`:""))}{x.clientName?` · ${x.clientName}`:""}</span>
                   {x.providerExpiresOn&&<span className={`block text-xs ${x.providerExpiresOn<businessToday()?"text-red-600 font-semibold":"text-muted-foreground"}`}>Proveedor: {x.providerExpiresOn}</span>}
                 </span></>;
                 const status = <span className="flex shrink-0 items-center gap-1.5 text-xs">
@@ -805,11 +808,18 @@ export function StockManagerDialog({
                     const dot=ready?"bg-emerald-500":x.status==="available"&&!isExpired(x)?"bg-amber-500":statusDot(x);
                     return <div key={x.id} className="flex min-w-0 items-center gap-2 border-b px-2 py-2 last:border-b-0">
                       <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${dot}`}/>
-                      <button type="button" className="min-w-0 flex-1 text-left" onClick={()=>setToolsItem(x)}><span className="block truncate text-sm font-medium">{linked?(x.profileName||`Perfil ${children.findIndex(child=>child.id===x.id)+1}`):`${stockPlatform(x.platform).label}${x.profileName?` · ${x.profileName}`:""}`}</span><span className="block truncate text-xs text-muted-foreground">{label}{x.clientName?` · ${x.clientName}`:""}</span></button>
+                      <button type="button" className="min-w-0 flex-1 text-left" onClick={()=>setToolsItem(x)}><span className="block truncate text-sm font-medium">{linked?(linkGroup?`Link ${children.findIndex(child=>child.id===x.id)+1}`:x.profileName||`Perfil ${children.findIndex(child=>child.id===x.id)+1}`):`${stockPlatform(x.platform).label}${x.profileName?` · ${x.profileName}`:""}`}</span><span className="block truncate text-xs text-muted-foreground">{label}{x.clientName?` · ${x.clientName}`:""}</span></button>
                       {ready&&can("stock_assign")&&<Button size="sm" disabled={busy} onClick={()=>openManualDelivery(x)}>Asignar</Button>}
-                      {!linked&&<Button size="icon" variant="ghost" className="size-8 shrink-0" aria-label="Opciones del perfil" title="Opciones del perfil" onClick={()=>setToolsItem(x)}><Settings className="size-4"/></Button>}
+                      {(!linked||linkGroup)&&<Button size="icon" variant="ghost" className="size-8 shrink-0" aria-label={linkGroup?"Opciones del link":"Opciones del perfil"} title={linkGroup?"Opciones del link":"Opciones del perfil"} onClick={()=>setToolsItem(x)}><Settings className="size-4"/></Button>}
                     </div>;
                   };
+                  if(linkGroup){
+                    const available=children.filter(x=>availableIds.has(x.id)).length;
+                    const assigned=children.filter(x=>!isExpired(x)&&["assigned","expiring"].includes(x.status)).length;
+                    const expired=children.filter(isExpired).length;
+                    const other=children.length-available-assigned-expired;
+                    return <details key={rootId} className="seller-disclosure !rounded-none !border-x-0 !border-t-0"><summary><span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-primary"><Link2 className="size-4"/></span><span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-1.5"><strong className="text-sm">Microsoft{children[0]?.durationMonths>1?` · ${children[0].durationMonths} meses`:""}</strong><span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-950 dark:text-sky-200">Links</span></span><span className="mt-1 block text-xs"><span className="font-semibold text-emerald-700 dark:text-emerald-300">{available} disponibles</span> · <span className="text-sky-700 dark:text-sky-300">{assigned} asignados</span>{expired>0?` · ${expired} bajas/vencidos`:""}{other>0?` · ${other} por revisar`:""}</span></span></summary><div className="seller-disclosure-body space-y-1">{children.map(x=>simpleRow(x,true))}</div></details>;
+                  }
                   if(!root||!children.length){
                     if(matched.every(x=>x.stockKind==="profile"))return matched.map(x=><div key={x.id} className="border-b bg-background px-2 last:border-b-0"><span className="ml-6 mt-2 inline-flex rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-800 dark:bg-sky-950 dark:text-sky-200">Perfiles</span>{simpleRow(x,false)}</div>);
                   }else{
@@ -823,7 +833,7 @@ export function StockManagerDialog({
                     </details>;
                   }
                 }
-                if(!root||!children.length)return matched.map(renderUnit);
+                if(linkGroup||!root||!children.length)return matched.map(renderUnit);
                 return <details key={rootId} className="seller-disclosure !rounded-none !border-x-0 !border-t-0">
                   <summary><StockPlatformMark name={stockPlatform(root.platform).label}/><span className="min-w-0 flex-1"><strong className="block text-sm">{stockPlatform(root.platform).label}</strong><span className="inline-flex rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-950 dark:text-sky-200">Perfiles</span><span className="block truncate text-xs text-muted-foreground">{root.username}</span><span className="block text-xs">{children.filter(x=>availableIds.has(x.id)).length} de {children.length} perfiles disponibles</span></span></summary>
                   <div className="seller-disclosure-body space-y-2"><p className="text-xs text-muted-foreground">{root.provider} · Proveedor: {root.providerExpiresOn||"Sin fecha registrada"} · Vigencia base: {root.expiresOn||"Sin fecha"}</p><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={()=>setToolsItem(root)}>Datos de la cuenta</Button>{!initialClient&&admin&&can("stock_edit")&&children.some(child=>child.status!=="expired")&&<Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={()=>void cancelFamily(root)}>Dar de baja toda la cuenta</Button>}</div>{units.length?units.map(renderUnit):<p className="text-xs text-muted-foreground">Ningún perfil coincide con los filtros.</p>}{!initialClient&&stockTab==="available"&&children.some(child=>!units.some(unit=>unit.id===child.id))&&<details className="rounded-lg border p-2"><summary className="cursor-pointer text-xs font-medium">Otros perfiles de esta cuenta ({children.filter(child=>!units.some(unit=>unit.id===child.id)).length})</summary>{children.filter(child=>!units.some(unit=>unit.id===child.id)).map(renderUnit)}</details>}</div>
