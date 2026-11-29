@@ -57,6 +57,7 @@ import {
   stockAdminSave,
   stockAdminProtectedLink,
   stockAdminReview,
+  stockAdminVerifyFamily,
   stockOwnerDelete,
   stockOwnerConvertProfiles,
   stockOwnerDeliver,
@@ -573,6 +574,20 @@ export function StockManagerDialog({
     } catch(e) { toast.error(err(e)); } finally { setBusy(false); }
   }
 
+  async function cancelFamily(root: StockItem) {
+    if (busy || !admin || !can("stock_edit") || !isContainer(root)) return;
+    const children=items.filter(item=>item.parentStockId===root.id);
+    if (!children.length) return;
+    if (!window.confirm(`¿Dar de baja la cuenta principal y sus ${children.length} perfiles? Incluye los asignados y los disponibles. Se conservarán los registros y el historial; los documentos protegidos quedarán revocados.`)) return;
+    setBusy(true);
+    try {
+      await stockAdminVerifyFamily({data:{code:getSavedCode(),root:root.id,members:[root,...children].map(item=>({id:item.id,version:item.updatedAt})),active:false}});
+      await load();
+      setToolsItem(null);
+      toast.success("Cuenta y todos sus perfiles dados de baja");
+    } catch(e) { toast.error(err(e)); } finally { setBusy(false); }
+  }
+
   async function noRenew(x: StockItem) {
     await resolveReview(x, "nonrenewal");
   }
@@ -782,7 +797,7 @@ export function StockManagerDialog({
                 if(!root||!children.length)return matched.map(renderUnit);
                 return <details key={rootId} className="seller-disclosure !rounded-none !border-x-0 !border-t-0">
                   <summary><StockPlatformMark name={stockPlatform(root.platform).label}/><span className="min-w-0 flex-1"><strong className="block text-sm">{stockPlatform(root.platform).label}</strong><span className="block truncate text-xs text-muted-foreground">{root.username}</span><span className="block text-xs">{children.filter(x=>availableIds.has(x.id)).length} de {children.length} perfiles disponibles</span></span></summary>
-                  <div className="seller-disclosure-body space-y-2"><p className="text-xs text-muted-foreground">{root.provider} · Proveedor: {root.providerExpiresOn||"Sin fecha registrada"} · Vigencia base: {root.expiresOn||"Sin fecha"}</p><Button size="sm" variant="outline" onClick={()=>setToolsItem(root)}>Datos de la cuenta</Button>{units.length?units.map(renderUnit):<p className="text-xs text-muted-foreground">Ningún perfil coincide con los filtros.</p>}</div>
+                  <div className="seller-disclosure-body space-y-2"><p className="text-xs text-muted-foreground">{root.provider} · Proveedor: {root.providerExpiresOn||"Sin fecha registrada"} · Vigencia base: {root.expiresOn||"Sin fecha"}</p><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={()=>setToolsItem(root)}>Datos de la cuenta</Button>{!initialClient&&admin&&can("stock_edit")&&children.some(child=>child.status!=="expired")&&<Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={()=>void cancelFamily(root)}>Dar de baja toda la cuenta</Button>}</div>{units.length?units.map(renderUnit):<p className="text-xs text-muted-foreground">Ningún perfil coincide con los filtros.</p>}{!initialClient&&stockTab==="available"&&children.some(child=>!units.some(unit=>unit.id===child.id))&&<details className="rounded-lg border p-2"><summary className="cursor-pointer text-xs font-medium">Otros perfiles de esta cuenta ({children.filter(child=>!units.some(unit=>unit.id===child.id)).length})</summary>{children.filter(child=>!units.some(unit=>unit.id===child.id)).map(renderUnit)}</details>}</div>
                 </details>;
               })}
               {!tabItems.length ? <p className="p-6 text-center text-sm text-muted-foreground">No hay cuentas para esta búsqueda.</p> : null}
@@ -873,6 +888,7 @@ export function StockManagerDialog({
                 {can("stock_assign") && toolsItem.status === "available" && (!admin||availableIds.has(toolsItem.id)) ? <Button size="sm" variant="outline" onClick={() => openManualDelivery(toolsItem)}><PackageCheck className="mr-1 size-3.5" />Entrega manual</Button> : null}
                 <Button size="sm" variant="outline" onClick={() => void openHistory(toolsItem)}><History className="mr-1 size-3.5" />Ver historial</Button>
                 {["assigned","expiring","expired"].includes(toolsItem.status) && (toolsItem.clientName || toolsItem.deliveredOn) && can("stock_edit") ? <><Button size="sm" onClick={() => void informClient(toolsItem)}><BellRing className="mr-1 size-3.5" />Informar al cliente</Button><Button size="sm" variant="outline" onClick={() => void setRenewalStatus(toolsItem, "Quiere renovar")}>Quiere renovar</Button><Button size="sm" variant="outline" onClick={() => void renew(toolsItem)}>Renovar</Button><Button size="sm" variant="outline" onClick={() => void noRenew(toolsItem)}>No renovó</Button></> : null}
+                {admin && can("stock_edit") && isContainer(toolsItem) && items.some(item=>item.parentStockId===toolsItem.id&&item.status!=="expired") ? <Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={()=>void cancelFamily(toolsItem)}>Dar de baja cuenta y perfiles</Button> : null}
                 {can("stock_edit") && !isContainer(toolsItem) && toolsItem.status !== "expired" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void earlyCancel(toolsItem)}>Baja anticipada</Button> : null}
                 {can("stock_delete") ? <Button size="sm" variant="ghost" className="text-destructive" onClick={() => void remove(toolsItem.id)}><Trash2 className="mr-1 size-3.5" />Eliminar</Button> : null}
               </div>
