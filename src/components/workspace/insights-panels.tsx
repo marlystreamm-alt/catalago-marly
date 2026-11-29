@@ -59,7 +59,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
       (r) =>
         (sales ? (!parents.has(r.id) && r.accountType!=="split_parent" && r.status!=="available") :
           (Boolean(r.clientName || r.deliveredOn) || (r.status==="expired" && !parents.has(r.id) && r.accountType!=="split_parent") || r.status==="review" || Boolean(r.expiresOn && r.expiresOn<=today))) &&
-        `${r.platform} ${stockPlatform(r.platform).label} ${r.clientName} ${r.clientWhatsapp} ${r.username||""}`
+        `${r.platform} ${stockPlatform(r.platform).label} ${r.clientName} ${r.clientWhatsapp} ${r.username||""} ${r.profileName||""} ${r.provider||""}`
           .toLowerCase()
           .includes(query.trim().toLowerCase()),
     );
@@ -230,8 +230,9 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               </summary>
               <div className="seller-disclosure-body">
               <p className="text-xs text-muted-foreground">
-                {sales ? `Entrega: ${r.deliveredOn} · ${money(r.salePrice)}` : `Vencimiento: ${r.expiresOn || "Sin asignar"}`}
+                {sales ? `Entrega: ${r.deliveredOn} · ${money(r.salePrice)}` : `Vencimiento del cliente / base: ${r.expiresOn || "Sin asignar"}`}
               </p>
+              {!sales&&<p className={`text-xs ${(r.providerExpiresOn||"9999")<today?"text-red-600 font-semibold":"text-muted-foreground"}`}>Vencimiento del proveedor: {r.providerExpiresOn||"Sin fecha registrada"}</p>}
               {!sales&&r.renewalNotifiedAt&&<p className="mt-1 text-xs text-muted-foreground">✓ Avisado el {r.renewalNotifiedAt.slice(0,10)}</p>}
               {scope==="deliveries"&&<details className="mt-3 rounded-xl border p-3"><summary className="cursor-pointer font-medium text-sm">Datos de entrega</summary><p className="mt-2 text-xs text-muted-foreground">Entrega {r.deliveredOn||"Sin fecha"} · {money(r.salePrice)}</p><dl className="mt-2 space-y-1 text-sm break-all"><dt className="font-semibold">Usuario</dt><dd>{r.username||"Sin usuario"}</dd><dt className="font-semibold">Contraseña</dt><dd>{r.password||"Sin contraseña"}</dd>{r.profilePin&&<><dt className="font-semibold">Perfil / PIN</dt><dd>{r.profilePin}</dd></>}</dl><Button type="button" className="mt-2" size="sm" variant="outline" onClick={async()=>{try{await copyText([r.platform,r.username,r.password,r.profilePin].filter(Boolean).join("\n"));toast.success("Entrega copiada");}catch(e){toast.error(errorText(e));}}}>Copiar credenciales</Button></details>}
               {checking && root && <div className="mt-3 space-y-3">
@@ -247,8 +248,9 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                     target="_blank" rel="noopener noreferrer">Abrir panel</a></Button>}
                   {profiles.length>0 && <ul className="mt-3 divide-y">
                     {profiles.map((profile,index)=><li key={profile.id} className="py-2 text-sm">
-                      <b>Perfil {index+1}</b> · {profile.clientName || "Sin cliente"} · {profile.expiresOn || "Sin fecha"} · {profile.status}
+                      <b>{profile.profileName||`Perfil ${index+1}`}</b> · {profile.clientName || "Sin cliente"} · {profile.expiresOn || "Sin fecha"} · {profile.status}
                       {profile.profilePin && <p>PIN registrado</p>}
+                      <p className={(profile.providerExpiresOn||root.providerExpiresOn||"9999")<today?"text-red-600 font-semibold":"text-muted-foreground"}>Proveedor: {profile.providerExpiresOn||root.providerExpiresOn||"Sin fecha"} · Cliente: {profile.expiresOn||"Sin fecha"}</p>
                       {scope==="vigencias"&&!isClosed(profile)&&<div className="mt-2 flex flex-wrap items-center gap-2">
                         {needsValidation(profile)&&<><Input className="w-40" aria-label={`Vigencia perfil ${index+1}`} type="date" value={unitExpiries[profile.id]||""} onChange={e=>setUnitExpiries(current=>({...current,[profile.id]:e.target.value}))}/><Button size="sm" disabled={busy||!unitExpiries[profile.id]} onClick={()=>void verifyUnit(profile,true)}>Funciona · Liberar</Button></>}
                         <Button size="sm" variant="outline" disabled={busy} onClick={()=>void verifyUnit(profile,false)}>Dar de baja perfil {index+1}</Button>
