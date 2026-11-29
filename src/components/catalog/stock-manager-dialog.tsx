@@ -71,6 +71,8 @@ import { STOCK_STATUS_LABELS, type StockItem } from "@/lib/stock/types";
 import type { DeliveryAttachment } from "@/lib/deliveries/types";
 import { getPrimaryFichaTemplate, renderDeliveryFicha } from "@/lib/delivery-fichas";
 
+const isMicrosoftProduct=(platform:string)=>["microsoft","microsoft 365"].includes(platform.trim().toLowerCase());
+const isMicrosoftInvitation=(item:Pick<StockItem,"platform"|"username">)=>isMicrosoftProduct(item.platform)&&/^https:\/\/aka\.ms\/\S+$/i.test(item.username.trim());
 type FeatureMap = Record<string, boolean>;
 type HistoryRow = { id: string; action: string; detail: string; createdAt: string };
 type StockTab = "all" | "available" | "sold" | "expiring" | "review" | "expired";
@@ -302,7 +304,7 @@ export function StockManagerDialog({
   }, [open, load, admin, whatsappTemplate]);
 
   const daysUntil = (value: string | null) => daysRemaining(value,businessToday());
-  const availableIds=useMemo(()=>{const parents=new Set(items.map(x=>x.parentStockId));return new Set(items.filter(x=>x.status==="available"&&x.accountType!=="split_parent"&&!parents.has(x.id)&&(!x.expiresOn||x.expiresOn>=businessToday())&&Boolean(x.username&&x.password)).map(x=>x.id));},[items]);
+  const availableIds=useMemo(()=>{const parents=new Set(items.map(x=>x.parentStockId));return new Set(items.filter(x=>x.status==="available"&&x.accountType!=="split_parent"&&!parents.has(x.id)&&(!x.expiresOn||x.expiresOn>=businessToday())&&(Boolean(x.username&&x.password)||isMicrosoftInvitation(x))).map(x=>x.id));},[items]);
 
   // Converted parents use expired as a non-sellable sentinel, not a validity date.
   const parentIds = useMemo(() => new Set(items.map(x => x.parentStockId).filter(Boolean)), [items]);
@@ -506,7 +508,7 @@ export function StockManagerDialog({
   async function copyFullAccess(x: StockItem, whatsapp = false) {
     const body = [
       `${x.platform}`,
-      x.username ? `✉️ Correo: ${x.username}` : "",
+      x.username ? (isMicrosoftInvitation(x)?`🔗 Invitación: ${x.username}`:`✉️ Correo: ${x.username}`) : "",
       x.password ? `🔑 Contraseña: ${x.password}` : "",
       x.profileName ? `👤 Perfil: ${x.profileName}` : "",
        x.profilePin ? `🔑 PIN: ${x.profilePin}` : "",
@@ -650,7 +652,7 @@ export function StockManagerDialog({
       const res = ownerToken ? await stockOwnerDeliver({ data: { token: ownerToken, ...payload } }) : await stockAdminDeliver({ data: { code, ...payload, requestId:deliveryRequestId.current } });
       if ("completionError" in res && res.completionError) toast.warning(String(res.completionError));
       const link = `${window.location.origin}/e/${res.id}?t=${encodeURIComponent(res.token)}`;
-      const ficha = renderDeliveryFicha(getPrimaryFichaTemplate(), { platform: deliver.platform, username: deliver.username, password: deliver.password, profilePin: deliver.profilePin, panelUrl: deliver.panelUrl, panelUsername: deliver.panelUsername, panelPassword: deliver.panelPassword });
+      const ficha = renderDeliveryFicha(getPrimaryFichaTemplate(), { platform: deliver.platform, username: isMicrosoftInvitation(deliver)?"":deliver.username, password: deliver.password, profilePin: deliver.profilePin, panelUrl: isMicrosoftInvitation(deliver)?deliver.username:deliver.panelUrl, panelUsername: deliver.panelUsername, panelPassword: deliver.panelPassword });
       if (ficha) { toast.success("Ficha de entrega preparada"); }
       const reference="clientReference" in res?String(res.clientReference||""):"";
       const platformText = (message || whatsappTemplate)
@@ -859,8 +861,8 @@ export function StockManagerDialog({
                   onChange={e=>setForm({...form,platform:e.target.value})} placeholder="Nombre exacto del servicio" />}
               </div>
               <div><Label>Tipo de stock</Label>{form.id&&isContainer(form)?<p className="rounded-lg border bg-muted/30 p-2 text-sm">Cuenta principal · Perfiles</p>:<Select value={splitOnSave?"split":form.stockKind} disabled={Boolean(form.id)} onValueChange={v=>{setSplitOnSave(v==="split");if(v==="split")setBulkMode(false);setForm({...form,stockKind:v==="profile"?"profile":"complete",accountType:v==="profile"?"Perfil":"Completa"});}}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="complete">Cuenta completa para vender</SelectItem>{!bulkMode&&can("stock_edit")&&can("stock_add")&&<SelectItem value="split">Cuenta completa para dividir en perfiles</SelectItem>}<SelectItem value="profile">Perfil individual ya separado</SelectItem></SelectContent></Select>}</div>
-              {!bulkMode ? <div><Label>Usuario / correo</Label><Input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></div> : null}
-              {!bulkMode ? <div><Label>Contraseña</Label><div className="relative"><Input type={showPass && can("stock_view_password") ? "text" : "password"} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="pr-10" /><Button type="button" variant="ghost" size="icon" className="absolute right-1 top-1/2 size-8 -translate-y-1/2" onClick={() => setShowPass((v) => !v)}>{showPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</Button></div></div> : null}
+              {!bulkMode ? <div><Label>{isMicrosoftProduct(form.platform)?"Link de invitación":"Usuario / correo"}</Label><Input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></div> : null}
+              {!bulkMode && (!isMicrosoftProduct(form.platform)||Boolean(form.password)) ? <div><Label>Contraseña</Label><div className="relative"><Input type={showPass && can("stock_view_password") ? "text" : "password"} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="pr-10" /><Button type="button" variant="ghost" size="icon" className="absolute right-1 top-1/2 size-8 -translate-y-1/2" onClick={() => setShowPass((v) => !v)}>{showPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</Button></div></div> : null}
               {!bulkMode && form.stockKind==="profile" && !isContainer(form) ? <><div><Label>Nombre del perfil</Label><Input value={form.profileName||""} placeholder="Ej. Perfil 1" onChange={(e) => setForm({ ...form, profileName: e.target.value })} /></div><div><Label>PIN del perfil</Label><Input value={form.profilePin} onChange={(e) => setForm({ ...form, profilePin: e.target.value })} /></div></> : null}
               <div><Label>Proveedor</Label><Input value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })} /></div>
               <div className="sm:col-span-3 space-y-3"><Button type="button" variant="outline" className="w-full justify-between" aria-expanded={panelOpen} onClick={() => setPanelOpen(v => !v)}><span>＋ Agregar panel</span><span>{panelOpen ? "⌃" : "⌄"}</span></Button>{panelOpen ? <div className="grid gap-3 rounded-xl border p-3 sm:grid-cols-3"><div><Label>🔗 Link</Label><Input value={form.panelUrl} onChange={(e) => setForm({ ...form, panelUrl: e.target.value })} /></div><div><Label>👤 Usuario</Label><Input value={form.panelUsername} onChange={(e) => setForm({ ...form, panelUsername: e.target.value })} /></div><div><Label>🔑 Contraseña</Label><Input type={showPass && can("stock_view_password") ? "text" : "password"} value={form.panelPassword} onChange={(e) => setForm({ ...form, panelPassword: e.target.value })} /></div></div> : null}</div>
@@ -887,7 +889,7 @@ export function StockManagerDialog({
             {toolsItem ? <>
               <DialogHeader><DialogTitle>⚙️ {toolsItem.platform}</DialogTitle><DialogDescription>Acciones y datos privados de esta cuenta.</DialogDescription></DialogHeader>
               <div className="grid gap-2 rounded-xl border p-3 text-sm sm:grid-cols-2">
-                {toolsItem.username ? <p><b>Usuario/correo:</b> {toolsItem.username}</p> : null}
+                {toolsItem.username ? <p><b>{isMicrosoftInvitation(toolsItem)?"Link de invitación:":"Usuario/correo:"}</b> {toolsItem.username}</p> : null}
                 {toolsItem.profileName&&<p><b>Perfil:</b> {toolsItem.profileName}</p>}
                 {toolsItem.profilePin ? <p><b>PIN:</b> {toolsItem.profilePin}</p> : null}
                 <p><b>Vigencia proveedor:</b> {toolsItem.providerExpiresOn||"Sin fecha registrada"}</p>
@@ -905,7 +907,7 @@ export function StockManagerDialog({
                 {!isContainer(toolsItem)&&toolsItem.panelUrl ? <Button size="sm" variant="outline" onClick={() => void copyValue("Link del panel", toolsItem.panelUrl)}><Copy className="mr-1 size-3.5" />Panel</Button> : null}
                 {!isContainer(toolsItem)&&toolsItem.panelUsername ? <Button size="sm" variant="outline" onClick={() => void copyValue("Usuario del panel", toolsItem.panelUsername)}><Copy className="mr-1 size-3.5" />Usuario panel</Button> : null}
                 {can("stock_view_password") && !isContainer(toolsItem) && toolsItem.panelPassword ? <Button size="sm" variant="outline" onClick={() => void copyValue("Contraseña del panel", toolsItem.panelPassword)}><Copy className="mr-1 size-3.5" />Clave panel</Button> : null}
-                {can("stock_view_password") ? <Button size="sm" variant="outline" onClick={() => void copyFullAccess(toolsItem)}><Copy className="mr-1 size-3.5" />Copiar credenciales</Button> : null}
+                {can("stock_view_password") ? <Button size="sm" variant="outline" onClick={() => void copyFullAccess(toolsItem)}><Copy className="mr-1 size-3.5" />{isMicrosoftInvitation(toolsItem)?"Copiar invitación":"Copiar credenciales"}</Button> : null}
                 {can("stock_view_password") && !isContainer(toolsItem) ? <Button size="sm" variant="outline" onClick={() => void copyFullAccess(toolsItem, true)}><MessageCircle className="mr-1 size-3.5" />Copiar mensaje para WhatsApp</Button> : null}
                 {toolsItem.protectedDeliveryId ? <Button size="sm" variant="outline" onClick={() => void copyProtectedLink(toolsItem, true)}><Copy className="mr-1 size-3.5" />Copiar mensaje con link</Button> : null}
                 {toolsItem.protectedDeliveryId ? <Button size="sm" variant="outline" onClick={() => void copyProtectedLink(toolsItem)}><Copy className="mr-1 size-3.5" />Documento protegido</Button> : null}
