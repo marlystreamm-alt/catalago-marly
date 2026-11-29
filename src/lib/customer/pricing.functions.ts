@@ -12,3 +12,16 @@ export const pricingSave=createServerFn({method:"POST"}).validator((v:unknown)=>
   if(r.error||!r.data) throw new Error("No se guardó el precio. Actualiza la lista y vuelve a intentar.");
   return (await import("./pricing.server")).listPricing();
 });
+
+/** Quick publication switch, without changing prices, stock or other metadata. */
+export const pricingSetPublished=createServerFn({method:"POST"}).validator((v:unknown)=>auth.extend({key:z.string().max(240),version:z.string().min(1),published:z.boolean()}).parse(v)).handler(async({data})=>{
+  await authorized(data.code);
+  const {opsDB}=await import("@/lib/workspace/operations.server");
+  const db=opsDB();
+  const {data:row,error}=await db.from("ma2_product_prices").select("retail_cents,reseller_cents").eq("product_key",data.key).eq("updated_at",data.version).maybeSingle();
+  if(error||!row)throw new Error("El producto cambió. Actualiza la lista y vuelve a intentar.");
+  if(data.published&&!row.retail_cents&&!row.reseller_cents)throw new Error("Configura al menos un precio antes de activar.");
+  const result=await db.from("ma2_product_prices").update({published:data.published,updated_at:new Date().toISOString()}).eq("product_key",data.key).eq("updated_at",data.version).select("product_key").maybeSingle();
+  if(result.error||!result.data)throw new Error("No se pudo cambiar el estado. Actualiza y vuelve a intentar.");
+  return (await import("./pricing.server")).listPricing();
+});
