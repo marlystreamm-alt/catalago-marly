@@ -35,7 +35,7 @@ import {Sheet,SheetContent,SheetHeader,SheetTitle,SheetDescription} from "@/comp
 import {useIsMobile} from "@/hooks/use-mobile";
 import {useMa2Appearance} from "@/hooks/use-ma2-appearance";
 import { StoreNotices } from "@/components/workspace/store-notices";
-import { Storefront, ProductCover } from "@/components/customer/storefront";
+import { Storefront, ProductCover, ProductSpecs } from "@/components/customer/storefront";
 import {storefrontLoad} from "@/lib/customer/storefront.functions";
 import { prepareGalleryImage } from "@/lib/gallery/image";
 import { AccessLoading } from "@/components/customer/access-loading";
@@ -164,7 +164,8 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
     }
   }, [slug]);
   const [catalogImages,setCatalogImages]=useState<Record<string,string>>({});
-  useEffect(()=>{if(slug!=="ma2"||!data||data.mustChange||tab!=="tienda"||!sku)return;let active=true;void storefrontLoad().then(result=>{if(active)setCatalogImages(Object.fromEntries(result.products.map(p=>[p.key,p.image])));}).catch(()=>{});return()=>{active=false;};},[slug,Boolean(data),data?.mustChange,data?.priceTier,tab,sku]);
+  const [catalogWarranty,setCatalogWarranty]=useState<Record<string,number>>({});
+  useEffect(()=>{if(slug!=="ma2"||!data||data.mustChange||tab!=="tienda"||!sku)return;let active=true;void storefrontLoad().then(result=>{if(active){setCatalogImages(Object.fromEntries(result.products.map(p=>[p.key,p.image])));setCatalogWarranty(Object.fromEntries(result.products.map(p=>[p.key,p.warrantyDays])));}}).catch(()=>{});return()=>{active=false;};},[slug,Boolean(data),data?.mustChange,data?.priceTier,tab,sku]);
   useEffect(() => {
     if (data && !data.mustChange && (tab === "tienda" || tab === "inicio")) void loadProducts();
   }, [Boolean(data), data?.mustChange, data?.priceTier, tab, loadProducts]);
@@ -240,7 +241,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
         <article key={p.id} className="seller-card ma2-shop-card flex min-w-0 flex-col gap-3">
           <ProductCover name={p.name} image={catalogImages[pricingKey(p.name,p.kind,p.months)]}/>
           <h3 className="ma2-shop-title ma2-card-name">{p.name}</h3>
-          <div className="ma2-card-plan"><span className="ma2-card-plan-label">{p.type} · {p.months} {p.months===1?"mes":"meses"}</span></div>
+          {slug==="ma2"?<ProductSpecs kind={p.kind} months={p.months} warrantyDays={catalogWarranty[pricingKey(p.name,p.kind,p.months)]}/>:<div className="ma2-card-plan"><span className="ma2-card-plan-label">{p.type} · {p.months} {p.months===1?"mes":"meses"}</span></div>}
           {p.expiresOn&&<p className="text-xs text-muted-foreground">Vence {p.expiresOn}</p>}
           <p className="ma2-card-delivery">Entrega inmediata · {count} disponible{count === 1 ? "" : "s"}</p>
           <strong className="ma2-shop-price mt-auto text-primary">{money(p.priceCents / 100)}</strong>
