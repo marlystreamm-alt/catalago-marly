@@ -16,7 +16,7 @@ export const storefrontLoad=createServerFn({method:"POST"}).handler(async()=>{
   const shop=await (await import("./customer.server")).customerShop("ma2");
   return {role,balanceCents,appearance:shop.appearance,products:rows.filter(r=>r.published===true&&(role==="reseller"?r.resellerCents:r.retailCents)!=null).map(r=>({key:r.key,name:r.name,kind:r.kind,months:r.months,priceCents:(role==="reseller"?r.resellerCents:r.retailCents)!,available:r.available,image:r.image||"",description:r.description||""}))};
 });
-export const storefrontRequest=createServerFn({method:"POST"}).validator((v:unknown)=>z.object({key:z.string().max(240),name:z.string().trim().min(2).max(120),email:z.string().email().max(160),phone:z.string().regex(/^\+?[0-9 ()-]{10,20}$/),details:z.string().trim().max(600).default(""),requestId:z.string().uuid()}).parse(v)).handler(async({data})=>{
+export const storefrontRequest=createServerFn({method:"POST"}).validator((v:unknown)=>z.object({key:z.string().max(240),name:z.string().trim().min(2).max(120),email:z.string().email().max(160).optional(),phone:z.string().regex(/^\+?[0-9 ()-]{10,20}$/),details:z.string().trim().max(600).default(""),requestId:z.string().uuid()}).parse(v)).handler(async({data})=>{
   const c = await import("./customer.server");
   const ctx = await c.customerContext("ma2");
   if (ctx.account.must_change) throw new Error("Actualiza tu contraseña para continuar");
@@ -28,13 +28,15 @@ export const storefrontRequest=createServerFn({method:"POST"}).validator((v:unkn
   const {opsDB}=await import("@/lib/workspace/operations.server");
   const db=opsDB();
   const id=purchaseRecordId("public-order",data.requestId,ctx.client.id);
-  const {data:product,error:lookupError}=await db.from("ma2_product_prices").select("name").eq("product_key",data.key).maybeSingle();
+  const {data:product,error:lookupError}=await db.from("ma2_product_prices").select("name,kind").eq("product_key",data.key).maybeSingle();
   if (lookupError || !product) throw new Error("Producto no disponible");
+  const email=product.kind==="catalog-request-tramites"?String(ctx.account.email):data.email;
+  if(!email)throw new Error("Escribe el correo electrónico para activar el servicio.");
   const guide=requestGuide(product.name);
   if (guide && !data.details) throw new Error("Escribe los datos necesarios para solicitar el trámite.");
   const {data:created,error}=await db.rpc("ma2_buy_on_request_with_details", {
     p_id:id,p_client:ctx.client.id,p_product:data.key,p_tier:role,
-    p_name:data.name,p_email:data.email,p_phone:phoneNumber(data.phone),p_details:guide ? data.details : "",
+    p_name:data.name,p_email:email,p_phone:phoneNumber(data.phone),p_details:guide ? data.details : "",
   });
   if(error)throw new Error(error.message);
   if(created){
