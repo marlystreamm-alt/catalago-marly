@@ -1,4 +1,4 @@
-import { groupPlatforms, platformFamily } from "@/lib/stock/master-products";
+import { platformFamily } from "@/lib/stock/master-products";
 import { useEffect,useState } from "react";
 import { Search,ShoppingBag,ShieldCheck,ArrowLeft,X,LayoutGrid,User,Users,FileText,Receipt,HeartPulse,Home,ClipboardList,Link2 } from "lucide-react";
 import { mainStoreLink } from "@/lib/catalog/links";
@@ -18,25 +18,22 @@ export function ProductCover({image,name}:{image?:string;name:string}) {
   const [failedImage,setFailedImage]=useState("");
   return <div className="ma2-product-cover ma2-product-image"><div className="ma2-product-image-inner">{image&&/^(https:\/\/|data:image\/|\/(?!\/))/.test(image)&&failedImage!==image?<img src={image} alt={name} loading="lazy" onError={()=>setFailedImage(image)}/>:<ShoppingBag className="size-8 text-primary" aria-hidden="true"/>}</div></div>;
 }
-function PlatformCard({ name, items, choose }: { name: string; items: Product[]; choose: (product: Product) => void }) {
-  const [choice, setChoice] = useState("");
-  const options=[...items].sort((a,b)=>a.months-b.months);
-  const product = options.find(item => item.key === choice) ?? options.find(item => item.available || manual(item)) ?? options[0];
-  const available = manual(product) || product.available > 0;
-  const image=product.image||items.find(item=>item.image)?.image;
+function PlatformCard({ product, choose }: { product: Product; choose: (product: Product) => void }) {
+  const name=product.name;
+  const family=platformFamily(name);
+  const available=manual(product)||product.available>0;
   const isProcedure=product.kind==="catalog-request-tramites";
-  const planLabel=(item:Product)=>storefrontVariantLabel(item,name).replace(/(?:^| · )(?:Completa|Perfil)(?= · |$)/g,"").replace(/^ · /,"");
+  const duration=product.months>0?`${product.months} ${product.months===1?"mes":"meses"}`:"";
+  const planLabel=product.kind==="profile"?["Perfil",duration].filter(Boolean).join(" · "):product.kind==="complete"?["Cuenta completa",duration].filter(Boolean).join(" · "):storefrontVariantLabel(product,name);
+  const devices=product.kind==="profile"?"1 dispositivo":storefrontDeviceLabel(product,family);
   return <article className="seller-card ma2-shop-card flex min-w-0 flex-col gap-3">
-    <ProductCover image={image} name={name}/>
+    <ProductCover image={product.image} name={name}/>
     <h3 className="ma2-shop-title ma2-card-name">{name}</h3>
-    {!isProcedure&&<div className="ma2-card-plan">{options.length > 1 ? <label className="seller-field">
-      <select aria-label={`Plan de ${name}`} className="ma2-card-plan-select" value={product.key} onChange={e => setChoice(e.target.value)}>
-        {options.map(item => <option key={item.key} value={item.key}>{planLabel(item)}</option>)}
-      </select></label> : <span className="ma2-card-plan-label">{planLabel(product)}</span>}</div>}
-    {storefrontDeviceLabel(product,name)&&<p className="text-xs text-muted-foreground">{storefrontDeviceLabel(product,name)}</p>}
+    {!isProcedure&&<div className="ma2-card-plan"><span className="ma2-card-plan-label">{planLabel}</span></div>}
+    {devices&&<p className="text-xs text-muted-foreground">{devices}</p>}
     <p className="ma2-card-delivery">{serviceDelivery(product)}</p>
     <strong className="ma2-shop-price mt-auto text-primary">{money(product.priceCents)}</strong>
-    <button className="ma2-shop-action ma2-card-action rounded-xl bg-primary text-sm font-bold text-primary-foreground" onClick={() => choose(product)}>{manual(product)||!available?"Solicitar":"Comprar"}</button>
+    <button type="button" className="ma2-shop-action ma2-card-action rounded-xl bg-primary text-sm font-bold text-primary-foreground" onClick={() => choose(product)}>{manual(product)||!available?"Solicitar":"Comprar"}</button>
   </article>;
 }
 export function Storefront({embedded=false,onSelect,onPurchase,preview=false}:{embedded?:boolean;onSelect?:(key:string,name:string)=>void;onPurchase?:()=>void;preview?:boolean}={}){
@@ -75,14 +72,11 @@ export function Storefront({embedded=false,onSelect,onPurchase,preview=false}:{e
     <div className={embedded?"":"mx-auto max-w-6xl px-4"}>
       <section id={preview?undefined:"productos"} className="scroll-mt-24 space-y-4 py-4">{!preview&&<><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="ma2-shop-title text-2xl">Explora la tienda</h2>{data?.role==="reseller"&&<span className="rounded-full bg-violet-100 px-3 py-1 text-xs font-bold text-violet-800">Precio revendedor</span>}</div><label className="flex items-center gap-2 rounded-xl border bg-card p-3"><Search size={20}/><input className="w-full bg-transparent outline-none" placeholder="Busca Disney, Netflix, Canva…" value={query} onChange={e=>setQuery(e.target.value)}/></label><div className="grid grid-cols-3 gap-2 pb-1 sm:grid-cols-4 lg:grid-cols-5">{sectionFilters.map(([k,l])=>{const Icon=sectionIcons[k];return <button key={k} type="button" aria-pressed={filter===k} onClick={()=>setFilter(k)} className={`flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-2xl border px-2 py-2 text-center text-xs font-bold shadow-sm transition-colors sm:text-sm ${filter===k?"border-primary bg-primary text-primary-foreground":"border-border bg-card text-foreground"}`}><Icon aria-hidden="true" className="size-6 shrink-0"/><span className="leading-tight">{l}</span></button>;})}</div></>}
       {error?<button onClick={load} className="text-red-700">{error} Reintentar</button>:!data?<p>Consultando productos…</p>:products.length===0?<p className="rounded-xl border bg-card p-5">No hay productos en esta selección.</p>:preview ? <div className="ma2-shop-grid">
-        {groupPlatforms(products, p => p.name).slice(0,4).map(group => <PlatformCard key={group.name} {...group} choose={choose}/>)}
+        {products.slice(0,4).map(product => <PlatformCard key={product.key} product={product} choose={choose}/>)}
       </div> : sections.map(section => <section key={section.id} className="space-y-3 pb-4">
         <h3 className="ma2-shop-title text-lg">{section.label}</h3>
         <div className="ma2-shop-grid">
-          {(section.id === "profile" || section.id === "complete"
-            ? groupPlatforms(section.products, p => p.name)
-            : section.products.map(product => ({ name: product.name, items: [product] }))
-          ).map(group => <PlatformCard key={group.name} {...group} choose={choose}/>)}
+          {section.products.map(product => <PlatformCard key={product.key} product={product} choose={choose}/>)}
         </div>
       </section>)}</section>
       {!embedded&&<footer className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t py-5 text-xs text-muted-foreground"><span className="flex items-center gap-1"><ShieldCheck size={16}/> MA² · Gestión segura de pedidos</span><a href={mainStoreLink("cuenta")}>Iniciar sesión</a></footer>}
