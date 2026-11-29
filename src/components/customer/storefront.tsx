@@ -5,7 +5,7 @@ import { mainStoreLink } from "@/lib/catalog/links";
 import { storefrontLoad,storefrontRequest } from "@/lib/customer/storefront.functions";
 import { appearanceStyle, normalizeAppearance } from "@/lib/appearance/theme";
 import { toast } from "sonner";
-import { requestGuide, serviceDelivery, serviceSection, serviceSections } from "@/lib/customer/service-request";
+import { procedureFields, procedureMethods, requestGuide, serviceDelivery, serviceSection, serviceSections } from "@/lib/customer/service-request";
 type Data=Awaited<ReturnType<typeof storefrontLoad>>;
 type Product=Data["products"][number];
 const money=(c:number)=>new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN",maximumFractionDigits:2}).format(c/100);
@@ -43,6 +43,7 @@ function PlatformCard({ product, choose }: { product: Product; choose: (product:
 }
 export function Storefront({embedded=false,onSelect,onPurchase,preview=false}:{embedded?:boolean;onSelect?:(key:string,name:string)=>void;onPurchase?:()=>void;preview?:boolean}={}){
   const [data,setData]=useState<Data|null>(null),[error,setError]=useState(""),[filter,setFilter]=useState("all"),[query,setQuery]=useState(""),[selected,setSelected]=useState<Product|null>(null),[busy,setBusy]=useState(false),[done,setDone]=useState(false),[requestId,setRequestId]=useState("");
+  const [requestMethod,setRequestMethod]=useState("");
   const load=()=>{setError("");storefrontLoad().then(setData).catch(()=>setError("No pudimos cargar la tienda. Intenta nuevamente."));};
   useEffect(load,[]);
   const insufficientBalance=()=>{toast.error("Saldo insuficiente para solicitar este servicio.");};
@@ -53,7 +54,7 @@ export function Storefront({embedded=false,onSelect,onPurchase,preview=false}:{e
   const choose = (p: Product) => {
     if (!data) return;
     if (manual(p) || p.available === 0) {
-      setSelected(p); setDone(false); setRequestId(crypto.randomUUID());
+      setSelected(p); setDone(false); setRequestMethod(""); setRequestId(crypto.randomUUID());
       return;
     }
     if (data.balanceCents < p.priceCents) { insufficientBalance(); return; }
@@ -62,15 +63,14 @@ export function Storefront({embedded=false,onSelect,onPurchase,preview=false}:{e
   };
   const selectedGuide = selected ? requestGuide(selected.name) : null;
   const streamingRequest = selected?.kind==="profile" || selected?.kind==="complete";
+  const isProcedure = selected?.kind==="catalog-request-tramites";
   const selectedSection = selected ? serviceSection(selected.name, selected.kind) : "";
-  const structuredFields = selectedSection === "sat" || selectedSection === "imss";
-  const isLookup = /localizaci[oó]n de rfc|^nss|n[uú]mero de seguridad social/i.test(selected?.name ?? "");
-  const requestFields = !structuredFields ? [] : [
-    { key:"curp", label:"CURP", max:18, min:18, numeric:false, required:true },
-    selectedSection === "sat" ? {key:"rfc",label:"RFC",max:13,min:12,numeric:false,required:!isLookup} : {key:"nss",label:"Número de Seguro Social (NSS)",max:11,min:11,numeric:true,required:!isLookup},
-    ...(selectedSection === "sat" && /IDCIF/.test(selectedGuide?.requirements ?? "") && !/sin constancia/i.test(selected?.name ?? "") ? [{key:"idcif",label:"IDCIF de la constancia anterior",max:30,min:1,numeric:false,required:true}] : []),
-    ...(selectedSection === "sat" && /código postal/i.test(selectedGuide?.requirements ?? "") ? [{key:"cp",label:"Código postal fiscal",max:5,min:5,numeric:true,required:true}] : []),
-  ];
+  const actaRequest = isProcedure && selectedSection==="actas";
+  const methods = isProcedure && selected ? procedureMethods(selected.name) : [];
+  const method = requestMethod || methods[0]?.key || "";
+  const requestFields = isProcedure && selected ? procedureFields(selected.name,method) : [];
+  const structuredFields = requestFields.length>0;
+  const inputStyle="mt-1 block w-full min-w-0 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-base font-normal text-foreground focus:outline-none focus:ring-1 focus:ring-primary";
   const canRequest = Boolean(data && selected && data.balanceCents >= selected.priceCents);
   return <div className={embedded?"":"seller-app ma2-unified pb-24"} style={embedded?undefined:appearanceStyle(normalizeAppearance(data?.appearance))} data-season={embedded?undefined:normalizeAppearance(data?.appearance).season}>
     {!embedded&&<header className="sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur"><div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-4"><a href={mainStoreLink()} className="flex items-center gap-2 font-black text-xl"><span className="seller-logo">{normalizeAppearance(data?.appearance).logoImage?<img src={normalizeAppearance(data?.appearance).logoImage} alt="MA²" className="h-full w-full object-contain"/>:"MA²"}</span><span>MA² <small className="block text-[10px] font-semibold text-muted-foreground">TIENDA DIGITAL</small></span></a><div className="flex gap-2"><a className="rounded-xl border px-3 py-2 text-sm font-bold" href={mainStoreLink("cuenta")}>Mi cuenta</a><a className="rounded-xl bg-primary px-3 py-2 text-sm font-bold text-primary-foreground" href={mainStoreLink("saldo")}>Mi saldo</a></div></div></header>}
@@ -86,6 +86,51 @@ export function Storefront({embedded=false,onSelect,onPurchase,preview=false}:{e
       </section>)}</section>
       {!embedded&&<footer className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t py-5 text-xs text-muted-foreground"><span className="flex items-center gap-1"><ShieldCheck size={16}/> MA² · Gestión segura de pedidos</span><a href={mainStoreLink("cuenta")}>Iniciar sesión</a></footer>}
     </div>
-    {selected&&<div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4"><div role="dialog" aria-modal="true" className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl bg-card p-5 shadow-xl"><div className="mb-3 flex items-center justify-between"><button type="button" aria-label="Regresar a la tienda" className="rounded-lg p-2 hover:bg-muted" disabled={busy} onClick={()=>setSelected(null)}><ArrowLeft className="size-5"/></button><button type="button" aria-label="Cerrar solicitud" className="rounded-lg p-2 hover:bg-muted" disabled={busy} onClick={()=>setSelected(null)}><X className="size-5"/></button></div><h2 className="ma2-shop-title mb-2">{selected.name}</h2>{done?<p className="py-5">Pedido pagado con tu saldo. Puedes darle seguimiento en Mis compras.</p>:<form className="mt-4 space-y-3" onSubmit={async e=>{e.preventDefault();if(busy)return;if(!canRequest){insufficientBalance();return;}const f=new FormData(e.currentTarget);setBusy(true);try{await storefrontRequest({data:{key:selected.key,name:typeof f.get("name")==="string"?String(f.get("name")):undefined,email:typeof f.get("email")==="string"?String(f.get("email")):undefined,phone:String(f.get("phone")),details:structuredFields ? requestFields.map(field=>({label:field.label,value:String(f.get(field.key)??"").trim().toUpperCase()})).filter(field=>field.value).map(field=>`${field.label}: ${field.value}`).join("\n") : String(f.get("details") ?? ""),requestId}});setDone(true);load();onPurchase?.();}catch(err){const message=err instanceof Error?err.message:"No se pudo pedir";if(/saldo insuficiente/i.test(message)){insufficientBalance();load();}else toast.error(message);}finally{setBusy(false);}}}><p className="text-sm">Solicita este servicio por {money(selected.priceCents)}. El importe se descontará de tu saldo al confirmar.</p><ProductSpecs kind={selected.kind} months={selected.months} warrantyDays={selected.warrantyDays}/>{[...(streamingRequest?[]:[["name","Nombre","text"]]),...(selected.kind==="catalog-request-tramites"||streamingRequest?[]:[["email","Correo para activar el servicio","email"]]),["phone","Teléfono / WhatsApp de contacto","tel"]].map(([k,l,t])=><label key={k} className="block text-sm font-bold">{l}<input name={k} type={t} required className="mt-1 w-full rounded-xl border p-3 font-normal"/></label>)}<p className="text-sm"><strong>Entrega estimada</strong> · {serviceDelivery(selected)}</p>{structuredFields?<fieldset className="space-y-3"><legend className="text-sm font-bold">Datos para el trámite</legend>{requestFields.map(field=><label key={field.key} className="block text-sm font-bold">{field.label}{!field.required&&<span className="font-normal text-muted-foreground"> (si lo conoces)</span>}<input name={field.key} type="text" inputMode={field.numeric?"numeric":"text"} autoComplete="off" autoCapitalize="characters" spellCheck={false} minLength={field.min} maxLength={field.max} required={field.required} pattern={field.numeric?`[0-9]{${field.min},${field.max}}`:undefined} className="mt-1 w-full rounded-xl border bg-card p-3 font-normal uppercase"/></label>)}<p className="text-xs text-muted-foreground">Ingresa únicamente los datos del titular con su autorización. No compartas contraseñas ni códigos de verificación.</p></fieldset>:selectedGuide&&<label className="block text-sm font-bold">Datos para el trámite<span className="block font-normal">{selectedGuide.requirements}</span><textarea name="details" rows={3} required maxLength={600} className="mt-1 w-full rounded-xl border bg-card p-3 font-normal"/><span className="block text-xs font-normal text-muted-foreground">Escribe solo los datos solicitados. Evita contraseñas y códigos de verificación.</span></label>}{!canRequest&&<p role="status" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">Saldo insuficiente. Puedes consultar los requisitos, pero necesitas saldo para realizar el pedido.</p>}<button type="submit" disabled={busy||!canRequest} className="ma2-shop-action w-full rounded-xl bg-primary p-3 font-bold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{busy?"Enviando…":canRequest?"Solicitar":"Saldo insuficiente"}</button></form>}</div></div>}
+    {selected&&<div className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-5">
+      <div role="dialog" aria-modal="true" aria-labelledby="request-heading" className="flex max-h-[86dvh] w-full max-w-[340px] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
+        <header className="shrink-0 border-b border-border px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <button type="button" aria-label="Regresar a la tienda" className="grid size-8 shrink-0 place-items-center rounded-lg hover:bg-muted" disabled={busy} onClick={()=>setSelected(null)}><ArrowLeft className="size-4"/></button>
+            <h2 id="request-heading" className="min-w-0 flex-1 text-center text-sm font-bold leading-tight">{selected.name}</h2>
+            <button type="button" aria-label="Cerrar solicitud" className="grid size-8 shrink-0 place-items-center rounded-lg hover:bg-muted" disabled={busy} onClick={()=>setSelected(null)}><X className="size-4"/></button>
+          </div>
+          <div className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-primary/10 px-3 py-2">
+            <span className="text-xs text-muted-foreground">Entrega · {serviceDelivery(selected)}</span>
+            <strong className="text-base font-extrabold text-primary">{money(selected.priceCents)}</strong>
+          </div>
+        </header>
+        {done?<p className="p-4 text-sm">Pedido pagado con tu saldo. Puedes darle seguimiento en Mis compras.</p>:<form className="flex min-h-0 flex-col" key={selected.key} onSubmit={async e=>{
+          e.preventDefault();if(busy)return;if(!canRequest){insufficientBalance();return;}
+          const f=new FormData(e.currentTarget);
+          if(selectedSection==="infonavit"&&!String(f.get("curp")??"").trim()&&!String(f.get("nss")??"").trim()){toast.error("Escribe el NSS o la CURP del titular.");return;}
+          const details=structuredFields?requestFields.map(field=>({label:field.label,value:field.uppercase?String(f.get(field.key)??"").trim().toUpperCase():String(f.get(field.key)??"").trim()})).filter(field=>field.value).map(field=>`${field.label}: ${field.value}`).join("\n"):String(f.get("details")??"");
+          setBusy(true);
+          try{await storefrontRequest({data:{key:selected.key,name:typeof f.get("name")==="string"?String(f.get("name")):undefined,email:typeof f.get("email")==="string"?String(f.get("email")):undefined,phone:typeof f.get("phone")==="string"?String(f.get("phone")):undefined,details,requestId}});setDone(true);load();onPurchase?.();}
+          catch(err){const message=err instanceof Error?err.message:"No se pudo pedir";if(/saldo insuficiente/i.test(message)){insufficientBalance();load();}else toast.error(message);}finally{setBusy(false);}
+        }}>
+          <div className="min-h-0 space-y-3 overflow-y-auto px-4 py-3">
+            <ProductSpecs kind={selected.kind} months={selected.months} warrantyDays={selected.warrantyDays}/>
+            {(!actaRequest||!data?.hasContact)&&<div className="space-y-2">
+              <h3 className="text-xs font-bold text-primary">Contacto</h3>
+              {[...(streamingRequest||actaRequest?[]:[["name","Nombre","text"]]),...(isProcedure||streamingRequest?[]:[["email","Correo para activar el servicio","email"]]),["phone","WhatsApp de contacto","tel"]].map(([key,label,type])=><label key={key} className="block text-xs font-semibold">{label}<input name={key} type={type} required className={inputStyle}/></label>)}
+            </div>}
+            {structuredFields&&<fieldset className="space-y-2">
+              <legend className="mb-1 text-xs font-bold text-primary">Datos del trámite</legend>
+              {methods.length>0&&<label className="block text-xs font-semibold">Consultar con<select className={inputStyle} value={method} onChange={e=>setRequestMethod(e.target.value)}>{methods.map(item=><option key={item.key} value={item.key}>{item.label}</option>)}</select></label>}
+              {selectedSection==="infonavit"&&<p className="text-xs text-muted-foreground">Completa al menos uno: NSS o CURP.</p>}
+              {requestFields.map(field=><label key={field.key} className="block text-xs font-semibold">{field.label}{field.required===false&&selectedSection!=="infonavit"&&<span className="font-normal text-muted-foreground"> (opcional)</span>}
+                {field.type==="select"?<select name={field.key} required={field.required!==false} className={inputStyle}><option value="">Selecciona</option>{field.options?.map(option=><option key={option} value={option}>{option}</option>)}</select>:<input name={field.key} type={field.type??"text"} inputMode={field.numeric?"numeric":undefined} autoComplete="off" autoCapitalize={field.uppercase?"characters":undefined} spellCheck={false} minLength={field.min} maxLength={field.max} required={field.required!==false} pattern={field.numeric?`[0-9]{${field.min??1},${field.max??30}}`:undefined} className={inputStyle+(field.uppercase?" uppercase":"")}/>}
+              </label>)}
+              <p className="text-[10px] leading-snug text-muted-foreground">Solo datos del titular con su autorización. No compartas contraseñas ni códigos.</p>
+            </fieldset>}
+            {!structuredFields&&selectedGuide&&<label className="block text-xs font-semibold">Datos para el trámite<span className="block font-normal text-muted-foreground">{selectedGuide.requirements}</span><textarea name="details" rows={2} required maxLength={600} className={inputStyle}/></label>}
+          </div>
+          <footer className="shrink-0 space-y-2 border-t border-border px-4 py-3">
+            {!canRequest?<p role="status" className="rounded-lg bg-destructive/10 px-2.5 py-2 text-xs text-destructive">Saldo insuficiente. Puedes consultar los requisitos.</p>:<p className="text-[10px] text-muted-foreground">Se descontará de tu saldo al confirmar.</p>}
+            <button type="submit" disabled={busy||!canRequest} className="w-full rounded-lg bg-primary px-3 py-2 text-sm font-bold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{busy?"Enviando…":canRequest?"Solicitar":"Saldo insuficiente"}</button>
+          </footer>
+        </form>}
+      </div>
+    </div>}
   </div>;
 }
