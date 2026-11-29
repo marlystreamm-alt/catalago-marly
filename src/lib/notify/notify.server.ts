@@ -1,3 +1,4 @@
+import { requestDetailsHeading } from "@/lib/customer/service-request";
 /**
  * Lógica de avisos de pedidos (solo servidor).
  * Envía notificaciones push, correo, WhatsApp y Alexa respetando el horario configurado.
@@ -952,10 +953,11 @@ export async function notifyOrder(
     ["alexa_app", settings.channelAlexaApp, "Alexa app"],
   ] as const;
 
+  const notificationOrder = { ...order, message: order.message.split(`\n${requestDetailsHeading}`)[0] };
   for (const [channel, on, label] of channels) {
     if (!on) continue;
     let detail: string;
-    try { detail = await sendByChannel(channel, order, settings, repeat); }
+    try { detail = await sendByChannel(channel, notificationOrder, settings, repeat); }
     catch { detail = "No se pudo enviar por este canal"; }
     if (/^(Push enviado a \d+ dispositivo|Correo enviado$|WhatsApp enviado$|Voice Monkey recibió el anuncio$|Virtual Button \d+ activado;|Webhook enviado;|Integración personalizada recibió la prueba$|Rutina de Alexa app activada$)/.test(detail)) accepted = true;
     results.push(`${label}: ${detail}`);

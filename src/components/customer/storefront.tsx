@@ -6,6 +6,7 @@ import { storefrontLoad,storefrontRequest } from "@/lib/customer/storefront.func
 import { appearanceStyle, normalizeAppearance } from "@/lib/appearance/theme";
 import { toast } from "sonner";
 import { storefrontVariantLabel,storefrontDeviceLabel } from "@/lib/customer/storefront-labels";
+import { requestGuide, serviceDelivery, serviceSection, serviceSections } from "@/lib/customer/service-request";
 type Data=Awaited<ReturnType<typeof storefrontLoad>>;
 type Product=Data["products"][number];
 const money=(c:number)=>new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN",maximumFractionDigits:2}).format(c/100);
@@ -29,6 +30,7 @@ function PlatformCard({ name, items, choose }: { name: string; items: Product[];
         {options.map(item => <option key={item.key} value={item.key}>{storefrontVariantLabel(item,name)}</option>)}
       </select></label> : <p className="text-xs text-muted-foreground">{storefrontVariantLabel(product,name)}</p>}
     {storefrontDeviceLabel(product,name)&&<p className="text-xs text-muted-foreground">{storefrontDeviceLabel(product,name)}</p>}
+    <p className="text-xs font-medium">{serviceDelivery(product)}</p>
     <strong className="ma2-shop-price mt-auto text-primary">{money(product.priceCents)}</strong>
     <button className="ma2-shop-action rounded-xl bg-primary p-2 text-sm font-bold text-primary-foreground" onClick={() => choose(product)}>{manual(product)||!available?"Solicitar":"Comprar"}</button>
   </article>;
@@ -38,22 +40,36 @@ export function Storefront({embedded=false,onSelect,onPurchase,onRecharge,previe
   const load=()=>{setError("");storefrontLoad().then(setData).catch(()=>setError("No pudimos cargar la tienda. Intenta nuevamente."));};
   useEffect(load,[]);
   const recharge=()=>{setSelected(null);toast.error("Saldo insuficiente. Recarga para continuar.");if(onRecharge)onRecharge();else location.assign(mainStoreLink("saldo"));};
-  const products=data?.products.filter(p=>(!preview||(!manual(p)&&p.available>0))&&(filter==="all"||(filter==="manual"?manual(p):p.kind===filter))&&(p.name + " " + platformFamily(p.name)).toLowerCase().includes(query.trim().toLowerCase()))||[];
+  const products=data?.products.filter(p=>(!preview||(!manual(p)&&p.available>0))&&(filter==="all"||serviceSection(p.name,p.kind)===filter)&&(p.name + " " + platformFamily(p.name)).toLowerCase().includes(query.trim().toLowerCase()))||[];
+  const sections = serviceSections
+    .map(([id, label]) => ({ id, label, products: products.filter(p => serviceSection(p.name,p.kind) === id) }))
+    .filter(section => section.products.length > 0);
+  const choose = (p: Product) => {
+    if (!data) return;
+    if (data.balanceCents < p.priceCents) { recharge(); return; }
+    if (manual(p) || p.available === 0) {
+      setSelected(p); setDone(false); setRequestId(crypto.randomUUID());
+    } else if (onSelect) onSelect(p.key,p.name);
+    else location.assign(mainStoreLink("tienda",p.name,p.key));
+  };
+  const selectedGuide = selected ? requestGuide(selected.name) : null;
   return <div className={embedded?"":"seller-app ma2-unified pb-24"} style={embedded?undefined:appearanceStyle(normalizeAppearance(data?.appearance))} data-season={embedded?undefined:normalizeAppearance(data?.appearance).season}>
     {!embedded&&<header className="sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur"><div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-4"><a href={mainStoreLink()} className="flex items-center gap-2 font-black text-xl"><span className="seller-logo">{normalizeAppearance(data?.appearance).logoImage?<img src={normalizeAppearance(data?.appearance).logoImage} alt="MA²" className="h-full w-full object-contain"/>:"MA²"}</span><span>MA² <small className="block text-[10px] font-semibold text-muted-foreground">TIENDA DIGITAL</small></span></a><div className="flex gap-2"><a className="rounded-xl border px-3 py-2 text-sm font-bold" href={mainStoreLink("cuenta")}>Mi cuenta</a><a className="rounded-xl bg-primary px-3 py-2 text-sm font-bold text-primary-foreground" href={mainStoreLink("saldo")}>Mi saldo</a></div></div></header>}
     <div className={embedded?"":"mx-auto max-w-6xl px-4"}>
-      <section id={preview?undefined:"productos"} className="scroll-mt-24 space-y-4 py-4">{!preview&&<><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="ma2-shop-title text-2xl">Explora la tienda</h2>{data?.role==="reseller"&&<span className="rounded-full bg-violet-100 px-3 py-1 text-xs font-bold text-violet-800">Precio revendedor</span>}</div><label className="flex items-center gap-2 rounded-xl border bg-card p-3"><Search size={20}/><input className="w-full bg-transparent outline-none" placeholder="Busca Disney, Netflix, Canva…" value={query} onChange={e=>setQuery(e.target.value)}/></label><div className="flex gap-2 overflow-x-auto pb-1">{[["all","Todo"],["profile","Perfiles"],["complete","Cuentas completas"],["manual","Entrega manual"]].map(([k,l])=><button key={k} onClick={()=>setFilter(k)} className={`shrink-0 rounded-full px-4 py-2 text-sm font-bold ${filter===k?"bg-primary text-primary-foreground":"border bg-card"}`}>{l}</button>)}</div></>}
-      {error?<button onClick={load} className="text-red-700">{error} Reintentar</button>:!data?<p>Consultando productos…</p>:products.length===0?<p className="rounded-xl border bg-card p-5">No hay productos en esta selección.</p>:<div className="ma2-shop-grid">
-        {groupPlatforms(products, p => p.name).slice(0,preview?4:undefined).map(group => <PlatformCard key={group.name} {...group} choose={p => {
-          if(data.balanceCents<p.priceCents){recharge();return;}
-          if (manual(p)||p.available===0) {
-            setSelected(p); setDone(false); setRequestId(crypto.randomUUID());
-          } else if (onSelect) onSelect(p.key,p.name);
-          else location.assign(mainStoreLink("tienda",p.name,p.key));
-        }} />)}
-      </div>}</section>
+      <section id={preview?undefined:"productos"} className="scroll-mt-24 space-y-4 py-4">{!preview&&<><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="ma2-shop-title text-2xl">Explora la tienda</h2>{data?.role==="reseller"&&<span className="rounded-full bg-violet-100 px-3 py-1 text-xs font-bold text-violet-800">Precio revendedor</span>}</div><label className="flex items-center gap-2 rounded-xl border bg-card p-3"><Search size={20}/><input className="w-full bg-transparent outline-none" placeholder="Busca Disney, Netflix, Canva…" value={query} onChange={e=>setQuery(e.target.value)}/></label><div className="flex flex-wrap gap-2 pb-1">{[["all","Todo"],...serviceSections].map(([k,l])=><button key={k} aria-pressed={filter===k} onClick={()=>setFilter(k)} className={`shrink-0 rounded-full px-4 py-2 text-sm font-bold ${filter===k?"bg-primary text-primary-foreground":"border bg-card"}`}>{l}</button>)}</div></>}
+      {error?<button onClick={load} className="text-red-700">{error} Reintentar</button>:!data?<p>Consultando productos…</p>:products.length===0?<p className="rounded-xl border bg-card p-5">No hay productos en esta selección.</p>:preview ? <div className="ma2-shop-grid">
+        {groupPlatforms(products, p => p.name).slice(0,4).map(group => <PlatformCard key={group.name} {...group} choose={choose}/>)}
+      </div> : sections.map(section => <section key={section.id} className="space-y-3 pb-4">
+        <h3 className="ma2-shop-title text-lg">{section.label}</h3>
+        <div className="ma2-shop-grid">
+          {(section.id === "profile" || section.id === "complete"
+            ? groupPlatforms(section.products, p => p.name)
+            : section.products.map(product => ({ name: product.name, items: [product] }))
+          ).map(group => <PlatformCard key={group.name} {...group} choose={choose}/>)}
+        </div>
+      </section>)}</section>
       {!embedded&&<footer className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t py-5 text-xs text-muted-foreground"><span className="flex items-center gap-1"><ShieldCheck size={16}/> MA² · Gestión segura de pedidos</span><a href={mainStoreLink("cuenta")}>Iniciar sesión</a></footer>}
     </div>
-    {selected&&<div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4"><div role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl bg-card p-5 shadow-xl"><button className="float-right font-bold" onClick={()=>setSelected(null)}>Cerrar</button><h2 className="ma2-shop-title mb-2">{selected.name}</h2>{done?<p className="py-5">Pedido pagado con tu saldo. Puedes darle seguimiento en Mis compras.</p>:<form className="mt-4 space-y-3" onSubmit={async e=>{e.preventDefault();if(busy)return;const f=new FormData(e.currentTarget);setBusy(true);try{await storefrontRequest({data:{key:selected.key,name:String(f.get("name")),email:String(f.get("email")),phone:String(f.get("phone")),requestId}});setDone(true);load();onPurchase?.();}catch(err){const message=err instanceof Error?err.message:"No se pudo pedir";toast.error(message);if(/saldo insuficiente/i.test(message))recharge();}finally{setBusy(false);}}}><p className="text-sm">Solicita este servicio por {money(selected.priceCents)}. El importe se descontará de tu saldo al confirmar.</p>{[["name","Nombre","text"],["email","Correo electrónico","email"],["phone","Teléfono / WhatsApp","tel"]].map(([k,l,t])=><label key={k} className="block text-sm font-bold">{l}<input name={k} type={t} required className="mt-1 w-full rounded-xl border p-3 font-normal"/></label>)}<button disabled={busy} className="ma2-shop-action w-full rounded-xl bg-primary p-3 font-bold text-primary-foreground">{busy?"Enviando…":"Solicitar"}</button></form>}</div></div>}
+    {selected&&<div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4"><div role="dialog" aria-modal="true" className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl bg-card p-5 shadow-xl"><button className="float-right font-bold" onClick={()=>setSelected(null)}>Cerrar</button><h2 className="ma2-shop-title mb-2">{selected.name}</h2>{done?<p className="py-5">Pedido pagado con tu saldo. Puedes darle seguimiento en Mis compras.</p>:<form className="mt-4 space-y-3" onSubmit={async e=>{e.preventDefault();if(busy)return;const f=new FormData(e.currentTarget);setBusy(true);try{await storefrontRequest({data:{key:selected.key,name:String(f.get("name")),email:String(f.get("email")),phone:String(f.get("phone")),details:String(f.get("details") ?? ""),requestId}});setDone(true);load();onPurchase?.();}catch(err){const message=err instanceof Error?err.message:"No se pudo pedir";toast.error(message);if(/saldo insuficiente/i.test(message))recharge();}finally{setBusy(false);}}}><p className="text-sm">Solicita este servicio por {money(selected.priceCents)}. El importe se descontará de tu saldo al confirmar.</p>{[["name","Nombre","text"],["email","Correo electrónico","email"],["phone","Teléfono / WhatsApp","tel"]].map(([k,l,t])=><label key={k} className="block text-sm font-bold">{l}<input name={k} type={t} required className="mt-1 w-full rounded-xl border p-3 font-normal"/></label>)}<p className="text-sm"><strong>Entrega estimada</strong> · {serviceDelivery(selected)}</p>{selectedGuide&&<label className="block text-sm font-bold">Datos para el trámite<span className="block font-normal">{selectedGuide.requirements}</span><textarea name="details" rows={3} required maxLength={600} className="mt-1 w-full rounded-xl border bg-card p-3 font-normal"/><span className="block text-xs font-normal text-muted-foreground">Escribe solo los datos solicitados. Evita contraseñas y códigos de verificación.</span></label>}<button disabled={busy} className="ma2-shop-action w-full rounded-xl bg-primary p-3 font-bold text-primary-foreground">{busy?"Enviando…":"Solicitar"}</button></form>}</div></div>}
   </div>;
 }
