@@ -794,6 +794,32 @@ export function StockManagerDialog({
                   </details>
                 );
                 };
+                if(compact&&!initialClient&&(stockTab==="available"||stockTab==="all")){
+                  const simpleRow=(x:StockItem, linked:boolean)=>{
+                    const ready=availableIds.has(x.id);
+                    const assigned=!isExpired(x)&&["assigned","expiring"].includes(x.status);
+                    const days=daysUntil(x.expiresOn);
+                    const label=isExpired(x)?"Baja / vencido":ready?"Disponible":assigned?(days!==null&&days<=7?"Por vencer":"Asignado"):x.status==="available"?"Datos incompletos":STOCK_STATUS_LABELS[x.status];
+                    const dot=ready?"bg-emerald-500":x.status==="available"&&!isExpired(x)?"bg-amber-500":statusDot(x);
+                    return <div key={x.id} className="flex min-w-0 items-center gap-2 border-b px-2 py-2 last:border-b-0">
+                      <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${dot}`}/>
+                      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{linked?(x.profileName||`Perfil ${children.findIndex(child=>child.id===x.id)+1}`):`${stockPlatform(x.platform).label}${x.profileName?` · ${x.profileName}`:""}`}</span><span className="block truncate text-xs text-muted-foreground">{label}{x.clientName?` · ${x.clientName}`:""}</span></span>
+                      {ready&&can("stock_assign")&&<Button size="sm" disabled={busy} onClick={()=>openManualDelivery(x)}>Asignar</Button>}
+                      <Button size="icon" variant="ghost" className="size-8 shrink-0" aria-label="Opciones del perfil" title="Opciones del perfil" onClick={()=>setToolsItem(x)}><Settings className="size-4"/></Button>
+                    </div>;
+                  };
+                  if(!root||!children.length){
+                    if(matched.every(x=>x.stockKind==="profile"))return matched.map(x=><div key={x.id} className="border-b px-2 last:border-b-0"><span className="ml-6 mt-2 inline-flex rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-800 dark:bg-sky-950 dark:text-sky-200">Perfiles</span>{simpleRow(x,false)}</div>);
+                  }else{
+                    const available=children.filter(x=>availableIds.has(x.id)).length;
+                    const assigned=children.filter(x=>!isExpired(x)&&["assigned","expiring"].includes(x.status)).length;
+                    const other=children.length-available-assigned;
+                    return <details key={rootId} className="seller-disclosure !rounded-none !border-x-0 !border-t-0">
+                      <summary><StockPlatformMark name={stockPlatform(root.platform).label}/><span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-1.5"><strong className="text-sm">{stockPlatform(root.platform).label}</strong><span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-950 dark:text-sky-200">Perfiles</span></span><span className="mt-1 block text-xs"><span className="font-semibold text-emerald-700 dark:text-emerald-300">{available} disponibles</span> · <span className="text-sky-700 dark:text-sky-300">{assigned} asignados</span>{other>0?` · ${other} otros`:""}</span><span className="block text-xs text-muted-foreground">Ver perfiles</span></span></summary>
+                      <div className="seller-disclosure-body space-y-1"><div className="flex items-center gap-2 border-b px-2 pb-2"><span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{root.username||"Cuenta principal"}</span><Button size="icon" variant="ghost" className="size-8 shrink-0" title="Opciones de la cuenta" aria-label="Opciones de la cuenta" onClick={()=>setToolsItem(root)}><Settings className="size-4"/></Button></div>{children.map(x=>simpleRow(x,true))}</div>
+                    </details>;
+                  }
+                }
                 if(!root||!children.length)return matched.map(renderUnit);
                 return <details key={rootId} className="seller-disclosure !rounded-none !border-x-0 !border-t-0">
                   <summary><StockPlatformMark name={stockPlatform(root.platform).label}/><span className="min-w-0 flex-1"><strong className="block text-sm">{stockPlatform(root.platform).label}</strong><span className="inline-flex rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-950 dark:text-sky-200">Perfiles</span><span className="block truncate text-xs text-muted-foreground">{root.username}</span><span className="block text-xs">{children.filter(x=>availableIds.has(x.id)).length} de {children.length} perfiles disponibles</span></span></summary>
@@ -889,6 +915,7 @@ export function StockManagerDialog({
                 <Button size="sm" variant="outline" onClick={() => void openHistory(toolsItem)}><History className="mr-1 size-3.5" />Ver historial</Button>
                 {["assigned","expiring","expired"].includes(toolsItem.status) && (toolsItem.clientName || toolsItem.deliveredOn) && can("stock_edit") ? <><Button size="sm" onClick={() => void informClient(toolsItem)}><BellRing className="mr-1 size-3.5" />Informar al cliente</Button><Button size="sm" variant="outline" onClick={() => void setRenewalStatus(toolsItem, "Quiere renovar")}>Quiere renovar</Button><Button size="sm" variant="outline" onClick={() => void renew(toolsItem)}>Renovar</Button><Button size="sm" variant="outline" onClick={() => void noRenew(toolsItem)}>No renovó</Button></> : null}
                 {admin && can("stock_edit") && isContainer(toolsItem) && items.some(item=>item.parentStockId===toolsItem.id&&item.status!=="expired") ? <Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={()=>void cancelFamily(toolsItem)}>Dar de baja cuenta y perfiles</Button> : null}
+                {can("stock_edit") && toolsItem.status==="review" && <>{!isExpired(toolsItem)&&<Button size="sm" disabled={busy} onClick={()=>void resolveReview(toolsItem,"release")}>Funciona · Liberar</Button>}<Button size="sm" variant="outline" disabled={busy} onClick={()=>void resolveReview(toolsItem,"expire")}>Caducada</Button></>}
                 {can("stock_edit") && !isContainer(toolsItem) && toolsItem.status !== "expired" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void earlyCancel(toolsItem)}>Baja anticipada</Button> : null}
                 {can("stock_delete") ? <Button size="sm" variant="ghost" className="text-destructive" onClick={() => void remove(toolsItem.id)}><Trash2 className="mr-1 size-3.5" />Eliminar</Button> : null}
               </div>
