@@ -94,7 +94,7 @@ export async function verifyStockUnit(id:string,version:string,active:boolean,ex
   if(error||!data||data.updated_at!==version||data.account_type==="split_parent")throw new Error("La cuenta cambió o es un contenedor de perfiles.");
   const children=await db.from("stock_items").select("id").eq("parent_stock_id",id).limit(1);
   if(children.error||children.data?.length)throw new Error("Valida los perfiles individualmente.");
-  if(!["expired","review"].includes(data.status)&&!(data.expires_on&&data.expires_on<businessToday()))throw new Error("La cuenta todavía está vigente.");
+  if(active&&!["expired","review"].includes(data.status)&&!(data.expires_on&&data.expires_on<businessToday()))throw new Error("La cuenta todavía está vigente; no se puede liberar.");
   return reviewStock(id,null,version,active?"verified_release":"verified_invalid",expiry);
 }
 
