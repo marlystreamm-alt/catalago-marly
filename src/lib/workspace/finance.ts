@@ -21,7 +21,29 @@ export function cashBalance(account: FinanceAccount,moves:FinanceMove[],until="9
 export function cashTotals(moves:FinanceMove[],from:string,to:string){const rows=moves.filter(m=>!m.voided_at&&m.occurred_on>=from&&m.occurred_on<=to);const income=rows.filter(m=>m.kind==="income").reduce((n,m)=>n+Number(m.amount_cents),0),expense=rows.filter(m=>m.kind==="expense").reduce((n,m)=>n+Number(m.amount_cents),0);return {income,expense,net:income-expense};}
 
 
+export function chronologicalMoves(moves: FinanceMove[]) {
+  return [...moves].sort((a, b) =>
+    a.occurred_on.localeCompare(b.occurred_on) ||
+    (a.created_at || "").localeCompare(b.created_at || "") ||
+    a.id.localeCompare(b.id),
+  );
+}
+
+export function chronologicalSources(sources: FinanceSource[]) {
+  return [...sources].sort((a, b) =>
+    a.date.localeCompare(b.date) ||
+    (a.receivedAt || "").localeCompare(b.receivedAt || "") ||
+    a.key.localeCompare(b.key),
+  );
+}
+
+export function chronologicalCuts<T extends { id: string; cut_on: string }>(cuts: T[]) {
+  return [...cuts].sort((a, b) =>
+    a.cut_on.localeCompare(b.cut_on) || a.id.localeCompare(b.id),
+  );
+}
+
 export function movesForCut(moves: FinanceMove[], accountId: string, day: string) {
-  return moves.filter(move => !move.voided_at && move.occurred_on === day &&
-    (move.account_id === accountId || move.to_account_id === accountId));
+  return chronologicalMoves(moves.filter(move => !move.voided_at && move.occurred_on === day &&
+    (move.account_id === accountId || move.to_account_id === accountId)));
 }
