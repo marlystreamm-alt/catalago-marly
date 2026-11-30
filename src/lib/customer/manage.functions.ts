@@ -357,6 +357,16 @@ export const customerManageReply = createServerFn({ method: "POST" })
       }
 
       const link = `https://martgor.shop/e/${deliveryId}?t=${encodeURIComponent(payload.token)}`;
+      const expectedNotes = data.temporaryReplacement.pin
+        ? `Perfil / PIN: ${data.temporaryReplacement.pin}`
+        : "Reposición temporal · vence en 3 días";
+      if (payload.platform !== data.temporaryReplacement.platform ||
+          payload.username !== data.temporaryReplacement.username ||
+          payload.password !== data.temporaryReplacement.password ||
+          payload.notes !== expectedNotes)
+        throw new Error("Ya existe una reposición temporal activa para este reporte con otros datos; no se reemplazó");
+      if (r.data.deliveryUrl && r.data.deliveryUrl !== link)
+        throw new Error("Este reporte ya tiene otra entrega protegida; no se reemplazó el enlace existente");
       const expiresLabel = new Intl.DateTimeFormat("es-MX", {
         timeZone: "America/Monterrey", dateStyle: "medium", timeStyle: "short",
       }).format(new Date(payload.expiresAt));
