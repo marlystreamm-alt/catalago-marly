@@ -106,12 +106,13 @@ export function ResourcePanel({
   reload: () => Promise<void>;
   onAssign?: (id: string) => void;
   onWallet?: (id: string, debt?: boolean) => void;
-  clientExtras?:(record:OpsRecord)=>ReactNode;
+  clientExtras?:(record:OpsRecord, section:"access"|"history")=>ReactNode;
   clientOrigin?:(record:OpsRecord)=>string[];
   clientMatch?:(record:OpsRecord,query:string)=>boolean;
   clientActivity?:(record:OpsRecord)=>boolean;
   renderRows?:(rows:WebOrderRow[],add:()=>void)=>ReactNode;
 }) {
+  const [clientSections,setClientSections]=useState<Record<string,string>>({});
   const def = DEFINITIONS[module];
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState(module === "reports" ? "pending" : "all");
@@ -254,8 +255,8 @@ export function ResourcePanel({
                 </p>
               ) : null}
               {r.data.filename ? <p className="my-2 text-sm">📎 {r.data.filename}</p> : null}
-              {module==="clients"&&clientExtras?.(r)}
-              <ClientActionGroup compact={module==="clients"}><div className="seller-actions">
+              {module==="clients"&&<><div className="grid grid-cols-[1fr_1fr_auto] gap-2 mt-2">{(["access","history","options"] as const).map(section=><Button key={section} size="sm" variant={clientSections[r.id]===section?"default":"outline"} aria-expanded={clientSections[r.id]===section} aria-label={section==="options"?"Más opciones":section==="access"?"Acceso web":"Historial"} className="h-auto min-w-0 flex-col gap-1 py-2" onClick={()=>setClientSections(prev=>({...prev,[r.id]:prev[r.id]===section?"":section}))}>{section==="options"?<Settings className="size-5"/>:section==="access"?<>🌐<span className="text-xs">Acceso web</span></>:<>◷<span className="text-xs">Historial</span></>}</Button>)}</div>{clientSections[r.id]==="access"&&clientExtras?.(r,"access")}{clientSections[r.id]==="history"&&clientExtras?.(r,"history")}</>}
+              <ClientActionGroup compact={module==="clients"} visible={module!=="clients"||clientSections[r.id]==="options"}><div className="seller-actions">
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => void edit(r)}>
                   <Pencil className="size-3.5" />
                   Editar
@@ -811,4 +812,4 @@ function localDateInput(value: string) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-function ClientActionGroup({compact,children}:{compact:boolean;children:import("react").ReactNode}){return compact?<details className="seller-disclosure mt-2"><summary>Más opciones</summary><div className="seller-disclosure-body">{children}</div></details>:<div className="mt-4">{children}</div>;}
+function ClientActionGroup({compact,visible,children}:{compact:boolean;visible:boolean;children:import("react").ReactNode}){return visible?<div className={compact?"mt-2 rounded-lg border p-2":"mt-4"}>{children}</div>:null;}
