@@ -79,6 +79,7 @@ export interface CyberDocsIntegrationStatus {
   webhookUrl: string;
   pendingUpdateCount: number;
   webhookError: string;
+  webhookLastErrorAt: string | null;
   lastEventAt: string | null;
   lastOrderAt: string | null;
   lastFallbackAt: string | null;
