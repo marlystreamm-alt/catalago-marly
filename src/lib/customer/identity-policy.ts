@@ -4,9 +4,11 @@ export const CUSTOMER_IDENTITY_AUTH_URL="https://dqynxsayqpwhjtfuonyd.supabase.c
 export const CUSTOMER_IDENTITY_PUBLIC_KEY="sb_publishable_jTnGvywiZOOCaZd_JNZ-6w_pa-SIi7j";
 export const normalizedIdentityEmail=(value:string)=>value.trim().toLowerCase();
 export const isCyberdocLogin=(email:string)=>/^cyberdoc[0-9]+@martgor\.shop$/i.test(email.trim());
+export const GENERATED_ACCESS_WORDS=["luna","nube","sol","rosa","cielo","menta","mar","flor","rio","lago","perla","brisa","olivo","arena","coral","miel"] as const;
+export const isGeneratedAccessEmail=(email:string)=>new RegExp("^("+GENERATED_ACCESS_WORDS.join("|")+")[0-9]{3}@martgor\\.shop$","i").test(email.trim());
 export function eligibleIdentityEmail(email:string,adminEmail:string){
  const normalized=normalizedIdentityEmail(email);
- return Boolean(normalized&&normalized!==normalizedIdentityEmail(adminEmail)&&!isCyberdocLogin(normalized));
+ return Boolean(normalized&&normalized!==normalizedIdentityEmail(adminEmail)&&!isCyberdocLogin(normalized)&&!isGeneratedAccessEmail(normalized));
 }
 export function freshIdentityProof(claims:Record<string,unknown>,method:"otp"|"oauth",now=Math.floor(Date.now()/1000)){
  const sid=claims.session_id;
