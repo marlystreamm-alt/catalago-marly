@@ -79,6 +79,7 @@ const isMicrosoftInvitation=(item:Pick<StockItem,"platform"|"username">)=>isMicr
 type FeatureMap = Record<string, boolean>;
 type HistoryRow = { id: string; action: string; detail: string; createdAt: string };
 type StockTab = "all" | "available" | "sold" | "expiring" | "review" | "expired";
+type StockDataGap = "all" | "profile_name" | "profile_pin" | "provider_expiry" | "client_expiry";
 
 
 type PlatformOption = { id: string; label: string; platform: string; months?: number; kind?: "profile" | "complete" };
@@ -223,6 +224,7 @@ export function StockManagerDialog({
   const [familyFilter,setFamilyFilter]=useState("");
   const [providerFilter,setProviderFilter]=useState("");
   const [availability,setAvailability]=useState<"all"|"ready"|"incomplete">("all");
+  const [dataGap,setDataGap]=useState<StockDataGap>("all");
   const [platformFilter, setPlatformFilter] = useState(initialPlatform);
   const [cyberdocOrders, setCyberdocOrders] = useState<CyberDocsOrder[]>([]);
 
@@ -326,6 +328,12 @@ export function StockManagerDialog({
   const isExpired = (x: StockItem) => (!isContainer(x) && x.status === "expired") || Boolean(x.expiresOn && x.expiresOn < businessToday());
   const availableUnits=items.filter(x=>x.status==="available"&&!isContainer(x)&&!isExpired(x));
   const providers=Array.from(new Set(items.map(x=>x.provider?.trim()).filter(Boolean))).sort((a,b)=>a.localeCompare(b,"es"));
+  const dataGapCounts = {
+    profileName: items.filter(x=>x.stockKind==="profile"&&!x.profileName?.trim()).length,
+    profilePin: items.filter(x=>x.stockKind==="profile"&&!x.profilePin?.trim()).length,
+    providerExpiry: items.filter(x=>!isContainer(x)&&!x.providerExpiresOn).length,
+    clientExpiry: items.filter(x=>!isContainer(x)&&(["assigned","expiring"].includes(x.status)||Boolean(x.clientName||x.deliveredOn))&&!x.expiresOn).length,
+  };
   const duplicateCandidates = useMemo(() => admin ? items.filter(item => Boolean(duplicateComplete(items, item))) : [], [items, admin]);
   const needsReview = (x: StockItem) => x.status === "review" && !isExpired(x);
   const soldItems = items.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x));
@@ -350,6 +358,13 @@ export function StockManagerDialog({
       .filter(x=>kindFilter==="all"||x.stockKind===kindFilter)
       .filter(x=>!familyFilter||platformFamily(x.platform)===familyFilter)
       .filter(x=>!providerFilter||x.provider?.trim()===providerFilter)
+      .filter(x=>{
+        if(dataGap==="profile_name") return x.stockKind==="profile"&&!x.profileName?.trim();
+        if(dataGap==="profile_pin") return x.stockKind==="profile"&&!x.profilePin?.trim();
+        if(dataGap==="provider_expiry") return !isContainer(x)&&!x.providerExpiresOn;
+        if(dataGap==="client_expiry") return !isContainer(x)&&(["assigned","expiring"].includes(x.status)||Boolean(x.clientName||x.deliveredOn))&&!x.expiresOn;
+        return true;
+      })
       .filter((x) => !needle || `${x.platform} ${stockPlatform(x.platform).label} ${x.username} ${x.clientName} ${x.clientWhatsapp} ${x.provider||""} ${x.profileName||""} ${x.expiresOn || ""} ${x.providerExpiresOn||""}`.toLowerCase().includes(needle))
       .sort((a, b) => {
         const ad = a.expiresOn ? new Date(a.expiresOn).getTime() : Number.MAX_SAFE_INTEGER;
@@ -357,7 +372,7 @@ export function StockManagerDialog({
         if (stockTab === "expired") return (b.expiresOn || "").localeCompare(a.expiresOn || "") || b.createdAt.localeCompare(a.createdAt);
         return stockTab === "expiring" ? ad - bd : b.createdAt.localeCompare(a.createdAt);
       });
-  }, [items, stockTab, q, admin, availableIds, platformFilter,kindFilter,familyFilter,providerFilter,availability,compact,initialClient]);
+  }, [items, stockTab, q, admin, availableIds, platformFilter,kindFilter,familyFilter,providerFilter,availability,dataGap,compact,initialClient]);
 
   async function persist(item: StockItem, success = "Registro guardado") {
     const saved = ownerToken
@@ -745,11 +760,15 @@ export function StockManagerDialog({
           {can("stock_add") && <Button size="sm" className="h-10 shrink-0 gap-1 px-2.5" aria-label="Agregar stock" onClick={() => {
             setForm(blank()); setSplitOnSave(false); setBulkMode(false); setFormOpen(true);
           }}><Plus className="size-4" /><span>Agregar<span className="hidden sm:inline"> stock</span></span></Button>}
-          {compact&&<InventoryFilterMenu count={Number(Boolean(platformFilter))+Number(Boolean(familyFilter))+Number(Boolean(initialClient)&&kindFilter!=="all")+Number(availability!=="all")+Number(Boolean(providerFilter))} onClear={()=>{setPlatformFilter(null);setFamilyFilter("");setKindFilter(compact&&!initialClient?kindFilter:"all");setAvailability("all");setProviderFilter("");}}>
+          {compact&&<InventoryFilterMenu count={Number(Boolean(platformFilter))+Number(Boolean(familyFilter))+Number(Boolean(initialClient)&&kindFilter!=="all")+Number(availability!=="all")+Number(Boolean(providerFilter))+Number(dataGap!=="all")} onClear={()=>{setPlatformFilter(null);setFamilyFilter("");setKindFilter(compact&&!initialClient?kindFilter:"all");setAvailability("all");setProviderFilter("");setDataGap("all");setStockTab("available");}}>
             {platformFilter&&<div className="flex items-center justify-between gap-1 text-xs"><span>{platformFilter.platform}</span><Button size="sm" variant="ghost" onClick={()=>setPlatformFilter(null)}>Quitar</Button></div>}
             <label className="grid gap-1.5 text-xs font-medium"><span>Plataforma</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={familyFilter} onChange={e=>setFamilyFilter(e.target.value)}><option value="">Todas</option>{groupPlatforms(items,x=>x.platform).sort((a,b)=>a.name.localeCompare(b.name,"es")).map(group=><option key={group.name}>{group.name}</option>)}</select></label>
             {initialClient&&<label className="grid gap-1.5 text-xs font-medium"><span>Tipo de cuenta</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={kindFilter} onChange={e=>setKindFilter(e.target.value as typeof kindFilter)}><option value="all">Todos</option><option value="profile">Perfiles</option><option value="complete">Cuentas completas</option></select></label>}
             <label className="grid gap-1.5 text-xs font-medium"><span>Proveedor</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={providerFilter} onChange={e=>setProviderFilter(e.target.value)}><option value="">Todos</option>{providers.map(provider=><option key={provider} value={provider}>{provider}</option>)}</select></label>
+            {admin&&!initialClient&&<label className="grid gap-1.5 text-xs font-medium"><span>Datos pendientes</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={dataGap} onChange={e=>{
+              const next=e.target.value as StockDataGap; setDataGap(next); setStockTab(next==="all"?"available":"all");
+              setKindFilter(next==="profile_name"||next==="profile_pin"?"profile":"all");
+            }}><option value="all">Todos</option><option value="profile_name">Perfiles sin nombre ({dataGapCounts.profileName})</option><option value="profile_pin">Perfiles sin PIN ({dataGapCounts.profilePin})</option><option value="provider_expiry">Sin vigencia del proveedor ({dataGapCounts.providerExpiry})</option><option value="client_expiry">Asignadas sin vigencia del cliente ({dataGapCounts.clientExpiry})</option></select></label>}
             {!initialClient&&<label className="grid gap-1.5 text-xs font-medium"><span>Disponibilidad</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={availability} onChange={e=>setAvailability(e.target.value as typeof availability)}><option value="all">Todas</option><option value="ready">Listas para vender</option><option value="incomplete">Datos incompletos</option></select></label>}
           </InventoryFilterMenu>}
           <DropdownMenu><DropdownMenuTrigger asChild><Button type="button" variant="outline" size="icon" className="size-10 shrink-0" aria-label="Opciones de inventario" title="Opciones de inventario"><Settings className="size-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-56 rounded-xl">
@@ -764,7 +783,7 @@ export function StockManagerDialog({
           <Button size="sm" variant="ghost" onClick={() => setPlatformFilter(null)}>Quitar filtro</Button>
         </div>}
         {compact&&!initialClient&&<div className="grid grid-cols-2 gap-2" aria-label="Tipo de inventario">
-          {(["profile","complete"] as const).map(kind=><Button key={kind} type="button" variant={kindFilter===kind?"default":"outline"} aria-pressed={kindFilter===kind} className="h-auto min-h-12 whitespace-normal px-2 py-2 text-sm" onClick={()=>{setKindFilter(kind);setFamilyFilter("");setPlatformFilter(null);}}>{kind==="profile"?"Perfiles":"Completas"}</Button>)}
+          {(["profile","complete"] as const).map(kind=><Button key={kind} type="button" variant={kindFilter===kind?"default":"outline"} aria-pressed={kindFilter===kind} className="h-auto min-h-12 whitespace-normal px-2 py-2 text-sm" onClick={()=>{setKindFilter(kind);setDataGap("all");setStockTab("available");setFamilyFilter("");setPlatformFilter(null);}}>{kind==="profile"?"Perfiles":"Completas"}</Button>)}
         </div>}
         {compact&&<p className="text-xs text-muted-foreground">{availableUnits.filter(x=>(kindFilter==="all"||x.stockKind===kindFilter)&&availableIds.has(x.id)).length} listas para vender · {availableUnits.filter(x=>(kindFilter==="all"||x.stockKind===kindFilter)&&!availableIds.has(x.id)).length} incompletas</p>}
         {admin&&!initialClient&&duplicateCandidates.length>0&&<section role="status" className="space-y-2 rounded-2xl border border-amber-300 bg-amber-50/70 p-3 dark:border-amber-900 dark:bg-amber-950/20">
@@ -777,7 +796,7 @@ export function StockManagerDialog({
           </div>
           <div className="flex flex-wrap gap-2">
             {duplicateCandidates.map(item=><Button key={item.id} type="button" size="sm" variant="outline" disabled={busy} onClick={()=>{
-              setStockTab("all"); setKindFilter("complete"); setPlatformFilter(null); setFamilyFilter(""); setProviderFilter(""); setAvailability("all"); setQ(item.platform);
+              setStockTab("all"); setKindFilter("complete"); setDataGap("all"); setPlatformFilter(null); setFamilyFilter(""); setProviderFilter(""); setAvailability("all"); setQ(item.platform);
             }}>Revisar {stockPlatform(item.platform).label} · {STOCK_STATUS_LABELS[item.status]}</Button>)}
           </div>
         </section>}
