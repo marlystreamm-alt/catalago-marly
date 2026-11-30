@@ -87,7 +87,17 @@ if (source?.bankTransfer) {
   return snapshot();
 }
 const debt=current.debts.find(d=>`debt:${d.id}`===data.sourceKey);if(!source&&!debt)throw Error("Movimiento no disponible");if(data.includePrevious&&!canIncludePrevious(source?.receivedAt))throw Error("La conciliación de medianoche terminó. Registra este pago en el día nuevo.");const r=await db.rpc("ma2_finance_post_reconciled",{p_id:crypto.randomUUID(),p_source:data.sourceKey,p_kind:source?.kind||(debt!.kind==="receivable"?"income":"expense"),p_account:data.account,p_amount:source?.amount||Number(debt!.amount_cents),p_date:source?.date||data.date,p_category:source?.category||"Liquidación de deuda",p_note:source?.title||debt!.name,p_received:source?.receivedAt||null,p_previous:data.includePrevious===true});if(r.error)throw Error("No se pudo conciliar. Actualiza y revisa el corte.");return snapshot();});
-export const financeVoid=createServerFn({method:"POST"}).validator((v:unknown)=>auth.extend({moveId:id}).parse(v)).handler(async({data})=>{const db=await admin(data.code);const r=await db.from("ma2_finance_moves").update({voided_at:new Date().toISOString(),source_key:null}).eq("id",data.moveId).is("voided_at",null);if(r.error)throw Error("No se pudo anular");return snapshot();});
+export const financeVoid = createServerFn({ method: "POST" })
+  .validator((value: unknown) => auth.extend({ moveId: id }).parse(value))
+  .handler(async ({ data }) => {
+    const db = await admin(data.code);
+    const result = await db.from("ma2_finance_moves")
+      .update({ voided_at: new Date().toISOString(), source_key: null })
+      .eq("id", data.moveId).is("voided_at", null)
+      .or("source_key.is.null,source_key.not.like.pos:*");
+    if (result.error) throw Error("No se pudo anular");
+    return snapshot();
+  });
 export const financeAddDebt=createServerFn({method:"POST"}).validator((v:unknown)=>auth.extend({kind:z.enum(["receivable","payable"]),name:z.string().trim().min(1).max(150),amount:cents,due:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),note:z.string().max(400)}).parse(v)).handler(async({data})=>{const db=await admin(data.code);const r=await db.from("ma2_finance_debts").insert({kind:data.kind,name:data.name,amount_cents:data.amount,due_on:data.due,note:data.note});if(r.error)throw Error("No se pudo registrar deuda");return snapshot();});
 export const financeLinkManual = createServerFn({method:"POST"})
   .validator((v:unknown)=>auth.extend({sourceKey:z.string().max(180),account:id,moveId:id}).parse(v))

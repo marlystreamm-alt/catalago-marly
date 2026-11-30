@@ -45,6 +45,7 @@ import {
 import { useCatalogStore } from "@/lib/catalog/store";
 import { mainStoreLink } from "@/lib/catalog/links";
 import { ProductPricing } from "@/components/customer/product-pricing";
+import { PosPanel } from "./pos-panel";
 import { FinancePanel } from "./finance-panel";
 import { QuickFinance } from "./quick-finance";
 import { StockPlatformMark } from "./stock-platform-mark";
@@ -74,6 +75,7 @@ import { renewalLimits, INVENTORY_DOT_CLASSES, inventoryTone } from "@/lib/stock
 const SECTIONS = [
   ["home", "📊", "Inicio"],
   ["finance", "💰", "Finanzas"],
+  ["pos", "🧾", "Caja"],
   ["shop", "🏷️", "Productos y precios"],
   ["reports", "🛠️", "Reportes"],
   ["questions", "💬", "Dudas de clientes"],
@@ -104,6 +106,7 @@ const NAV_GROUPS: {main:Section; label?:string; children:Section[]}[] = [
   {main:"clients",children:["questions","referrals","wallet","credit"]},
   {main:"reports",children:[]},
   {main:"finance",children:[]},
+  {main:"pos",children:[]},
   {main:"providers",children:[]},
   {main:"gallery",children:[]},
   {main:"notices",children:[]},
@@ -550,6 +553,7 @@ export function SellerWorkspace() {
       </>}
       {inventoryView==="combos"?<StockComboPlanner records={records} onDelivered={()=>{changeInventoryView("deliveries");void load();}}/>:inventoryView!=="stock"&&<StockInsights key={inventoryView} scope={inventoryView} comboRecords={records.filter(r=>r.module==="requests"&&r.status==="completed"&&Boolean(r.data.comboStockIds))} manualRecords={records.filter(r=>r.module==="requests"&&r.status==="completed"&&!r.data.comboStockIds)} clients={records.filter(r=>r.module==="clients")} onShowClosed={()=>changeInventoryView("closed")} limits={renewalLimits(renewalConfig?.renewalRedDays,renewalConfig?.renewalYellowDays)} onChanged={()=>void load()}/>}
     </div>;
+  else if (section === "pos") content = <PosPanel />;
   else if (section === "finance") content = <FinancePanel summaryContent={<>{summary&&<SalesMetrics summary={summary} clients={records.filter(r=>r.module==="clients").length} onNavigate={navigate}/>}<details className="seller-disclosure"><summary>Consultar ventas registradas</summary><div className="seller-disclosure-body"><StockInsights sales showSummary={false}/></div></details></>} />;
   else if (section === "wallet")
     content = (
