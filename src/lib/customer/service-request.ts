@@ -89,7 +89,7 @@ export function procedureFields(name:string,method=""):ProcedureField[]{
   if(/^curp/.test(key))return method==="identity"?[field("full_name","Nombre completo del titular",120),{key:"birth_date",label:"Fecha de nacimiento",type:"date"},field("birth_state","Estado de nacimiento")]:[curp];
   if(section==="sat"){
     if(/localizacion de rfc/.test(key))return [curp];
-    if(/fiscal.*con constancia|^constancia de situacion fiscal$/.test(key))return [rfc,{key:"idcif",label:"ID CIF",max:30,uppercase:true}];
+    if(/fiscal.*con constancia|^constancia de situacion fiscal$/.test(key))return [rfc,{key:"idcif",label:"idCIF",max:30,uppercase:true}];
     return [rfc,curp];
   }
   if(section==="imss")return /^nss|numero de seguridad social/.test(key)?[curp,{...nss,required:false}]:[curp,nss];
