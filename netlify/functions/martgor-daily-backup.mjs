@@ -1,4 +1,5 @@
-import { backupConfig, sendBackup } from '../../src/lib/backups/backup-transport.server.mjs';
+import { backupConfig } from '../../src/lib/backups/backup-transport.server.mjs';
+import { sendMultipartBackup } from '../../src/lib/backups/backup-multipart.server.mjs';
 import { readSnapshot } from '../../src/lib/backups/backup-snapshot.server.mjs';
 import { supabaseAdmin } from '../../src/integrations/supabase/client.server.ts';
 
@@ -13,7 +14,7 @@ export default async function () {
     const payload = mode === 'synthetic'
       ? {kind:'synthetic-test',createdAt:new Date().toISOString(),rows:[{id:'test',name:'FICTICIO'}]}
       : await readSnapshot(supabaseAdmin);
-    const receipt = await sendBackup(payload, config);
+    const receipt = await sendMultipartBackup(payload, config);
     return Response.json({ok:true,mode,fileId:receipt.id});
   } catch {
     return Response.json({ok:false,error:'Backup failed; verify configuration and receiver'}, {status:500});
