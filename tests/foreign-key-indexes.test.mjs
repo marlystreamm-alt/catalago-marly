@@ -21,14 +21,15 @@ const indexes = [
 test("adds every foreign-key index identified by the current Supabase advisor", () => {
   for (const [name, table, column] of indexes) {
     const statement = new RegExp(
-      `create\\s+index\\s+if\\s+not\\s+exists\\s+${name}\\s+on\\s+public\\.${table}\\s*\\(\\s*${column}\\s*\\)`,
+      "create\\s+index\\s+if\\s+not\\s+exists\\s+" + name +
+      "\\s+on\\s+public\\." + table + "\\s*\\(\\s*" + column + "\\s*\\)",
       "i",
     );
-    assert.match(migration, statement, `Missing index ${name}`);
+    assert.match(migration, statement, "Missing index " + name);
   }
 });
 
 test("the performance migration is idempotent and does not alter application rows", () => {
-  assert.equal((migration.match(/create\\s+index\\s+if\\s+not\\s+exists/gi) || []).length, indexes.length);
-  assert.doesNotMatch(migration, /^\\s*(insert|update|delete|truncate|drop)\\b/im);
+  assert.equal(migration.toLowerCase().split("create index if not exists").length - 1, indexes.length);
+  assert.doesNotMatch(migration, /^\s*(insert|update|delete|truncate|drop)\b/im);
 });
