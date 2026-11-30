@@ -101,8 +101,17 @@ const platformOptions: { label: string; options: PlatformOption[] }[] = [
     .filter(plan=>!/^(DIS|NET|PAR|PRI)-/.test(plan.code))
     .map(plan=>({id:plan.code,label:plan.name,platform:plan.name}))},
 ];
-const options = platformOptions.flatMap(group=>group.options);
-function selectedPlatform(form: Pick<StockItem,"platform"|"stockKind"|"durationMonths">) {
+const adminPlatformOptions: typeof platformOptions = [
+  {label:"Disney+",options:[{id:"disney-standard",label:"Disney+ Estándar",platform:"Disney+ Estándar",months:1},{id:"disney-premium",label:"Disney Premium",platform:"Disney Premium",months:1},{id:"disney-annual-profile",label:"Disney Anual · Perfiles",platform:"Disney Anual",months:12,kind:"profile"},{id:"disney-annual-complete",label:"Disney Anual · Completa",platform:"Disney Anual",months:12,kind:"complete"}]},
+  {label:"Netflix",options:[{id:"netflix-private",label:"Netflix Privado",platform:"Netflix Privado",kind:"complete"},{id:"netflix-profile",label:"Netflix Perfil",platform:"Netflix Perfil",kind:"profile"},{id:"netflix-complete",label:"Netflix Completa",platform:"Netflix Completa",kind:"complete"}]},
+  {label:"HBO Max",options:[{id:"hbo-max",label:"HBO Max",platform:"HBO Max",months:1},{id:"hbo-standard",label:"HBO Estándar",platform:"HBO Estándar",months:1},{id:"hbo-two",label:"HBO Max 2 meses",platform:"HBO Max 2 meses",months:2},{id:"hbo-three",label:"HBO Max 3 meses",platform:"HBO Max 3 meses",months:3},{id:"hbo-hulu",label:"Max + Hulu",platform:"Max + Hulu"}]},
+  {label:"Paramount+",options:[{id:"paramount",label:"Paramount+",platform:"Paramount+ Premium"}]},
+  {label:"Prime Video",options:[{id:"prime",label:"Prime Video",platform:"Prime Video",months:1},{id:"prime-six",label:"Prime Video 6 meses",platform:"Prime Video 6 meses",months:6},{id:"prime-no-ads",label:"Prime Video Sin Anuncios",platform:"Prime Video S/A"}]},
+  {label:"ViX",options:[{id:"vix-month",label:"ViX Mensual",platform:"ViX Premium 1 mes",months:1},{id:"vix-year",label:"ViX Anual",platform:"ViX Premium Anual",months:12}]},
+  {label:"Otras plataformas",options:[{id:"crunchyroll",label:"Crunchyroll",platform:"Crunchyroll Megafan"},{id:"fox-one",label:"Fox One",platform:"Fox One"},{id:"kocowa",label:"Kocowa",platform:"Kocowa"}]},
+  {label:"Links",options:[{id:"microsoft-invite",label:"Microsoft 365 invitación",platform:"Microsoft 365",kind:"profile"},{id:"gemini-12",label:"Link de Gemini 12 meses",platform:"Link de Gemini 12 meses",months:12},{id:"drive-movies",label:"Link drive con más de 270 películas",platform:"Link drive con más de 270 películas"}]},
+];
+function selectedPlatform(form: Pick<StockItem,"platform"|"stockKind"|"durationMonths">,options:PlatformOption[]) {
   const key = stockPlatform(form.platform).key;
   return options.find(option=>stockPlatform(option.platform).key===key
     && (!option.kind||option.kind===form.stockKind)
@@ -197,6 +206,8 @@ export function StockManagerDialog({
   whatsappTemplate?: string;
 }) {
   const admin = !ownerToken;
+  const availablePlatformOptions=admin?adminPlatformOptions:platformOptions;
+  const options=availablePlatformOptions.flatMap(group=>group.options);
   const can = (key: string) => admin || Boolean(ownerFeatures?.[key]);
   const code = getSavedCode();
 
@@ -818,7 +829,7 @@ export function StockManagerDialog({
                     const assigned=children.filter(x=>!isExpired(x)&&["assigned","expiring"].includes(x.status)).length;
                     const expired=children.filter(isExpired).length;
                     const other=children.length-available-assigned-expired;
-                    return <details key={rootId} className="seller-disclosure !rounded-none !border-x-0 !border-t-0"><summary><span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-primary"><Link2 className="size-4"/></span><span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-1.5"><strong className="text-sm">Microsoft{children[0]?.durationMonths>1?` · ${children[0].durationMonths} meses`:""}</strong><span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-950 dark:text-sky-200">Links</span></span><span className="mt-1 block text-xs"><span className="font-semibold text-emerald-700 dark:text-emerald-300">{available} disponibles</span> · <span className="text-sky-700 dark:text-sky-300">{assigned} asignados</span>{expired>0?` · ${expired} bajas/vencidos`:""}{other>0?` · ${other} por revisar`:""}</span></span></summary><div className="seller-disclosure-body space-y-1">{children.map(x=>simpleRow(x,true))}</div></details>;
+                    return <details key={rootId} className="seller-disclosure !rounded-none !border-x-0 !border-t-0"><summary><span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-primary"><Link2 className="size-4"/></span><span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-1.5"><strong className="text-sm">Microsoft 365{children[0]?.durationMonths>1?` · ${children[0].durationMonths} meses`:""}</strong><span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-950 dark:text-sky-200">Links</span></span><span className="mt-1 block text-xs"><span className="font-semibold text-emerald-700 dark:text-emerald-300">{available} disponibles</span> · <span className="text-sky-700 dark:text-sky-300">{assigned} asignados</span>{expired>0?` · ${expired} bajas/vencidos`:""}{other>0?` · ${other} por revisar`:""}</span></span></summary><div className="seller-disclosure-body space-y-1">{children.map(x=>simpleRow(x,true))}</div></details>;
                   }
                   if(!root||!children.length){
                     if(matched.every(x=>x.stockKind==="profile"))return matched.map(x=><div key={x.id} className="border-b bg-background px-2 last:border-b-0"><span className="ml-6 mt-2 inline-flex rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-800 dark:bg-sky-950 dark:text-sky-200">Perfiles</span>{simpleRow(x,false)}</div>);
@@ -850,7 +861,7 @@ export function StockManagerDialog({
             {form.parentStockId?<div ref={formRef} className="grid gap-3 sm:grid-cols-2"><p className="sm:col-span-2 text-xs text-muted-foreground">El correo, contraseña, proveedor y panel se editan desde la cuenta principal.</p><div><Label>Nombre del perfil</Label><Input value={form.profileName||""} onChange={e=>setForm({...form,profileName:e.target.value})}/></div><div><Label>PIN del perfil</Label><Input value={form.profilePin} onChange={e=>setForm({...form,profilePin:e.target.value})}/></div><div><Label>Vigencia del perfil</Label><Input type="date" value={form.expiresOn||""} onChange={e=>setForm({...form,expiresOn:e.target.value||null})}/></div><div><Label>Precio de venta</Label><Input type="number" min={0} step="0.01" value={form.salePrice||""} onChange={e=>setForm({...form,salePrice:Number(e.target.value)||0})}/></div>{form.clientName&&<p className="sm:col-span-2 text-sm">Cliente: {form.clientName}</p>}</div>:<div ref={formRef} className="grid gap-3 sm:grid-cols-3">
               <div>
                 <Label>Plataforma y plan</Label>
-                <Select value={selectedPlatform(form)} onValueChange={value=>setForm(current=>{
+                <Select value={selectedPlatform(form,options)} onValueChange={value=>setForm(current=>{
                   const option = options.find(item=>item.id===value);
                   if (!option) return {...current,platform:""};
                   const stockKind = current.id || splitOnSave ? current.stockKind : option.kind || current.stockKind;
@@ -859,7 +870,7 @@ export function StockManagerDialog({
                 })}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {platformOptions.map(group=><SelectGroup key={group.label}>
+                    {availablePlatformOptions.map(group=><SelectGroup key={group.label}>
                       <SelectLabel>{group.label}</SelectLabel>
                       {group.options.map(option=><SelectItem key={option.id} value={option.id}
                         disabled={Boolean(form.id && option.kind && option.kind!==form.stockKind)}>{option.label}</SelectItem>)}
@@ -867,7 +878,7 @@ export function StockManagerDialog({
                     <SelectItem value="manual">Otra plataforma (manual)</SelectItem>
                   </SelectContent>
                 </Select>
-                {selectedPlatform(form)==="manual" && <Input className="mt-2" value={form.platform}
+                {selectedPlatform(form,options)==="manual" && <Input className="mt-2" value={form.platform}
                   onChange={e=>setForm({...form,platform:e.target.value})} placeholder="Nombre exacto del servicio" />}
               </div>
               <div><Label>Tipo de stock</Label>{form.id&&isContainer(form)?<p className="rounded-lg border bg-muted/30 p-2 text-sm">Cuenta principal · Perfiles</p>:<Select value={splitOnSave?"split":form.stockKind} disabled={Boolean(form.id)} onValueChange={v=>{setSplitOnSave(v==="split");if(v==="split")setBulkMode(false);setForm({...form,stockKind:v==="profile"?"profile":"complete",accountType:v==="profile"?"Perfil":"Completa"});}}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="complete">Cuenta completa para vender</SelectItem>{!bulkMode&&can("stock_edit")&&can("stock_add")&&<SelectItem value="split">Cuenta completa para dividir en perfiles</SelectItem>}<SelectItem value="profile">Perfil individual ya separado</SelectItem></SelectContent></Select>}</div>
