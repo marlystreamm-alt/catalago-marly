@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Banknote, CalendarClock, CircleDollarSign, Clock3, Loader2, Package, PackageCheck, RefreshCw, Wrench } from 'lucide-react';
-import { adminDashboard } from '@/lib/stock/dashboard.functions';
+import { adminDashboard, adminSaveStockMinimum } from '@/lib/stock/dashboard.functions';
 import { getSavedCode } from '@/lib/notify/client';
 import { useOnline } from '@/hooks/use-online';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { toast } from 'sonner';
 
 type Summary = Awaited<ReturnType<typeof adminDashboard>>;
 const money = (n: number) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 2 }).format(n);
@@ -13,25 +14,41 @@ export function AdminDashboard() {
   const [threshold, setThreshold] = useState(2);
   const [data, setData] = useState<Summary | null>(null);
   const [busy, setBusy] = useState(true);
+  const [savingThreshold, setSavingThreshold] = useState(false);
   const [error, setError] = useState('');
   const load = useCallback(async () => {
     setBusy(true); setError('');
-    try { setData(await adminDashboard({ data: { code: getSavedCode() } })); }
+    try {
+      const next = await adminDashboard({ data: { code: getSavedCode() } });
+      setData(next);
+      setThreshold(next.minimumPerPlatform);
+    }
     catch (e) { setError(e instanceof Error ? e.message : 'No se pudo cargar el resumen'); }
     finally { setBusy(false); }
   }, []);
-  useEffect(() => {
-    const saved = Number(localStorage.getItem('ma2-low-stock-threshold') || '2');
-    setThreshold(Number.isFinite(saved) && saved >= 1 ? saved : 2);
-    void load();
-  }, [load]);
+  useEffect(() => { void load(); }, [load]);
+  const saveThreshold = async () => {
+    if (!data || savingThreshold) return;
+    const minimumPerPlatform = Math.max(1, Math.min(999, Math.floor(Number(threshold) || 1)));
+    setSavingThreshold(true);
+    try {
+      const saved = await adminSaveStockMinimum({ data: { code: getSavedCode(), minimumPerPlatform } });
+      setThreshold(saved.minimumPerPlatform);
+      toast.success('Mínimo de stock guardado para todos los paneles.');
+      await load();
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'No se pudo guardar el mínimo de stock';
+      setError(message);
+      toast.error(message);
+    } finally { setSavingThreshold(false); }
+  };
   const cards = data ? [
     { label: 'Stock disponible', value: data.available, detail: 'Listo para entregar', icon: Package, tone: 'green' },
     { label: 'Vendidas activas', value: data.sold, detail: 'Asignadas y aún vigentes', icon: PackageCheck, tone: 'blue' },
     { label: 'Por vencer', value: data.expiring, detail: 'De hoy a los próximos 7 días', icon: CalendarClock, tone: 'amber' },
     { label: 'Renovaciones hoy', value: data.renewToday, detail: 'Servicios asignados que vencen hoy', icon: CalendarClock, tone: 'amber' },
     { label: 'Renovaciones próximas', value: data.renewUpcoming, detail: 'Desde mañana, próximos 7 días', icon: CalendarClock, tone: 'purple' },
-    { label: 'Stock bajo', value: data.platforms.filter(p => p.available <= threshold).length, detail: `Plataformas con ${threshold} disponibles o menos`, icon: Package, tone: 'amber' },
+    { label: 'Stock bajo', value: data.platforms.filter(p => p.available <= data.minimumPerPlatform).length, detail: `Plataformas con ${data.minimumPerPlatform} disponibles o menos`, icon: Package, tone: 'amber' },
     { label: 'Vencidas / bajas', value: data.expired, detail: 'Fecha vencida o dadas de baja', icon: AlertTriangle, tone: 'red' },
     { label: 'Pedidos pendientes', value: data.pending, detail: 'Cyberdoc nuevos o en proceso', icon: Clock3, tone: 'purple' },
     { label: 'Reposiciones', value: data.replacements, detail: 'Cliente o proveedor', icon: Wrench, tone: 'pink' },
@@ -49,10 +66,15 @@ export function AdminDashboard() {
       {data ? <>
         <div className="ma2-home-grid">{cards.map(({label,value,detail,icon:Icon,tone}) => <article key={label} className={`ma2-metric ma2-tone-${tone}`}><div className="ma2-metric-top"><span>{label}</span><Icon className="size-5 shrink-0" aria-hidden="true" /></div><strong>{value}</strong><p>{detail}</p></article>)}</div>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3 text-xs text-muted-foreground">
-          <label className="flex items-center gap-2">Alerta de stock bajo: <Input className="w-20" aria-label="Cantidad para alerta de stock bajo" type="number" min={1} value={threshold} onChange={e => {
-            const next = Math.max(1, Math.floor(Number(e.target.value) || 1));
-            setThreshold(next); localStorage.setItem('ma2-low-stock-threshold', String(next));
-          }} /> cuentas o menos</label>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2">Alerta de stock bajo: <Input className="w-20" aria-label="Cantidad para alerta de stock bajo" type="number" min={1} max={999} value={threshold} onChange={e => {
+              const next = Number(e.target.value);
+              setThreshold(Number.isFinite(next) ? Math.max(1, Math.min(999, Math.floor(next))) : 1);
+            }} /> cuentas o menos</label>
+            <Button type="button" size="sm" variant="outline" disabled={!online || busy || savingThreshold || threshold === data.minimumPerPlatform} onClick={() => void saveThreshold()}>
+              {savingThreshold ? 'Guardando…' : 'Guardar'}
+            </Button>
+          </div>
           <span role="status">{online ? '● En línea' : '● Sin conexión'}</span>
         </div>
         <div className="ma2-home-details">
