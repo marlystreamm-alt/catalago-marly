@@ -9,6 +9,7 @@ import { getSavedCode } from "@/lib/notify/client";
 import { money, type OpsRecord } from "@/lib/workspace/model";
 import type { RechargeSettings } from "@/lib/recharges/settings";
 import {
+  rechargeReceiptDownload,
   rechargeAdminLoad,
   rechargeSave,
   rechargeTestConnection,
@@ -383,7 +384,7 @@ export function RechargePanel({
                       <summary>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-semibold">{names.get(r.client_id) || "Cliente"}</span>
-                          <span className="text-xs text-muted-foreground">{r.reference}</span>
+                          <span className="text-xs text-muted-foreground">{r.reference}{r.receipt_uploaded_at ? " · Comprobante recibido" : ""}</span>
                         </span>
                         <b className="whitespace-nowrap text-sm">{money(Number(r.payable_cents) / 100)}</b>
                         <span className="seller-badge">{labels[r.status]}</span>
@@ -391,6 +392,25 @@ export function RechargePanel({
                       <p className="seller-disclosure-body text-xs text-muted-foreground">
                         Vencimiento: {new Date(r.expires_at).toLocaleString("es-MX")}
                       </p>
+                      {r.receipt_uploaded_at ? (
+                        <Button size="sm" variant="outline" disabled={busy} onClick={async () => {
+                          setBusy(true);
+                          try {
+                            const file = await rechargeReceiptDownload({ data: { code: getSavedCode(), requestId: r.id } });
+                            const extensions: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf" };
+                            const bytes = Uint8Array.from(atob(file.base64), c => c.charCodeAt(0));
+                            const url = URL.createObjectURL(new Blob([bytes], { type: file.mime }));
+                            const a = document.createElement("a");
+                            a.href = url;
+                            a.download = "comprobante-" + r.reference + "." + (extensions[file.mime] || "bin");
+                            document.body.appendChild(a);
+                            a.click();
+                            a.remove();
+                            setTimeout(() => URL.revokeObjectURL(url), 1000);
+                          } catch (e) { toast.error(message(e)); }
+                          finally { setBusy(false); }
+                        }}>Descargar comprobante</Button>
+                      ) : null}
                     </details>
                   ))
               : data?.events
