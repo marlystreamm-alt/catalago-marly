@@ -582,7 +582,7 @@ export function StockManagerDialog({
     if (!window.confirm("¿Dar de baja esta unidad? Se conservarán las vigencias originales y quedarán registrados el motivo, la fecha y el historial.")) return;
     setBusy(true);
     try {
-      const payload={id:x.id,version:x.updatedAt,action:"verified_invalid" as const,reason:reason.trim().slice(0,500)};
+      const payload={id:x.id,version:x.updatedAt,action:"early_cancel" as const,reason:reason.trim().slice(0,500)};
       const result=ownerToken
         ? await stockOwnerReview({data:{token:ownerToken,...payload}})
         : await stockAdminReview({data:{code:getSavedCode(),...payload}});
@@ -600,7 +600,7 @@ export function StockManagerDialog({
     if (!window.confirm(`¿Dar de baja la cuenta principal y sus ${children.length} perfiles? Se conservarán las vigencias originales y el historial registrará motivo y fecha. Motivo: ${reason.trim().slice(0,500)}`)) return;
     setBusy(true);
     try {
-      await stockAdminVerifyFamily({data:{code:getSavedCode(),root:root.id,members:[root,...children].map(item=>({id:item.id,version:item.updatedAt})),active:false,reason:reason.trim().slice(0,500)}});
+      await stockAdminVerifyFamily({data:{code:getSavedCode(),root:root.id,members:[root,...children].map(item=>({id:item.id,version:item.updatedAt})),active:false,reason:reason.trim().slice(0,500),earlyCancellation:true}});
       await load();
       setToolsItem(null); setStockTab("expired");
       toast.success("Baja colectiva registrada con motivo, fecha e historial");

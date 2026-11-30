@@ -66,7 +66,7 @@ export async function logStockHistory(stockId:string,businessId:string|null,acti
  const db=await admin(); const {error}=await db.from("stock_history").insert({stock_id:stockId,business_id:businessId,action,detail}); if(error) throw new Error(error.message);
 }
 
-export async function reviewStock(id: string, businessId: string | null, version: string, action: "nonrenewal" | "release" | "expire" | "verified_release" | "verified_invalid", expiresOn?: string, reason?: string) {
+export async function reviewStock(id: string, businessId: string | null, version: string, action: "nonrenewal" | "release" | "expire" | "verified_release" | "verified_invalid" | "early_cancel", expiresOn?: string, reason?: string) {
   const db = await admin();
   let query = db.from("stock_items").select("id,updated_at,protected_delivery_id,status,expires_on").eq("id", id);
   query = businessId ? query.eq("business_id", businessId) : query.is("business_id", null);
@@ -91,15 +91,14 @@ export async function reviewStock(id: string, businessId: string | null, version
 }
 
 /** Validate a single sellable unit without changing sibling profiles. */
-export async function verifyStockUnit(id:string,version:string,active:boolean,expiry?:string,reason?:string){
+export async function verifyStockUnit(id:string,version:string,active:boolean,expiry?:string){
   const db=await admin();
   const {data,error}=await db.from("stock_items").select("id,status,expires_on,account_type,updated_at").eq("id",id).is("business_id",null).maybeSingle();
   if(error||!data||data.updated_at!==version||data.account_type==="split_parent")throw new Error("La cuenta cambió o es un contenedor de perfiles.");
   const children=await db.from("stock_items").select("id").eq("parent_stock_id",id).limit(1);
   if(children.error||children.data?.length)throw new Error("Valida los perfiles individualmente.");
   if(active&&!["expired","review"].includes(data.status)&&!(data.expires_on&&data.expires_on<businessToday()))throw new Error("La cuenta todavía está vigente; no se puede liberar.");
-  if(!active&&!reason?.trim())throw new Error("Indica el motivo de la baja anticipada.");
-  return reviewStock(id,null,version,active?"verified_release":"verified_invalid",expiry,reason);
+  return reviewStock(id,null,version,active?"verified_release":"verified_invalid",expiry);
 }
 
 export async function expireStockReviews() {
@@ -124,7 +123,7 @@ export async function convertStockProfiles(id:string,businessId:string|null,coun
  return {count:Number(data)};
 }
 
-export async function verifyStockFamily(root: string, members: {id:string;version:string}[], active: boolean, expiry?: string, reason?: string) {
+export async function verifyStockFamily(root: string, members: {id:string;version:string}[], active: boolean, expiry?: string, reason?: string, earlyCancellation=false) {
   const db = await admin();
   const {data, error} = await db.from("stock_items").select("id,protected_delivery_id")
     .in("id", members.map(row => row.id)).is("business_id", null);
@@ -140,12 +139,12 @@ export async function verifyStockFamily(root: string, members: {id:string;versio
     documents.set(id, await ds.encryptPayload({...payload,status:"revoked",updatedAt:now,
       history:[...payload.history,{at:now,kind:"revoked",detail:"Baja anticipada colectiva"}].slice(-100)}));
   }
-  if (!active && !reason?.trim()) throw new Error("Indica el motivo de la baja colectiva.");
+  if (earlyCancellation && !reason?.trim()) throw new Error("Indica el motivo de la baja colectiva.");
   const {opsDB} = await import("@/lib/workspace/operations.server");
   const result = await opsDB().rpc("ma2_verify_stock_family", {
     p_root:root,
-    p_members:members.map(row=>({...row,reason:reason?.trim()||null,document:documents.get(data.find(item=>item.id===row.id)?.protected_delivery_id||"")})),
-    p_action:active?"verified_release":"verified_invalid_collective",
+    p_members:members.map(row=>({...row,reason:earlyCancellation?reason?.trim():null,document:documents.get(data.find(item=>item.id===row.id)?.protected_delivery_id||"")})),
+    p_action:active?"verified_release":earlyCancellation?"early_cancel_collective":"verified_invalid",
     p_expiry:expiry||null,
   });
   if (result.error) throw new Error(result.error.message);
