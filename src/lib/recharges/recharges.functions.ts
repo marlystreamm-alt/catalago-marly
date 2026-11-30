@@ -202,3 +202,50 @@ export const rechargeCancel = createServerFn({ method: "POST" })
       throw new Error("La referencia ya cambió. Actualiza antes de continuar.");
     return { ok: true };
   });
+
+export const rechargeReceiptUpload = createServerFn({ method: "POST" })
+  .validator((v: unknown) => portal.extend({
+    requestId: z.string().uuid(),
+    mime: z.enum(["image/jpeg", "image/png", "image/webp", "application/pdf"]),
+    base64: z.string().min(4).max(4000000),
+  }).parse(v))
+  .handler(async ({ data }) => {
+    const s = await import("@/lib/workspace/operations.server");
+    await s.portalClient(data.id, data.token);
+    return saveRechargeReceipt(data.id, data);
+  });
+
+export async function saveRechargeReceipt(clientId: string, data: {
+  requestId: string; mime: string; base64: string;
+}) {
+  const s = await import("@/lib/workspace/operations.server");
+  const db = s.opsDB();
+  const request = await db.from("ma2_recharge_requests").select("id,status")
+    .eq("id", data.requestId).eq("client_id", clientId).maybeSingle();
+  if (request.error || !request.data || !["pending", "expired"].includes(request.data.status))
+    throw new Error("La solicitud no admite comprobantes");
+  const bytes = Buffer.from(data.base64, "base64");
+  const signature = bytes.subarray(0, 12);
+  const valid = data.mime === "application/pdf" ? signature.subarray(0, 5).toString() === "%PDF-" :
+    data.mime === "image/jpeg" ? signature[0] === 255 && signature[1] === 216 && signature[2] === 255 :
+    data.mime === "image/png" ? signature.subarray(0, 8).toString("hex") === "89504e470d0a1a0a" :
+    data.mime === "image/webp" && signature.subarray(0, 4).toString() === "RIFF" && signature.subarray(8, 12).toString() === "WEBP";
+  if (!valid || bytes.length > 3000000) throw new Error("Archivo inválido o mayor a 3 MB");
+  const uploaded = await db.storage.from("ma2-recharge-receipts").upload(data.requestId, bytes, {
+    contentType: data.mime, upsert: true,
+  });
+  if (uploaded.error) throw new Error("No se pudo guardar el comprobante");
+  const updated = await db.from("ma2_recharge_requests").update({ receipt_uploaded_at: new Date().toISOString() })
+    .eq("id", data.requestId).eq("client_id", clientId);
+  if (updated.error) throw new Error("No se pudo registrar el comprobante");
+  return { ok: true };
+}
+
+export const rechargeReceiptDownload = createServerFn({ method: "POST" })
+  .validator((v: unknown) => auth.extend({ requestId: z.string().uuid() }).parse(v))
+  .handler(async ({ data }) => {
+    const s = await gate(data.code);
+    const r = await s.opsDB().storage.from("ma2-recharge-receipts").download(data.requestId);
+    if (r.error || !r.data) throw new Error("Comprobante no disponible");
+    return { base64: Buffer.from(await r.data.arrayBuffer()).toString("base64"), mime: r.data.type };
+  });
