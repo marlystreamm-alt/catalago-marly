@@ -5,6 +5,7 @@ import { pricingLoad } from "@/lib/customer/pricing.functions";
 import { pricingKey, type PriceRow } from "@/lib/customer/pricing";
 import { MASTER_PLANS, stockPlatform, groupPlatforms, platformFamily } from "@/lib/stock/master-products";
 import {stockRevertPlan} from "@/lib/stock/revert";
+import { parseStockBulkLine } from "@/lib/stock/bulk";
 import { Switch } from '@/components/ui/switch';
 import { expiresAfterMonths, businessToday } from '@/lib/stock/duration';
 import { daysRemaining } from '@/lib/stock/traffic-light';
@@ -403,9 +404,9 @@ export function StockManagerDialog({
     setBusy(true);
     try {
       for (const line of lines) {
-        const [username = "", password = "", profilePin = ""] = line.split("|").map((x) => x.trim());
+        const { username, password, profilePin, profileName } = parseStockBulkLine(line, form.stockKind);
         // En modo lote nunca reutilizar credenciales capturadas previamente en modo individual.
-        await persist({ ...form, id: "", stockKind: form.stockKind, accountType: form.stockKind === "profile" ? "Perfil" : "Completa", parentStockId: null, username, password, profilePin, clientName: "", clientWhatsapp: "", deliveredOn: null, relatedOrderId: "", renewalStatus: "", renewalNotifiedAt: null }, "");
+        await persist({ ...form, id: "", stockKind: form.stockKind, accountType: form.stockKind === "profile" ? "Perfil" : "Completa", parentStockId: null, username, password, profilePin, profileName, clientName: "", clientWhatsapp: "", deliveredOn: null, relatedOrderId: "", renewalStatus: "", renewalNotifiedAt: null }, "");
       }
       setStockTab("available"); setQ("");
       setBulkText("");
@@ -459,23 +460,47 @@ export function StockManagerDialog({
 
   async function remove(id: string) {
     if (!can("stock_delete")) return toast.error("No tienes permiso para eliminar stock");
-    if (!confirm("¿Eliminar este registro de stock?")) return;
+    if (!confirm("¿Enviar este registro de stock a la papelera?")) return;
     if (busy) return;
     const deleted = items.find(x => x.id === id);
     setBusy(true);
     try {
       const adminCode = getSavedCode();
-      ownerToken ? await stockOwnerDelete({ data: { token: ownerToken, id } }) : await stockAdminDelete({ data: { code: adminCode, id } });
+      let undoVersionId: string | null = null;
+      if (ownerToken) {
+        await stockOwnerDelete({ data: { token: ownerToken, id } });
+      } else {
+        const result = await stockAdminDelete({ data: { code: adminCode, id } });
+        undoVersionId = result.undoVersionId || null;
+      }
       setItems((p) => p.filter((x) => x.id !== id));
       await load();
       setToolsItem(null);
       setForm(blank()); setSplitOnSave(false);
-      toast.success("Registro eliminado. Puedes volver a agregarlo.", deleted && deleted.status === "available" && can("stock_add") ? {
-        action: { label: "Agregar de nuevo", onClick: () => {
-          setForm({ ...deleted, id: "", status: "available", clientName: "", clientWhatsapp: "", deliveredOn: null, relatedOrderId: "", protectedDeliveryId: "", renewalStatus: "", renewalNotifiedAt: null });
-          setBulkMode(false); setSplitOnSave(false); setFormOpen(true);
-        } },
-      } : undefined);
+      const versionId = undoVersionId;
+      if (versionId) {
+        toast.success("Registro enviado a papelera.", {
+          action: { label: "Deshacer", onClick: () => {
+            void (async () => {
+              try {
+                const count = await stockAdminRestoreDeleted({ data: { code: adminCode, id: versionId } });
+                await load();
+                if (deletedStock !== null) setDeletedStock(await stockAdminDeletedList({ data: { code: adminCode } }));
+                toast.success(String(count) + " registro(s) restaurados");
+              } catch (error) { toast.error(err(error)); }
+            })();
+          } },
+        });
+      } else if (ownerToken && deleted && deleted.status === "available" && can("stock_add")) {
+        toast.success("Registro eliminado. Puedes volver a agregarlo.", {
+          action: { label: "Agregar de nuevo", onClick: () => {
+            setForm({ ...deleted, id: "", status: "available", clientName: "", clientWhatsapp: "", deliveredOn: null, relatedOrderId: "", protectedDeliveryId: "", renewalStatus: "", renewalNotifiedAt: null });
+            setBulkMode(false); setSplitOnSave(false); setFormOpen(true);
+          } },
+        });
+      } else {
+        toast.success(ownerToken ? "Registro eliminado." : "Registro enviado a papelera. Puedes restaurarlo desde Opciones de inventario.");
+      }
     } catch (e) {
       toast.error(err(e));
     } finally { setBusy(false); }
@@ -899,7 +924,7 @@ export function StockManagerDialog({
               <div className="sm:col-span-3 rounded-2xl border bg-muted/20 p-3 space-y-3"><Label>¿De cuánto tiempo es la cuenta?</Label><div className="flex flex-wrap gap-2">{[1,2,3,6,12].map(months=><Button key={months} type="button" size="sm" variant={(form.durationMonths||1)===months?"default":"outline"} onClick={()=>setForm({...form,durationMonths:months})}>{months===12?"1 año":`${months} ${months===1?"mes":"meses"}`}</Button>)}</div><label className="flex items-center justify-between gap-3 text-sm"><span>Contar la vigencia desde la venta</span><Switch checked={form.startsOnSale!==false} onCheckedChange={v=>setForm({...form,startsOnSale:v})}/></label><p className="text-xs text-muted-foreground">{form.startsOnSale!==false?"Al entregar, se propondrá el vencimiento automáticamente. Puedes ajustarlo antes de confirmar.":"Si no indicas un vencimiento base, se calcula desde la fecha de compra."}</p></div><div><Label>Vencimiento del proveedor</Label><Input type="date" value={form.providerExpiresOn||""} onChange={e=>setForm({...form,providerExpiresOn:e.target.value||null})}/><p className="text-xs text-muted-foreground">Control independiente del vencimiento del cliente; revisa antes de vender.</p></div><div><Label>{isContainer(form)?"Vigencia base de perfiles":"Vencimiento del cliente / base"}</Label><Input type="date" value={form.expiresOn || ""} onChange={(e) => setForm({ ...form, expiresOn: e.target.value || null })} /></div>
               {form.id && !isContainer(form) && form.status !== "available" ? <><div><Label>Cliente</Label><Input value={form.clientName} onChange={(e) => setForm({ ...form, clientName: e.target.value })} /></div><div><Label>WhatsApp</Label><Input value={form.clientWhatsapp} onChange={(e) => setForm({ ...form, clientWhatsapp: e.target.value })} /></div><div><Label>Pedido relacionado</Label><Input value={form.relatedOrderId} onChange={(e) => setForm({ ...form, relatedOrderId: e.target.value })} /></div></> : null}
               <div className="sm:col-span-3"><Label>Notas privadas</Label><Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></div>
-              {bulkMode ? <div className="sm:col-span-3"><Label>Cuentas del lote</Label><Textarea rows={7} value={bulkText} onChange={(e) => setBulkText(e.target.value)} placeholder={'correo1@ejemplo.com | contraseña1 | PIN1\ncorreo2@ejemplo.com | contraseña2 | PIN2'} /><p className="mt-1 text-[11px] text-muted-foreground">Una cuenta por renglón: correo/usuario | contraseña | PIN. Las completas se revisan por plataforma y correo. Los perfiles pueden compartir correo.</p></div> : null}
+              {bulkMode ? <div className="sm:col-span-3"><Label>Cuentas del lote</Label><Textarea rows={7} value={bulkText} onChange={(e) => setBulkText(e.target.value)} placeholder={'correo1@ejemplo.com | contraseña1 | PIN1 | Perfil 1\ncorreo2@ejemplo.com | contraseña2 | PIN2 | Perfil 2'} /><p className="mt-1 text-[11px] text-muted-foreground">Una cuenta por renglón: correo/usuario | contraseña | PIN | nombre del perfil. El cuarto campo se guarda por separado al agregar Perfiles; en Completas se ignora.</p></div> : null}
             </div>}
             {!bulkMode && form.stockKind === "complete" && form.status === "available" && can("stock_add") && can("stock_edit") && splitOnSave ? (
               <div className="space-y-3 rounded-xl border p-3">

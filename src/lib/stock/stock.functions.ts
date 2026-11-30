@@ -41,7 +41,20 @@ export const stockAdminClientReference=createServerFn({method:"POST"}).validator
   return (await import("@/lib/customer/order-reference.server")).referenceForStock(data.id);
 });
 export const stockAdminSave=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code,item:itemSchema}).parse(d)).handler(async({data})=>{await adminGate(data.code); const now=new Date().toISOString(); const srv=await import("./stock.server"); const existing=await srv.listStock(null); if(duplicateComplete(existing,{...data.item,businessId:null})) throw new Error("Ya existe una cuenta completa con ese correo en esta plataforma. Para agregar un perfil, selecciona Perfil individual."); const saved=await srv.saveStock({...data.item,businessId:null,createdAt:now,updatedAt:now} as StockItem); await (await import("./stock.server")).logStockHistory(saved.id,null,data.item.id?"editado":"agregado",`${saved.platform} · ${saved.username}`); return saved;});
-export const stockAdminDelete=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code,id:z.string().uuid()}).parse(d)).handler(async({data})=>{await adminGate(data.code); await (await import("./stock.server")).logStockHistory(data.id,null,"eliminado","Registro eliminado"); await (await import("./stock.server")).removeStock(data.id,null); return {ok:true as const};});
+export const stockAdminDelete=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code,id:z.string().uuid()}).parse(d)).handler(async({data})=>{
+  await adminGate(data.code);
+  await (await import("./stock.server")).logStockHistory(data.id,null,"eliminado","Registro enviado a papelera");
+  await (await import("./stock.server")).removeStock(data.id,null);
+  let undoVersionId:string|null=null;
+  try {
+    const {opsDB}=await import("@/lib/workspace/operations.server");
+    const snapshot=await opsDB().from("entity_versions").select("id")
+      .eq("entity_type","stock_items").eq("entity_id",data.id).eq("action","delete")
+      .is("business_id",null).order("created_at",{ascending:false}).limit(1).maybeSingle();
+    if(!snapshot.error&&snapshot.data?.id) undoVersionId=String(snapshot.data.id);
+  } catch {}
+  return {ok:true as const,undoVersionId};
+});
 async function ownerCtx(t:string, feature?:string){ const m=await import("@/lib/menus/menus.server"); const ctx=await m.requireOwnerCtx(t); m.requireFeature(ctx.business,"stock_manager"); if(feature) m.requireFeature(ctx.business,feature as any); return ctx; }
 export const stockOwnerList=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({token}).parse(d)).handler(async({data}):Promise<StockItem[]>=>{const {business}=await ownerCtx(data.token); const rows=await (await import("./stock.server")).listStock(business.id); if(!business.features.stock_view_password) return rows.map(x=>({...x,password:"",panelPassword:""})); return rows;});
 export const stockOwnerSave=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({token,item:itemSchema}).parse(d)).handler(async({data})=>{const {business}=await ownerCtx(data.token, data.item.id ? "stock_edit" : "stock_add"); const now=new Date().toISOString(); const srv=await import("./stock.server"); const existing=await srv.listStock(business.id); if(duplicateComplete(existing,{...data.item,businessId:business.id})) throw new Error("Ya existe una cuenta completa con ese correo en esta plataforma. Para agregar un perfil, selecciona Perfil individual."); const saved=await srv.saveStock({...data.item,businessId:business.id,createdAt:now,updatedAt:now} as StockItem); await (await import("./stock.server")).logStockHistory(saved.id,business.id,data.item.id?"editado":"agregado",`${saved.platform} · ${saved.username}`); return saved;});
