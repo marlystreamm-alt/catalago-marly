@@ -1,4 +1,5 @@
 import {
+  customerRechargeReceiptUpload,
   customerRechargeLoad,
   customerRechargeCreate,
   customerRechargeCancel,
@@ -10,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { copyText } from "@/lib/browser/clipboard";
 import { money } from "@/lib/workspace/model";
 import {
+  rechargeReceiptUpload,
   rechargePortalLoad,
   rechargeCreate,
   rechargeCancel,
@@ -151,6 +153,35 @@ export function CustomerRecharge({
             <p className="text-xs text-muted-foreground">
               Vence: {new Date(r.expires_at).toLocaleString("es-MX")}
             </p>
+            {r.receipt_uploaded_at ? <p className="text-sm text-blue-600">Comprobante recibido</p> : null}
+            {["pending", "expired"].includes(r.status) ? (
+              <label className="block text-sm">
+                {r.receipt_uploaded_at ? "Reemplazar comprobante" : "Subir comprobante"}
+                <Input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={busy}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    if (file.size > 3000000) { toast.error("Máximo 3 MB"); return; }
+                    setBusy(true);
+                    try {
+                      const base64 = await new Promise<string>((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(String(reader.result).split(",")[1]);
+                        reader.onerror = reject;
+                        reader.readAsDataURL(file);
+                      });
+                      const mime = file.type as "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
+                      const payload = { requestId: r.id, mime, base64 };
+                      if (shopSlug) await customerRechargeReceiptUpload({ data: { slug: shopSlug, ...payload } });
+                      else await rechargeReceiptUpload({ data: { id, token, ...payload } });
+                      toast.success("Comprobante recibido");
+                      await load();
+                    } catch (err) { toast.error(err instanceof Error ? err.message : "No se pudo subir"); }
+                    finally { setBusy(false); }
+                  }} />
+              </label>
+            ) : null}
             {r.status === "pending" && !expired ? (
               <>
                 <p className="text-xs">

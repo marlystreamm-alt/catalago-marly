@@ -33,6 +33,7 @@ export type RechargeRequest = {
   expires_at: string;
   credited_at: string | null;
   bonus_percent: number;
+  receipt_uploaded_at?: string | null;
 };
 export type RechargeEvent = {
   id: string;
