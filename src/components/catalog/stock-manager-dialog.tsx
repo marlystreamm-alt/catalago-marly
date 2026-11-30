@@ -579,12 +579,15 @@ export function StockManagerDialog({
     if (busy || !can("stock_edit") || isContainer(x)) return;
     const reason = window.prompt("Motivo de baja anticipada (sin suscripción, cancelación del proveedor, pérdida de acceso u otro):");
     if (!reason?.trim()) return;
-    if (!window.confirm("¿Dar de baja esta unidad? Se conservarán sus datos y la fecha original de vencimiento.")) return;
+    if (!window.confirm("¿Dar de baja esta unidad? Se conservarán las vigencias originales y quedarán registrados el motivo, la fecha y el historial.")) return;
     setBusy(true);
     try {
-      await persist({...x,status:"expired",notes:[x.notes, "Baja anticipada "+businessToday()+": "+reason.trim().slice(0,500)].filter(Boolean).join("\n").slice(0,3000)}, "");
-      await load(); setToolsItem(null); setStockTab("expired");
-      toast.success("Baja registrada");
+      const payload={id:x.id,version:x.updatedAt,action:"verified_invalid" as const,reason:reason.trim().slice(0,500)};
+      const result=ownerToken
+        ? await stockOwnerReview({data:{token:ownerToken,...payload}})
+        : await stockAdminReview({data:{code:getSavedCode(),...payload}});
+      await load(); setToolsItem(null); setStockTab(result.status==="expired"?"expired":"review");
+      toast.success("Baja anticipada registrada con motivo, fecha e historial");
     } catch(e) { toast.error(err(e)); } finally { setBusy(false); }
   }
 
@@ -592,13 +595,15 @@ export function StockManagerDialog({
     if (busy || !admin || !can("stock_edit") || !isContainer(root)) return;
     const children=items.filter(item=>item.parentStockId===root.id);
     if (!children.length) return;
-    if (!window.confirm(`¿Dar de baja la cuenta principal y sus ${children.length} perfiles? Incluye los asignados y los disponibles. Se conservarán los registros y el historial; los documentos protegidos quedarán revocados.`)) return;
+    const reason=window.prompt("Motivo de baja anticipada colectiva para la cuenta y todos sus perfiles:");
+    if (!reason?.trim()) return;
+    if (!window.confirm(`¿Dar de baja la cuenta principal y sus ${children.length} perfiles? Se conservarán las vigencias originales y el historial registrará motivo y fecha. Motivo: ${reason.trim().slice(0,500)}`)) return;
     setBusy(true);
     try {
-      await stockAdminVerifyFamily({data:{code:getSavedCode(),root:root.id,members:[root,...children].map(item=>({id:item.id,version:item.updatedAt})),active:false}});
+      await stockAdminVerifyFamily({data:{code:getSavedCode(),root:root.id,members:[root,...children].map(item=>({id:item.id,version:item.updatedAt})),active:false,reason:reason.trim().slice(0,500)}});
       await load();
-      setToolsItem(null);
-      toast.success("Cuenta y todos sus perfiles dados de baja");
+      setToolsItem(null); setStockTab("expired");
+      toast.success("Baja colectiva registrada con motivo, fecha e historial");
     } catch(e) { toast.error(err(e)); } finally { setBusy(false); }
   }
 
@@ -776,7 +781,7 @@ export function StockManagerDialog({
                 const units=children.length&&!linkGroup?matched.filter(x=>x.id!==rootId):matched;
                 const renderUnit=(x:StockItem)=>{
                 const d = daysUntil(x.expiresOn);
-                const statusText = isExpired(x) ? "Caducada" : isContainer(x) ? "Dividida en perfiles · vigente" : x.status==="available"&&admin&&!availableIds.has(x.id)?"Datos incompletos":x.status === "review" ? "Validar cuenta" : ["assigned", "expiring"].includes(x.status) && d !== null && d <= 7 && d >= 0 ? `Por vencer · ${d === 0 ? "hoy" : `${d}d`}` : STOCK_STATUS_LABELS[x.status];
+                const statusText = x.renewalStatus==="Baja anticipada" ? "Baja anticipada" : isExpired(x) ? "Caducada" : isContainer(x) ? "Dividida en perfiles · vigente" : x.status==="available"&&admin&&!availableIds.has(x.id)?"Datos incompletos":x.status === "review" ? "Validar cuenta" : ["assigned", "expiring"].includes(x.status) && d !== null && d <= 7 && d >= 0 ? `Por vencer · ${d === 0 ? "hoy" : `${d}d`}` : STOCK_STATUS_LABELS[x.status];
                 const platform = <><StockPlatformMark name={stockPlatform(x.platform).label} /><span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{stockPlatform(x.platform).label}</span>
                   <span className="flex flex-wrap items-center gap-1 text-xs font-medium text-muted-foreground"><span className={x.stockKind==="profile"?"inline-flex rounded-full bg-sky-100 px-2 py-0.5 text-sky-800 dark:bg-sky-950 dark:text-sky-200":"inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-violet-800 dark:bg-violet-950 dark:text-violet-200"}>{isMicrosoftProduct(x.platform)?"Links":x.stockKind==="profile"?"Perfiles":"Completa"}</span>{!isMicrosoftProduct(x.platform)&&x.stockKind==="profile"&&(x.profileName||(x.parentStockId?`Perfil ${children.findIndex(child=>child.id===x.id)+1}`:""))}{x.clientName?` · ${x.clientName}`:""}</span>
