@@ -10,6 +10,7 @@ import {
   Link2,
   Pencil,
   Archive,
+  Trash2,
   RefreshCw,
   Settings,
 } from "lucide-react";
@@ -256,10 +257,10 @@ export function ResourcePanel({
               ) : null}
               {r.data.filename ? <p className="my-2 text-sm">📎 {r.data.filename}</p> : null}
               {module==="clients"&&<><div className="grid grid-cols-[1fr_1fr_auto] gap-2 mt-2">{(["access","history","options"] as const).map(section=><Button key={section} size="sm" variant={clientSections[r.id]===section?"default":"outline"} aria-expanded={clientSections[r.id]===section} aria-label={section==="options"?"Más opciones":section==="access"?"Acceso web":"Historial"} className="h-auto min-w-0 flex-col gap-1 py-2" onClick={()=>setClientSections(prev=>({...prev,[r.id]:prev[r.id]===section?"":section}))}>{section==="options"?<Settings className="size-5"/>:section==="access"?<>🌐<span className="text-xs">Acceso web</span></>:<>◷<span className="text-xs">Historial</span></>}</Button>)}</div>{clientSections[r.id]==="access"&&clientExtras?.(r,"access")}{clientSections[r.id]==="history"&&clientExtras?.(r,"history")}</>}
-              <ClientActionGroup compact={module==="clients"} visible={module!=="clients"||clientSections[r.id]==="options"}><div className="seller-actions">
+              <ClientActionGroup compact={module==="clients"} visible={module!=="clients"||clientSections[r.id]==="options"}><div className={module==="clients"?"grid grid-cols-4 gap-1 [&_button]:min-w-0 [&_button]:px-1 [&_button]:text-xs [&_a]:min-w-0 [&_a]:px-1 [&_a]:text-xs":"seller-actions"}>
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => void edit(r)}>
                   <Pencil className="size-3.5" />
-                  Editar
+                  <span>Editar</span>
                 </Button>
                 {r.data.whatsapp ? (
                   <Button size="sm" variant="outline" asChild>
@@ -269,28 +270,14 @@ export function ResourcePanel({
                       rel="noopener noreferrer"
                     >
                       <MessageCircle className="size-3.5" />
-                      WhatsApp
+                      <span>WhatsApp</span>
                     </a>
                   </Button>
                 ) : null}
                 {module === "clients" ? (
                   <>
-                    {(!r.data.shopId || r.data.shopId === "main") && <label>Tipo de cliente <select
-                      disabled={busy} value={r.priceTier || "retail"}
-                      onChange={async (event)=>{
-                        const tier=event.target.value === "reseller" ? "reseller" : "retail";
-                        setBusy(true);
-                        try {
-                          await customerContactTier({data:{code:getSavedCode(),clientId:r.id,tier}});
-                          await reload();
-                          toast.success("Tipo de cliente guardado");
-                        } catch(e){toast.error(errorText(e));} finally {setBusy(false);}
-                      }}>
-                      <option value="retail">Cliente</option><option value="reseller">Revendedor</option>
-                    </select></label>}
-                    {onAssign ? <Button size="sm" disabled={busy || r.status !== "active"} onClick={() => onAssign(r.id)}>Asignar cuenta</Button> : null}
                     <Button size="sm" variant="outline" onClick={() => onWallet?.(r.id)}>
-                      Saldo / crédito
+                      <span>Saldo/crédito</span>
                     </Button>
                     <Button
                       size="sm"
@@ -323,18 +310,28 @@ export function ResourcePanel({
                       }}
                     >
                       <Link2 className="size-3.5" />
-                      Enlace del cliente
+                      <span>Enlace</span>
                     </Button>
                   </>
                 ) : null}
-                {module === "songs" ? (
-                  <Button size="sm" onClick={() => setPlayer(youtubeId(r.data.url))}>
-                    ▶ Reproducir
-                  </Button>
-                ) : null}
+                {module==="clients"&&<div className="col-span-4 grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-1">                    {(!r.data.shopId || r.data.shopId === "main") && <label className="min-w-0 text-xs">Tipo de cliente <select className="w-full min-w-0 text-xs"
+                      disabled={busy} value={r.priceTier || "retail"}
+                      onChange={async (event)=>{
+                        const tier=event.target.value === "reseller" ? "reseller" : "retail";
+                        setBusy(true);
+                        try {
+                          await customerContactTier({data:{code:getSavedCode(),clientId:r.id,tier}});
+                          await reload();
+                          toast.success("Tipo de cliente guardado");
+                        } catch(e){toast.error(errorText(e));} finally {setBusy(false);}
+                      }}>
+                      <option value="retail">Cliente</option><option value="reseller">Revendedor</option>
+                    </select></label>}
+                    {onAssign ? <Button size="sm" disabled={busy || r.status !== "active"} onClick={() => onAssign(r.id)}>Asignar cuenta</Button> : null}
                 <Button
                   size="sm"
                   variant="ghost"
+                  aria-label="Retirar cliente"
                   disabled={busy}
                   onClick={async () => {
                     if (
@@ -357,9 +354,41 @@ export function ResourcePanel({
                     }
                   }}
                 >
-                  <Archive className="size-3.5" />
-                  Retirar
-                </Button>
+                  {module==="clients"?<Trash2 className="size-4 text-destructive"/>:<><Archive className="size-3.5" />Retirar</>}
+                </Button></div>}
+                {module === "songs" ? (
+                  <Button size="sm" onClick={() => setPlayer(youtubeId(r.data.url))}>
+                    ▶ Reproducir
+                  </Button>
+                ) : null}
+{module!=="clients"&&                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label="Retirar cliente"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (
+                      !confirm(
+                        `¿Retirar «${r.title}» del panel? Su historial de saldo se conserva.`,
+                      )
+                    )
+                      return;
+                    setBusy(true);
+                    try {
+                      await opsArchive({
+                        data: { code: getSavedCode(), id: r.id, version: r.version },
+                      });
+                      await reload();
+                      toast.success("Registro retirado");
+                    } catch (e) {
+                      toast.error(errorText(e));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  {module==="clients"?<Trash2 className="size-4 text-destructive"/>:<><Archive className="size-3.5" />Retirar</>}
+                </Button>}
               </div></ClientActionGroup>
               </div>
             </details>
