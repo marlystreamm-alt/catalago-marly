@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { encryptBackup, decryptBackup } from '../src/lib/backups/backup-crypto.server.mjs';
+const key = randomBytes(32);
+const sample = { clients: [{ name: 'FICTICIO', balance: 123 }], stock: [], version: 1 };
+test('round trip with synthetic data', () => assert.deepEqual(decryptBackup(encryptBackup(sample, key), key), sample));
+test('fresh nonce for repeated payload', () => assert.notEqual(encryptBackup(sample, key).iv, encryptBackup(sample, key).iv));
+test('no plaintext in envelope', () => assert.ok(!JSON.stringify(encryptBackup(sample, key)).includes('FICTICIO')));
+test('wrong key rejected', () => assert.throws(() => decryptBackup(encryptBackup(sample, key), randomBytes(32))));
+test('tampering rejected', () => { const e = encryptBackup(sample, key); const b = Buffer.from(e.ciphertext, 'base64'); b[0] ^= 1; e.ciphertext = b.toString('base64'); assert.throws(() => decryptBackup(e, key)); });
+test('invalid key rejected', () => assert.throws(() => encryptBackup(sample, Buffer.alloc(16))));
+test('unknown version rejected', () => assert.throws(() => decryptBackup({...encryptBackup(sample, key), version: 2}, key)));
