@@ -40,7 +40,7 @@ export const customerSignUp = createServerFn({ method: "POST" })
     if(!validWhatsApp(data.whatsapp)) throw new Error("Escribe un WhatsApp válido con lada");
     await c.customerThrottle("signup", store.slug + ":" + data.email, 5);
     if(!store.id&&data.email===(await import("./main-admin.server")).mainAdminEmail())throw new Error("No se pudo crear la cuenta. Si ya tienes acceso, inicia sesión.");
-    if(!store.id&&(await import("./identity-policy")).isCyberdocLogin(data.email))throw new Error("Este correo está reservado para accesos Cyberdoc.");
+    if(!store.id&&((await import("./identity-policy")).isCyberdocLogin(data.email)||(await import("./identity-policy")).isGeneratedAccessEmail(data.email)))throw new Error("Este correo está reservado para accesos administrados.");
     const p = await import("./password.server"),
       salt = p.customerSalt();
     const payload = await (
@@ -69,7 +69,7 @@ export const customerSignIn = createServerFn({ method: "POST" })
       store = await c.customerShop(data.slug);
     const isMainAdmin = !store.id && data.email === (await import("./main-admin.server")).mainAdminEmail();
     const needsRecovery = !store.id && !isMainAdmin &&
-      !(await import("./identity-policy")).isCyberdocLogin(data.email);
+      !(await import("./identity-policy")).isCyberdocLogin(data.email) && !(await import("./identity-policy")).isGeneratedAccessEmail(data.email);
     if (needsRecovery) await c.customerLoginIpThrottle();
     else await c.customerThrottle("login", store.slug + ":" + data.email, 10);
     if (isMainAdmin) {
