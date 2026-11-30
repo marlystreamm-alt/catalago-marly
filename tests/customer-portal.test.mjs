@@ -30,11 +30,12 @@ const ctx = url(
   `export const customerContext=async slug=>{if(!globalThis.__customer.allowed)throw new Error('Denied');return globalThis.__customer.context;};export const customerRecords=async()=>globalThis.__customer.records;export const customerShop=async()=>globalThis.__customer.context.shop;export const customerThrottle=async()=>{};export const customerOwner=async token=>{if(token!=='owner_valid')throw new Error('Unauthorized owner');return{business:{id:globalThis.__customer.context.shop.id}}};export const customerLogoutSession=async()=>{};`,
 );
 const ops = url(
-  `export const opsDB=()=>({from:table=>{const calls=globalThis.__customer.calls;calls.push({table});const q={select:()=>q,eq:(key,value)=>{calls.push({key,value});return q;},is:(key,value)=>{calls.push({key,value});return q;},not:()=>q,neq:()=>q,gt:()=>q,order:()=>q,limit:()=>q,update:value=>{calls.push({update:value});return q;},in:()=>q,maybeSingle:async()=>({data:globalThis.__customer.byTable?.[table] ?? globalThis.__customer.single,error:null}),single:async()=>({data:globalThis.__customer.single,error:null}),then:(resolve,reject)=>Promise.resolve({data:table==='stock_items'?globalThis.__customer.stock:[],error:null}).then(resolve,reject)};return q;},rpc:async(name,data)=>{globalThis.__customer.calls.push({name,data});if(name==='ma2_customer_prices')return{data:globalThis.__customer.stock.map(v=>({stock_id:v.id,price_cents:globalThis.__customer.context.account.price_tier==='reseller'?v.reseller_cents:Math.round(v.sale_price*100)})),error:null};return{data:'request-id',error:null}}});export const walletEntries=async()=>[];export const readRecords=async()=>globalThis.__customer.records;export const readRecord=async()=>globalThis.__customer.record;export const totals=()=>({balance:0,debt:0});export const createRecord=async(module,title,status,data)=>{globalThis.__customer.calls.push({module,title,status,data})};`,
+  `export const opsDB=()=>({from:table=>{const calls=globalThis.__customer.calls;calls.push({table});const q={select:()=>q,eq:(key,value)=>{calls.push({key,value});return q;},is:(key,value)=>{calls.push({key,value});return q;},not:()=>q,neq:()=>q,gt:()=>q,order:()=>q,limit:()=>q,update:value=>{calls.push({update:value});return q;},insert:value=>{calls.push({table,insert:value});return q;},delete:()=>{calls.push({table,delete:true});return q;},in:()=>q,maybeSingle:async()=>{const by=globalThis.__customer.byTable||{};const has=Object.prototype.hasOwnProperty.call(by,table);return{data:has?by[table]:globalThis.__customer.single,error:null};},single:async()=>({data:globalThis.__customer.single,error:null}),then:(resolve,reject)=>Promise.resolve({data:table==='stock_items'?globalThis.__customer.stock:[],error:null}).then(resolve,reject)};return q;},rpc:async(name,data)=>{globalThis.__customer.calls.push({name,data});if(name==='ma2_customer_prices')return{data:globalThis.__customer.stock.map(v=>({stock_id:v.id,price_cents:globalThis.__customer.context.account.price_tier==='reseller'?v.reseller_cents:Math.round(v.sale_price*100)})),error:null};return{data:'request-id',error:null}}});export const walletEntries=async()=>[];export const readRecords=async()=>globalThis.__customer.records;export const readRecord=async id=>globalThis.__customer.recordsById?.[id]??globalThis.__customer.record;export const changeRecord=async(record,patch)=>{globalThis.__customer.calls.push({changeRecord:patch});Object.assign(record,patch);record.version=(record.version||0)+1;return record};export const totals=()=>({balance:0,debt:0});export const createRecord=async(module,title,status,data)=>{globalThis.__customer.calls.push({module,title,status,data})};`,
 );
-const decrypt = url(`export const decryptPayload=async()=>({password:'fixture-password'});`);
-const date = url(`export const businessToday=()=>new Date().toISOString().slice(0,10);`);
+const decrypt = url(`export const encryptPayload=async v=>'encrypted:'+JSON.stringify(v);export const decryptPayload=async v=>String(v).startsWith('encrypted:')?JSON.parse(String(v).slice(10)):{password:'fixture-password'};export const randomToken=()=> 'fixture-token-123456';`);
+const date = url(`export const businessToday=()=>globalThis.__customer.today||new Date().toISOString().slice(0,10);`);
 const purchaseNotice = url(`export const notifyPaidPurchase=async (id,businessId)=>{globalThis.__customer.purchaseNotices.push({id,businessId})}`);
+const purchaseIdentity = url(`export const purchaseRecordId=()=> "00000000-0000-4000-8000-000000000001";`);
 const reportSettings = url(compile(await read("src/lib/reports/settings.ts")));
 const mockReportSettings = url(`import { DEFAULT_REPORT_SETTINGS } from "${reportSettings}";
 export const loadReportSettings=async()=>globalThis.__customer.reportSettings ?? DEFAULT_REPORT_SETTINGS;`);
@@ -48,6 +49,7 @@ async function moduleAt(path) {
     "@/lib/workspace/operations.server": ops,
     "@/lib/notify/notify.server": auth,
     "@/lib/deliveries/deliveries.server": decrypt,
+    "./purchase-identity.server": purchaseIdentity,
     "@/lib/stock/duration": date,
     "@/lib/reports/settings": reportSettings,
     "@/lib/reports/settings.server": mockReportSettings,
@@ -77,6 +79,9 @@ function fixture() {
       shop: { id: null, slug: "ma2" },
     },
     records: [],
+    recordsById: {},
+    byTable: {},
+    today: "",
     calls: [],
     purchaseNotices: [],
     stock: [],
@@ -255,6 +260,68 @@ test("business management endpoints authorize before reading accounts or posting
   ])
     await assert.rejects(fn({ data: { code: "wrong", ...extra } }), /Unauthorized/);
   assert.equal(s.calls.length, 0);
+});
+test("temporary replacement is encrypted, expires after 72 hours and never changes stock or wallet", async () => {
+  const s = fixture(), reportId = crypto.randomUUID(), clientId = crypto.randomUUID(), orderId = crypto.randomUUID();
+  const report = { id: reportId, module: "reports", status: "pending", version: 1, data: { clientId, orderId, shopId: "main", message: "Falla" } };
+  s.record = report;
+  s.recordsById = {
+    [reportId]: report,
+    [clientId]: { id: clientId, module: "clients", status: "active", title: "Fixture", data: { shopId: "main", whatsapp: "528440000000" } },
+  };
+  s.single = { id: crypto.randomUUID() };
+  s.byTable = {
+    ma2_customer_orders: { id: orderId, client_id: clientId, created_at: "2026-11-25T12:00:00.000Z", expires_on: "2026-12-25" },
+    notification_log: null,
+  };
+  s.today = "2026-11-30";
+  const started = Date.now();
+  const result = await manage.customerManageReply({ data: {
+    code: "ma2s_valid", id: reportId, version: 1, reply: "Estamos revisando", status: "in_progress",
+    temporaryReplacement: { platform: "Netflix", username: "fixture-user", password: "fixture-password", pin: "1234" },
+  } });
+  assert.equal(result.ok, true);
+  assert.ok(result.temporaryReplacement.link.startsWith("https://martgor.shop/e/"));
+  const inserted = s.calls.find(call => call.table === "notification_log" && call.insert);
+  assert.ok(inserted);
+  const payload = JSON.parse(inserted.insert.detail.slice("encrypted:".length));
+  assert.equal(payload.username, "fixture-user");
+  assert.equal(payload.password, "fixture-password");
+  assert.equal(payload.notes, "Perfil / PIN: 1234");
+  assert.equal(payload.status, "active");
+  assert.equal(payload.protectedWithPassword, true);
+  assert.equal(result.temporaryReplacement.accessPassword, payload.accessPassword);
+  const lifetime = Date.parse(payload.expiresAt) - started;
+  assert.ok(lifetime >= 72 * 60 * 60 * 1000 - 10000 && lifetime <= 72 * 60 * 60 * 1000 + 10000);
+  assert.equal(s.record.data.deliveryUrl, result.temporaryReplacement.link);
+  assert.equal(s.record.data.temporaryReplacementExpiresAt, payload.expiresAt);
+  assert.match(s.record.data.reply, /Contraseña del documento/);
+  assert.equal(s.calls.some(call => call.table === "stock_items" || call.name === "ma2_wallet_post"), false);
+  s.byTable.notification_log = { detail: inserted.insert.detail, status: "active" };
+  const retry = await manage.customerManageReply({ data: {
+    code: "ma2s_valid", id: reportId, version: 2, reply: s.record.data.reply, status: "in_progress",
+    temporaryReplacement: { platform: "Netflix", username: "fixture-user", password: "fixture-password", pin: "1234" },
+  } });
+  assert.equal(retry.temporaryReplacement.link, result.temporaryReplacement.link);
+  assert.equal(s.calls.filter(call => call.table === "notification_log" && call.insert).length, 1);
+});
+test("temporary replacement is blocked on warranty days 19–25 for manual balance review", async () => {
+  const s = fixture(), reportId = crypto.randomUUID(), clientId = crypto.randomUUID(), orderId = crypto.randomUUID();
+  const report = { id: reportId, module: "reports", status: "pending", version: 1, data: { clientId, orderId, shopId: "main" } };
+  s.record = report;
+  s.recordsById = {
+    [reportId]: report,
+    [clientId]: { id: clientId, module: "clients", status: "active", title: "Fixture", data: { shopId: "main" } },
+  };
+  s.single = { id: crypto.randomUUID() };
+  s.byTable = { ma2_customer_orders: { id: orderId, client_id: clientId, created_at: "2026-11-10T12:00:00.000Z", expires_on: "2026-12-25" }, notification_log: null };
+  s.today = "2026-11-30";
+  await assert.rejects(manage.customerManageReply({ data: {
+    code: "ma2s_valid", id: reportId, version: 1, reply: "", status: "in_progress",
+    temporaryReplacement: { platform: "Netflix", username: "fixture-user", password: "fixture-password" },
+  } }), /días 19–25 requieren revisión/);
+  assert.equal(s.calls.some(call => call.table === "notification_log" && call.insert), false);
+  assert.equal(s.calls.some(call => call.table === "stock_items" || call.name === "ma2_wallet_post"), false);
 });
 test("merchant credit cannot target an account outside the authorized business", async () => {
   const s = fixture();

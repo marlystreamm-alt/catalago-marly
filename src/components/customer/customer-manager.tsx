@@ -30,7 +30,7 @@ export function CustomerManager({
   const [data, setData] = useState<Awaited<ReturnType<typeof customerManageLoad>> | null>(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
-    [temporary, setTemporary] = useState("");
+    [temporary, setTemporary] = useState<{ title: string; value: string; note: string } | null>(null);
   const [query, setQuery] = useState("");
   const requests = useRef(new Map<string, string>());
   const auth = useCallback(
@@ -86,17 +86,17 @@ export function CustomerManager({
       ) : null}
       {temporary ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-slate-900 space-y-2">
-          <p className="text-sm font-bold">Acceso temporal · entrégalo solo al titular</p>
-          <code className="break-all">{temporary}</code>
+          <p className="text-sm font-bold">{temporary.title} · entrégalo solo al titular</p>
+          <code className="block break-all whitespace-pre-wrap">{temporary.value}</code>
           <div className="flex gap-2">
-            <Button size="sm" variant="outline" onClick={() => void copyText(temporary)}>
+            <Button size="sm" variant="outline" onClick={() => void copyText(temporary.value)}>
               Copiar
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => setTemporary("")}>
+            <Button size="sm" variant="ghost" onClick={() => setTemporary(null)}>
               Ocultar
             </Button>
           </div>
-          <p className="text-xs">Se pedirá cambiar esta contraseña al entrar.</p>
+          <p className="text-xs">{temporary.note}</p>
         </div>
       ) : null}
       {Boolean(data?.accounts.length) && (
@@ -173,10 +173,11 @@ export function CustomerManager({
                   )
                     return;
                   void action(async () => {
-                    setTemporary(
-                      (await customerManageReset({ data: { ...auth(), accountId: a.id } }))
-                        .password,
-                    );
+                    setTemporary({
+                      title: "Acceso temporal",
+                      value: (await customerManageReset({ data: { ...auth(), accountId: a.id } })).password,
+                      note: "Se pedirá cambiar esta contraseña al entrar.",
+                    });
                   });
                 }}
               >
@@ -226,8 +227,17 @@ export function CustomerManager({
           onSubmit={(e) => {
             e.preventDefault();
             const f = new FormData(e.currentTarget);
+            const platform = String(f.get("temporaryPlatform") || "").trim();
+            const username = String(f.get("temporaryUsername") || "").trim();
+            const password = String(f.get("temporaryPassword") || "");
+            const pin = String(f.get("temporaryPin") || "").trim();
+            const hasTemporary = Boolean(platform || username || password || pin);
+            if (hasTemporary && (!platform || !username || !password)) {
+              toast.error("Para la reposición temporal completa plataforma, usuario y contraseña");
+              return;
+            }
             void action(async () => {
-              await customerManageReply({
+              const result = await customerManageReply({
                 data: {
                   ...auth(),
                   id: r.id,
@@ -235,9 +245,20 @@ export function CustomerManager({
                   reply: String(f.get("reply") || ""),
                   status: String(f.get("status")) as
                     "pending" | "in_progress" | "resolved" | "completed" | "cancelled",
+                  ...(hasTemporary ? { temporaryReplacement: { platform, username, password, ...(pin ? { pin } : {}) } } : {}),
                 },
               });
-              toast.success("Respuesta guardada");
+              if (result.temporaryReplacement) {
+                const expires = new Intl.DateTimeFormat("es-MX", {
+                  timeZone: "America/Monterrey", dateStyle: "medium", timeStyle: "short",
+                }).format(new Date(result.temporaryReplacement.expiresAt));
+                setTemporary({
+                  title: "Reposición temporal creada · 3 días",
+                  value: `Enlace: ${result.temporaryReplacement.link}\nContraseña del documento: ${result.temporaryReplacement.accessPassword}`,
+                  note: `Vence ${expires}. No se descontó ni reservó inventario ni se modificó saldo.`,
+                });
+              }
+              toast.success(result.temporaryReplacement ? "Reposición temporal protegida creada" : "Respuesta guardada");
             });
           }}
         >
@@ -245,6 +266,33 @@ export function CustomerManager({
             {data.accounts.find((a) => a.client_id === r.clientId)?.name || "Cliente"}
           </p>
           <p className="text-sm whitespace-pre-wrap">{r.message}</p>
+          {!ownerToken && r.module === "reports" && r.orderId && (
+            <div className="rounded-xl border p-3 space-y-2">
+              <p className="text-sm font-semibold">Reposición temporal · 3 días</p>
+              <p className="text-xs text-muted-foreground">
+                Entrega cifrada por enlace que vence a las 72 horas. No crea, reserva ni descuenta stock y no modifica saldos.
+                Disponible hasta el día 18; los días 19–25 quedan para revisión de posible saldo.
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="seller-field">
+                  <span>Plataforma</span>
+                  <Input name="temporaryPlatform" maxLength={120} placeholder="Netflix" disabled={busy} />
+                </label>
+                <label className="seller-field">
+                  <span>Usuario</span>
+                  <Input name="temporaryUsername" maxLength={200} disabled={busy} />
+                </label>
+                <label className="seller-field">
+                  <span>Contraseña</span>
+                  <Input name="temporaryPassword" type="password" maxLength={200} autoComplete="new-password" disabled={busy} />
+                </label>
+                <label className="seller-field">
+                  <span>PIN (opcional)</span>
+                  <Input name="temporaryPin" maxLength={30} disabled={busy} />
+                </label>
+              </div>
+            </div>
+          )}
           <label className="seller-field">
             <span>Respuesta para el cliente</span>
             <Textarea name="reply" defaultValue={r.reply} maxLength={2000} />
