@@ -1015,7 +1015,7 @@ export async function notifyOrder(
   return results;
 }
 
-/** Escalamiento: avisa por el canal alterno si el pedido sigue sin atenderse. */ avisa por el canal alterno si el pedido sigue sin atenderse. */
+/** Escalamiento: avisa por el canal alterno si el pedido sigue sin atenderse. */
 export async function escalateOrder(order: CloudOrder, settings: NotifySettings) {
   const channel = settings.escalateChannel;
   const detail = await sendByChannel(channel, order, settings, true);
