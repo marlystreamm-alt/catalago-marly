@@ -297,6 +297,13 @@ test("temporary replacement is encrypted, expires after 72 hours and never chang
   assert.equal(s.record.data.temporaryReplacementExpiresAt, payload.expiresAt);
   assert.match(s.record.data.reply, /Contraseña del documento/);
   assert.equal(s.calls.some(call => call.table === "stock_items" || call.name === "ma2_wallet_post"), false);
+  s.byTable.notification_log = { detail: inserted.insert.detail, status: "active" };
+  const retry = await manage.customerManageReply({ data: {
+    code: "ma2s_valid", id: reportId, version: 2, reply: s.record.data.reply, status: "in_progress",
+    temporaryReplacement: { platform: "Netflix", username: "fixture-user", password: "fixture-password", pin: "1234" },
+  } });
+  assert.equal(retry.temporaryReplacement.link, result.temporaryReplacement.link);
+  assert.equal(s.calls.filter(call => call.table === "notification_log" && call.insert).length, 1);
 });
 test("temporary replacement is blocked on warranty days 19–25 for manual balance review", async () => {
   const s = fixture(), reportId = crypto.randomUUID(), clientId = crypto.randomUUID(), orderId = crypto.randomUUID();
