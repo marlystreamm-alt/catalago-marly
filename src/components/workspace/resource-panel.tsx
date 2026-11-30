@@ -221,8 +221,8 @@ export function ResourcePanel({
               {names.get(r.data.clientId) && <p className="text-sm text-muted-foreground">{names.get(r.data.clientId)}</p>}
               {module === "reports" && <p className="mt-2 text-xs text-muted-foreground">{new Date(r.createdAt).toLocaleString("es-MX")}{r.data.orderId ? ` · Folio de compra ${r.data.orderId.slice(0,8)}` : ""}</p>}
               {module === "clients" ? (
-                <div className="my-3 grid grid-cols-2 gap-2">
-                  {r.clientReference&&<div className="col-span-2 flex items-center justify-between rounded-xl border p-2"><div><small>Referencia permanente</small><b className="block">{r.clientReference}</b></div><Button size="sm" variant="outline" onClick={()=>void copyText(r.clientReference!)}>Copiar</Button></div>}
+                <div className="my-1 grid grid-cols-2 gap-2">
+                  
                   <div className="seller-mini-stat">
                     <small>Saldo</small>
                     <b>{money(balanceFor(entries, r.id))}</b>
@@ -233,7 +233,8 @@ export function ResourcePanel({
                   </div>
                 </div>
               ) : null}
-              {def.fields
+              {module==="clients"&&<details className="seller-disclosure my-2"><summary>Datos de contacto</summary><div className="seller-disclosure-body">{def.fields.filter(f=>r.data[f.key]&&f.key!=="clientId").map(f=><p key={f.key} className="text-xs break-words"><span className="text-muted-foreground">{f.label}: </span>{r.data[f.key]}</p>)}</div></details>}
+              {module!=="clients"&&def.fields
                 .filter((f) => r.data[f.key] && f.key !== "clientId" && !(module === "requests" && f.key === "platform" && r.data[f.key].trim().toLowerCase() === r.title.trim().toLowerCase()))
                 .slice(0, 5)
                 .map((f) => (
@@ -254,7 +255,7 @@ export function ResourcePanel({
               ) : null}
               {r.data.filename ? <p className="my-2 text-sm">📎 {r.data.filename}</p> : null}
               {module==="clients"&&clientExtras?.(r)}
-              <div className="seller-actions mt-4">
+              <ClientActionGroup compact={module==="clients"}><div className="seller-actions">
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => void edit(r)}>
                   <Pencil className="size-3.5" />
                   Editar
@@ -358,7 +359,7 @@ export function ResourcePanel({
                   <Archive className="size-3.5" />
                   Retirar
                 </Button>
-              </div>
+              </div></ClientActionGroup>
               </div>
             </details>
           )}));return renderRows?renderRows(cardRows,fresh):cardRows.length?<div className="seller-record-grid items-start">{cardRows.map(row=>row.content)}</div>:<EmptyState icon={def.icon} title={query?"Sin resultados":`Sin ${def.title.toLowerCase()} todavía`}/>;})()}
@@ -809,3 +810,5 @@ function localDateInput(value: string) {
   if (Number.isNaN(date.getTime())) return "";
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
+
+function ClientActionGroup({compact,children}:{compact:boolean;children:import("react").ReactNode}){return compact?<details className="seller-disclosure mt-2"><summary>Más opciones</summary><div className="seller-disclosure-body">{children}</div></details>:<div className="mt-4">{children}</div>;}
