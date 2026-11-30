@@ -1,11 +1,16 @@
 import { stockPlatform } from './master-products.ts';
 
+export const DEFAULT_STOCK_MINIMUM = 2;
+export function suggestedPurchaseQuantity(available: number, minimum = DEFAULT_STOCK_MINIMUM) {
+  return Math.max(0, Math.ceil(minimum) - Math.max(0, Math.floor(available)));
+}
+
 export type DashboardStock = {
   id: string; platform: string; status: string; parent_stock_id: string | null;
   expires_on: string | null; delivered_on: string | null; cost: number | null; sale_price: number | null;
   archived_sale?: boolean;
 };
-export function stockDashboardSummary(rows: DashboardStock[], today: string) {
+export function stockDashboardSummary(rows: DashboardStock[], today: string, minimumPerPlatform = DEFAULT_STOCK_MINIMUM) {
   const month = today.slice(0, 7);
   const end = new Date(`${today}T12:00:00Z`);
   end.setUTCDate(end.getUTCDate() + 7);
@@ -38,7 +43,7 @@ export function stockDashboardSummary(rows: DashboardStock[], today: string) {
   const platforms = [...byPlatform.values()].sort((a, b) =>
     b.available - a.available || a.platform.localeCompare(b.platform, 'es'));
   const daily = Array.from({length:7},(_,index)=>{const d=new Date(`${today}T12:00:00Z`);d.setUTCDate(d.getUTCDate()-6+index);const date=d.toISOString().slice(0,10);const sold=saleUnits.filter(r=>r.delivered_on===date&&r.status!=='available');return {date,count:sold.length,total:Math.round(sold.reduce((sum,r)=>sum+Number(r.sale_price||0),0)*100)/100};});
-  return { daily, today, weekEnd, month, available: available.length, sold: sold.length, expiring: expiring.length,
+  return { daily, today, weekEnd, month, minimumPerPlatform, available: available.length, sold: sold.length, expiring: expiring.length,
     expired: units.filter(expired).length,
     renewToday: units.filter(r => r.status !== "available" && r.status !== "review" && r.expires_on === today).length,
     renewUpcoming: units.filter(r => r.status !== "available" && r.status !== "review" && r.expires_on && r.expires_on > today && r.expires_on <= weekEnd).length,

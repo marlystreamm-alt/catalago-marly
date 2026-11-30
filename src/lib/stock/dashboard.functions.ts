@@ -1,6 +1,6 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
-import { stockDashboardSummary, type DashboardStock } from './dashboard-summary';
+import { stockDashboardSummary, DEFAULT_STOCK_MINIMUM, type DashboardStock } from './dashboard-summary';
 
 export const adminDashboard = createServerFn({ method: 'POST' })
   .validator((d: unknown) => z.object({ code: z.string().min(4) }).parse(d))
@@ -18,8 +18,12 @@ export const adminDashboard = createServerFn({ method: 'POST' })
       if ((result.data?.length ?? 0) < 1000) break;
     }
     const { opsDB } = await import('@/lib/workspace/operations.server');
+    const ops = opsDB();
+    const alertSettings = await ops.from('stock_alert_settings').select('minimum_per_platform').eq('business_key','main').maybeSingle();
+    if (alertSettings.error) throw new Error('No se pudo cargar la configuración de alertas de stock');
+    const minimumPerPlatform = Math.max(1, Math.min(100, Number(alertSettings.data?.minimum_per_platform ?? DEFAULT_STOCK_MINIMUM)));
     for (let from = 0; ; from += 1000) {
-      const result = await opsDB().from('ma2_released_stock_sales').select('id,platform,parent_stock_id,expires_on,delivered_on,cost,sale_price').is('business_id',null).order('id').range(from,from+999);
+      const result = await ops.from('ma2_released_stock_sales').select('id,platform,parent_stock_id,expires_on,delivered_on,cost,sale_price').is('business_id',null).order('id').range(from,from+999);
       if (result.error) throw new Error('No se pudo cargar el historial de ventas');
       rows.push(...(result.data ?? []).map(row=>({...row,status:'expired',archived_sale:true})) as DashboardStock[]);
       if ((result.data?.length ?? 0) < 1000) break;
@@ -28,5 +32,5 @@ export const adminDashboard = createServerFn({ method: 'POST' })
       .in('status', ['new', 'in_process']);
     if (orders.error) throw new Error('No se pudo cargar el resumen de pedidos');
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Monterrey', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-    return { ...stockDashboardSummary(rows, today), pending: orders.count ?? 0, updatedAt: new Date().toISOString() };
+    return { ...stockDashboardSummary(rows, today, minimumPerPlatform), pending: orders.count ?? 0, updatedAt: new Date().toISOString() };
   });

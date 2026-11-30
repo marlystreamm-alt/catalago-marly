@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stockDashboardSummary } from '../src/lib/stock/dashboard-summary.ts';
+import { stockDashboardSummary, suggestedPurchaseQuantity } from '../src/lib/stock/dashboard-summary.ts';
 const row = (id, extra = {}) => ({ id, platform:'Netflix',status:'available',parent_stock_id:null,expires_on:null,delivered_on:null,cost:0,sale_price:0,...extra });
 test('expiration includes today through day seven and excludes stale available stock',()=>{
  const s=stockDashboardSummary([row('a',{expires_on:'2026-10-18'}),row('b',{expires_on:'2026-10-19'}),row('c',{status:'assigned',expires_on:'2026-10-26'}),row('d',{expires_on:'2026-10-27'})],'2026-10-19');
@@ -76,4 +76,17 @@ test('a released sale is retained without counting it as additional inventory', 
   assert.equal(summary.expired,0);
   assert.equal(summary.renewUpcoming,0);
   assert.equal(summary.revenue,135);
+});
+
+test('purchase suggestions fill each service up to the configured minimum',()=>{
+ const s=stockDashboardSummary([row('a',{platform:'Netflix',status:'available'}),row('b',{platform:'Disney',status:'available'})],'2026-11-30',3);
+ assert.equal(s.minimumPerPlatform,3);
+ assert.equal(suggestedPurchaseQuantity(0,s.minimumPerPlatform),3);
+ assert.equal(suggestedPurchaseQuantity(1,s.minimumPerPlatform),2);
+ assert.equal(suggestedPurchaseQuantity(3,s.minimumPerPlatform),0);
+});
+test('stock minimum defaults to two units when no per-store setting exists',()=>{
+ const s=stockDashboardSummary([],'2026-11-30');
+ assert.equal(s.minimumPerPlatform,2);
+ assert.equal(suggestedPurchaseQuantity(1,s.minimumPerPlatform),1);
 });
