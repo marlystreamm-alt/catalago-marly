@@ -288,3 +288,23 @@ export const customerManageGenerateAccess = createServerFn({method:"POST"})
   }
   throw Error("No se encontró un correo disponible. Intenta nuevamente");
  });
+
+export const customerManageGenerateNewAccess = createServerFn({method:"POST"})
+ .validator((v:unknown)=>z.object({code:z.string().min(4).max(200)}).parse(v))
+ .handler(async({data})=>{
+  const ctx=await context(data),db=ctx.s.opsDB();
+  const {GENERATED_ACCESS_WORDS}=await import("./identity-policy");
+  const {randomInt,randomBytes}=await import("node:crypto");
+  const {encryptPayload}=await import("@/lib/deliveries/deliveries.server");
+  const p=await import("./password.server"),salt=p.customerSalt(),password="MA2-"+randomBytes(16).toString("hex");
+  const hash=await p.customerHash(password,salt);
+  const adminEmail=(await import("./main-admin.server")).mainAdminEmail();
+  for(let i=0;i<20;i++){
+   const alias=GENERATED_ACCESS_WORDS[randomInt(GENERATED_ACCESS_WORDS.length)]+String(randomInt(1000)).padStart(3,"0"),email=alias+"@martgor.shop";
+   if(email===adminEmail)continue;
+   const result=await db.rpc("ma2_customer_register",{p_business:null,p_email:email,p_hash:hash,p_salt:salt,p_name:alias,p_payload:await encryptPayload({email,shopId:"main"})});
+   if(!result.error&&result.data)return {id:String(result.data),email,password};
+   if(result.error?.code!=="23505")throw Error("No se pudo generar el acceso");
+  }
+  throw Error("No se encontró un correo disponible. Intenta nuevamente");
+ });
