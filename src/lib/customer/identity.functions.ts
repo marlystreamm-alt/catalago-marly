@@ -27,6 +27,7 @@ export const customerResetFromLink=createServerFn({method:"POST"}).validator((v:
  const c=await customer(),identity=await (await import("./identity.server")).verifiedCustomerIdentity(data.accessToken,"otp");
  await c.customerThrottle("customer-reset",identity.email,5);
  const p=await import("./password.server"),salt=p.customerSalt();
+ if(!eligibleIdentityEmail(identity.email,(await import("./main-admin.server")).mainAdminEmail()))throw Error("Solicita recuperación a MA²");
  const r=await (await ops()).opsDB().rpc("ma2_customer_reset_verified",{p_email:identity.email,p_session:identity.sessionId,p_hash:await p.customerHash(data.password,salt),p_salt:salt});
  if(r.error||!r.data)throw Error("El enlace ya se utilizó, venció o no corresponde a una cuenta de la tienda");
  // A reset invalidates the old customer sessions in the same database transaction.
@@ -36,6 +37,7 @@ export const customerResetFromLink=createServerFn({method:"POST"}).validator((v:
 export const customerGoogleAccess=createServerFn({method:"POST"}).validator((v:unknown)=>z.object({accessToken:token,currentPassword:z.string().max(128).optional(),name:z.string().trim().max(100).optional(),whatsapp:z.string().max(25).optional()}).parse(v)).handler(async({data})=>{
  const c=await customer(),s=await ops(),db=s.opsDB();
  const identity=await (await import("./identity.server")).verifiedCustomerIdentity(data.accessToken,"oauth");
+ if(!eligibleIdentityEmail(identity.email,(await import("./main-admin.server")).mainAdminEmail()))throw Error("Este acceso es administrado por MA²");
  await c.customerThrottle("customer-google",identity.email,10);
  const result=await db.from("ma2_customer_accounts").select("id,client_id,email,password_hash,salt,active,access_mode,identity_user_id").eq("email",identity.email).is("business_id",null).maybeSingle();
  if(result.error)throw Error("No se pudo iniciar sesión");

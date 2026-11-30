@@ -35,7 +35,7 @@ test("shop images fit without cropping, and out-of-stock products can be request
   assert.match(storefront,/await storefrontRequest/);
   assert.doesNotMatch(storefront,/customerSubmit/);
   assert.match(css,/\.ma2-shop-grid\{[^}]*repeat\(2,minmax\(0,1fr\)\)/);
-  assert.match(storefront,/data.balanceCents<p.priceCents/);
+  assert.match(storefront,/data\.balanceCents\s*<\s*p\.priceCents/);
   assert.match(customer,/<Storefront embedded preview/);
   assert.doesNotMatch(storefront,/Comprar con saldo/);
 });
