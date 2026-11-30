@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import type { ProtectedDeliveryPrivate } from "@/lib/deliveries/types";
 const auth = z.object({
   ownerToken: z.string().max(500).optional(),
   code: z.string().max(200).optional(),
@@ -74,7 +75,10 @@ export const customerManageLoad = createServerFn({ method: "POST" })
           version: r.version,
           title: r.title,
           status: r.status,
+          module: r.module,
           clientId: r.data.clientId,
+          orderId: String(r.data.orderId || ""),
+          purchaseTitle: String(r.data.purchaseTitle || ""),
           message: r.data.message || "",
           reply: r.data.reply || "",
         })),
@@ -223,6 +227,12 @@ export const customerManageReply = createServerFn({ method: "POST" })
         version: z.number().int(),
         reply: z.string().max(2000),
         status: z.enum(["pending", "in_progress", "resolved", "completed", "cancelled"]),
+        temporaryReplacement: z.object({
+          platform: z.string().trim().min(2).max(120),
+          username: z.string().trim().min(1).max(200),
+          password: z.string().min(1).max(200),
+          pin: z.string().trim().max(30).optional(),
+        }).optional(),
       })
       .parse(v),
   )
@@ -240,11 +250,138 @@ export const customerManageReply = createServerFn({ method: "POST" })
     const a = await q.maybeSingle();
     if (a.error || !a.data || r.version !== data.version)
       throw new Error("Solicitud no disponible o modificada");
-    await ctx.s.changeRecord(r, { status: data.status, data: { ...r.data, reply: data.reply } });
+
+    let temporaryAccess: { link: string; accessPassword: string; expiresAt: string } | undefined;
+    let reply = data.reply.trim();
+    if (data.temporaryReplacement) {
+      if (ctx.business || data.ownerToken || r.module !== "reports")
+        throw new Error("La reposición temporal solo está disponible para reportes de MA²");
+      if (!["pending", "in_progress"].includes(r.status))
+        throw new Error("El reporte ya fue cerrado; no se puede crear una reposición temporal");
+      if (r.data.shopId && r.data.shopId !== "main")
+        throw new Error("La reposición temporal solo está disponible para clientes de Martgor");
+
+      const orderId = String(r.data.orderId || "");
+      if (!orderId) throw new Error("Vincula el reporte con una compra antes de crear la reposición temporal");
+      const db = ctx.s.opsDB();
+      const purchase = await db.from("ma2_customer_orders")
+        .select("id,client_id,created_at,expires_on")
+        .eq("id", orderId)
+        .eq("client_id", r.data.clientId)
+        .is("business_id", null)
+        .maybeSingle();
+      if (purchase.error || !purchase.data?.created_at)
+        throw new Error("No se pudo verificar la compra asociada al reporte");
+
+      const today = (await import("@/lib/stock/duration")).businessToday();
+      const purchaseDay = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Monterrey", year: "numeric", month: "2-digit", day: "2-digit",
+      }).format(new Date(purchase.data.created_at));
+      const ageDays = Math.round((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${purchaseDay}T12:00:00Z`)) / 86400000);
+      if (!Number.isFinite(ageDays) || ageDays < 0)
+        throw new Error("No se pudo validar la fecha de compra");
+      if (ageDays > 18) {
+        if (ageDays <= 25)
+          throw new Error("Los días 19–25 requieren revisión para posible saldo de garantía; no se crea reposición temporal");
+        throw new Error("La garantía de 25 días ya venció");
+      }
+      if (purchase.data.expires_on && String(purchase.data.expires_on) < today)
+        throw new Error("La compra ya venció; no se puede crear una reposición temporal");
+
+      const client = await ctx.s.readRecord(r.data.clientId);
+      if (client.module !== "clients" || client.status !== "active" ||
+          (client.data.shopId && client.data.shopId !== "main"))
+        throw new Error("Cliente no disponible para la reposición temporal");
+
+      const ds = await import("@/lib/deliveries/deliveries.server");
+      const { purchaseRecordId } = await import("./purchase-identity.server");
+      const deliveryId = purchaseRecordId("document", r.id, "temporary-replacement");
+      const loadExisting = async () => {
+        const found = await db.from("notification_log").select("detail,status")
+          .eq("id", deliveryId).eq("channel", "protected_delivery").maybeSingle();
+        if (found.error) throw new Error("No se pudo consultar la entrega temporal");
+        if (!found.data) return null;
+        const saved = await ds.decryptPayload<ProtectedDeliveryPrivate>(String(found.data.detail || ""));
+        if (found.data.status !== "active" || saved.status !== "active" || Date.parse(saved.expiresAt) <= Date.now())
+          throw new Error("La reposición temporal de este reporte ya venció o fue revocada");
+        return saved;
+      };
+
+      let payload = await loadExisting();
+      if (!payload) {
+        const now = new Date().toISOString();
+        const token = ds.randomToken();
+        const accessPassword = ds.randomToken().slice(0, 12);
+        const expiresAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+        const created: ProtectedDeliveryPrivate = {
+          id: deliveryId,
+          createdAt: now,
+          updatedAt: now,
+          platform: data.temporaryReplacement.platform,
+          client: client.title,
+          whatsapp: String(client.data.whatsapp || ""),
+          username: data.temporaryReplacement.username,
+          password: data.temporaryReplacement.password,
+          link: "",
+          notes: data.temporaryReplacement.pin
+            ? `Perfil / PIN: ${data.temporaryReplacement.pin}`
+            : "Reposición temporal · vence en 3 días",
+          images: [],
+          attachment: null,
+          expiresAt,
+          maxViews: null,
+          viewCount: 0,
+          lastViewedAt: null,
+          status: "active",
+          imageCount: 0,
+          protectedWithPassword: true,
+          history: [{ at: now, kind: "created", detail: "Reposición temporal de 3 días · fuera del inventario general" }],
+          accessPassword,
+          token,
+        };
+        const inserted = await db.from("notification_log").insert({
+          id: deliveryId,
+          channel: "protected_delivery",
+          kind: "delivery",
+          attempt: 0,
+          status: "active",
+          detail: await ds.encryptPayload(created),
+        });
+        if (inserted.error) {
+          if (inserted.error.code !== "23505") throw new Error("No se pudo guardar la reposición temporal protegida");
+          payload = await loadExisting();
+          if (!payload) throw new Error("No se pudo recuperar la reposición temporal");
+        } else {
+          payload = created;
+        }
+      }
+
+      const link = `https://martgor.shop/e/${deliveryId}?t=${encodeURIComponent(payload.token)}`;
+      const expiresLabel = new Intl.DateTimeFormat("es-MX", {
+        timeZone: "America/Monterrey", dateStyle: "medium", timeStyle: "short",
+      }).format(new Date(payload.expiresAt));
+      const temporaryMessage = `Reposición temporal disponible hasta ${expiresLabel}. Enlace: ${link}. Contraseña del documento: ${payload.accessPassword}. No modifica el inventario ni el saldo.`;
+      reply = r.data.deliveryUrl === link
+        ? (reply || temporaryMessage)
+        : [reply, temporaryMessage].filter(Boolean).join("\\n\\n");
+      temporaryAccess = { link, accessPassword: payload.accessPassword, expiresAt: payload.expiresAt };
+    }
+
+    await ctx.s.changeRecord(r, {
+      status: data.status,
+      data: {
+        ...r.data,
+        reply,
+        ...(temporaryAccess ? {
+          deliveryUrl: temporaryAccess.link,
+          temporaryReplacementExpiresAt: temporaryAccess.expiresAt,
+        } : {}),
+      },
+    });
     if(!ctx.business && ((r.module==="reports" && data.status==="resolved") || (r.module==="requests" && ["completed","cancelled"].includes(data.status)))){
       await ctx.s.opsDB().from("orders").update({status:"atendido",attended_at:new Date().toISOString()}).eq("id",r.id).eq("catalog_id",r.module==="reports"?"customer-report":"customer-request");
     }
-    return { ok: true };
+    return { ok: true, temporaryReplacement: temporaryAccess };
   });
 export const customerManageActive = createServerFn({ method: "POST" })
   .validator((v: unknown) =>
