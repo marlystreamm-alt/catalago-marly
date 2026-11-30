@@ -558,3 +558,15 @@ export const customerRechargeCancel = createServerFn({ method: "POST" })
     if (r.error || !r.data) throw new Error("La referencia cambió. Actualiza antes de continuar");
     return { ok: true };
   });
+
+export const customerRechargeReceiptUpload = createServerFn({ method: "POST" })
+  .validator((v: unknown) => shop.extend({
+    requestId: z.string().uuid(),
+    mime: z.enum(["image/jpeg", "image/png", "image/webp", "application/pdf"]),
+    base64: z.string().min(4).max(4000000),
+  }).parse(v))
+  .handler(async ({ data }) => {
+    const ctx = await (await server()).customerContext(data.slug);
+    if (ctx.shop.id) throw new Error("Solicita soporte de esta tienda");
+    return (await import("@/lib/recharges/recharges.functions")).saveRechargeReceipt(ctx.client.id, data);
+  });
