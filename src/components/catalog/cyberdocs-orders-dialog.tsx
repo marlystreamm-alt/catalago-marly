@@ -81,6 +81,7 @@ import {
   cyberdocsUpdateWhatsApp,
   cyberdocsUpdateRenewal,
 } from "@/lib/cyberdocs/cyberdocs.functions";
+import { cyberDocsEventHealth } from "@/lib/cyberdocs/health";
 import {
   CYBERDOCS_STATUS_TEXT,
   type CyberDocsIntegrationStatus,
@@ -752,6 +753,7 @@ export function CyberDocsOrdersDialog({
     status.publicUrlConfigured &&
     status.webhookRegistered,
   );
+  const webhookEventHealth = cyberDocsEventHealth(status?.lastEventAt ?? null);
   const pending = orders.filter((order) => !terminal(order)).length;
   const visibleOrders = useMemo(() => [...orders]
     .sort((a,b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
@@ -849,7 +851,7 @@ export function CyberDocsOrdersDialog({
               Auditoría completa
             </Badge>
           </div>
-          <div className="grid gap-2 text-xs sm:grid-cols-3">
+          <div className="grid gap-2 text-xs sm:grid-cols-4">
             <p className="rounded-xl bg-background p-2">
               <b>Telegram:</b> {ready ? "Conectado" : "Pendiente de registrar"}
             </p>
@@ -859,7 +861,26 @@ export function CyberDocsOrdersDialog({
             <p className="rounded-xl bg-background p-2">
               <b>Último pedido:</b> {dateTime(status?.lastOrderAt || null)}
             </p>
+            <p className="rounded-xl bg-background p-2">
+              <b>Pendientes en Telegram:</b> {status?.pendingUpdateCount ?? "—"}
+            </p>
           </div>
+          {status && webhookEventHealth === "stale" ? (
+            <p role="status" className="rounded-xl border border-amber-300/60 bg-amber-50 p-3 text-xs text-amber-950">
+              <b>Sin eventos nuevos en más de 72 horas.</b> Último evento: {dateTime(status.lastEventAt)}.
+              Esto no confirma por sí solo una desconexión; pulsa Actualizar para consultar el estado real del webhook.
+            </p>
+          ) : null}
+          {status && webhookEventHealth === "unknown" ? (
+            <p role="status" className="rounded-xl border border-amber-300/60 bg-amber-50 p-3 text-xs text-amber-950">
+              Aún no hay una fecha de evento registrada para comprobar la recepción de CyberDocs.
+            </p>
+          ) : null}
+          {status?.webhookError ? (
+            <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
+              Telegram reportó un error{status.webhookLastErrorAt ? " el " + dateTime(status.webhookLastErrorAt) : " sin fecha reportada"}: {status.webhookError}
+            </p>
+          ) : null}
           <div className="rounded-xl border bg-background p-3">
             <p className="text-sm font-semibold">Bots que pueden generar avisos</p>
             <p className="mt-1 text-xs text-muted-foreground">CyberDocs permanece conectado. Aquí puedes autorizar otros bots que envíen el mismo formato de pedido.</p>
@@ -881,7 +902,6 @@ export function CyberDocsOrdersDialog({
                 {status.publicUrlConfigured ? "lista" : "falta"} · webhook:{" "}
                 {status.webhookRegistered ? "registrado" : "pendiente"}.
               </p>
-              {status.webhookError ? <p className="mt-1">Telegram: {status.webhookError}</p> : null}
             </div>
           ) : null}
           {status?.lastError ? (
