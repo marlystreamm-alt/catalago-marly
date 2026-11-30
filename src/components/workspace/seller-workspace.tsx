@@ -52,6 +52,7 @@ import { ReportSettingsPanel } from "./report-settings-panel";
 import { getSavedCode } from "@/lib/notify/client";
 import { copyText } from "@/lib/browser/clipboard";
 import { adminDashboard } from "@/lib/stock/dashboard.functions";
+import { suggestedPurchaseQuantity } from "@/lib/stock/dashboard-summary";
 import { opsLoad } from "@/lib/workspace/operations.functions";
 import { money, type Module, type OpsRecord } from "@/lib/workspace/model";
 import { ResourcePanel, WalletPanel, EmptyState, errorText, type Entry } from "./resource-panel";
@@ -76,12 +77,10 @@ const SECTIONS = [
   ["shop", "🏷️", "Productos y precios"],
   ["reports", "🛠️", "Reportes"],
   ["questions", "💬", "Dudas de clientes"],
-  ["expiry", "⏰", "Vigencias y renovaciones"],
   ["clients", "👥", "Clientes"],
   ["wallet", "💸", "Recargas"],
   ["credit", "💳", "Créditos"],
   ["inventory", "📦", "Inventario"],
-  ["combos", "🍔", "Combos"],
   ["orders", "📝", "Pedidos"],
   ["providers", "🤝", "Proveedores"],
   ["notices", "📢", "Avisos"],
@@ -97,6 +96,7 @@ const SECTIONS = [
   ["extras","✨","Extras"],
 ] as const;
 export type Section = (typeof SECTIONS)[number][0];
+export type NavigationTarget = Section | "expiry" | "combos";
 const NAV_GROUPS: {main:Section; label?:string; children:Section[]}[] = [
   {main:"home",children:[]},
   {main:"inventory",children:[]},
@@ -309,7 +309,7 @@ export function SellerLayout({
     </div>
   );
 }
-function SalesMetrics({summary,clients,onNavigate}:{summary:Summary;clients:number;onNavigate:(section:Section)=>void}) {
+function SalesMetrics({summary,clients,onNavigate}:{summary:Summary;clients:number;onNavigate:(section:NavigationTarget)=>void}) {
   const daily = summary.daily;
   const weekTotal = daily.reduce((s, d) => s + d.total, 0);
   const metrics = [
@@ -372,13 +372,13 @@ function SalesMetrics({summary,clients,onNavigate}:{summary:Summary;clients:numb
       </div>
   );
 }
-export function SellerHome({summary,onNavigate,onPlatform}:{summary:Summary;onNavigate:(section:Section)=>void;onPlatform:(platform:{key:string;platform:string})=>void}) {
-  const lowStock=groupPlatforms(summary.platforms,plan=>plan.platform).filter(({items})=>items.some(plan=>plan.available<=2)).sort((a,b)=>a.name.localeCompare(b.name,"es"));
+export function SellerHome({summary,onNavigate,onPlatform}:{summary:Summary;onNavigate:(section:NavigationTarget)=>void;onPlatform:(platform:{key:string;platform:string})=>void}) {
+  const lowStock=groupPlatforms(summary.platforms,plan=>plan.platform).filter(({items})=>items.some(plan=>plan.available<=summary.minimumPerPlatform)).sort((a,b)=>a.name.localeCompare(b.name,"es"));
   return <div className="space-y-4">
       <div className="seller-grid items-start">
         <details className="seller-disclosure">
           <summary className="text-sm font-semibold">
-            <span className="flex-1">Se está agotando</span>
+            <span className="flex-1">Stock bajo · sugerencias de compra</span>
             <span className="seller-badge">{lowStock.length}</span>
           </summary>
           <div className="seller-disclosure-body">
@@ -391,16 +391,22 @@ export function SellerHome({summary,onNavigate,onPlatform}:{summary:Summary;onNa
                   <span className="text-xs text-muted-foreground">{total ? total + (total === 1 ? " disponible" : " disponibles") : "Agotado"}</span>
                 </summary>
                 <div className="seller-disclosure-body">
-                  {items.map(plan => <button key={plan.key} type="button" onClick={() => onPlatform(plan)}
-                    className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-muted">
-                    <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${INVENTORY_DOT_CLASSES[inventoryTone(plan.available)]}`} />
-                    <span className="flex-1">{plan.platform}</span>
-                    <span>{plan.available || "Agotado"}</span>
-                  </button>)}
+                  {items.map(plan => {
+                    const suggested=suggestedPurchaseQuantity(plan.available,summary.minimumPerPlatform);
+                    return <button key={plan.key} type="button" onClick={() => onPlatform(plan)}
+                      className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-muted">
+                      <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${INVENTORY_DOT_CLASSES[inventoryTone(plan.available)]}`} />
+                      <span className="min-w-0 flex-1">{plan.platform}</span>
+                      <span className="text-xs text-muted-foreground">{plan.available || "Agotado"}</span>
+                      <span className={suggested?"text-xs font-semibold":"text-xs text-muted-foreground"}>
+                        {suggested ? `Reponer ${suggested}` : `Mínimo ${summary.minimumPerPlatform}`}
+                      </span>
+                    </button>;
+                  })}
                 </div>
               </details>;
             }) : (
-              <p className="text-sm text-muted-foreground">No hay plataformas con dos unidades o menos.</p>
+              <p className="text-sm text-muted-foreground">No hay servicios en nivel de alerta.</p>
             )}
           </div>
         </details>
@@ -415,7 +421,7 @@ export function SellerHome({summary,onNavigate,onPlatform}:{summary:Summary;onNa
             ].map(([s, l, v]) => (
               <button
                 key={String(l)}
-                onClick={() => onNavigate(s as Section)}
+                onClick={() => onNavigate(s as NavigationTarget)}
                 className="flex w-full justify-between text-sm"
               >
                 <span>{l}</span>
@@ -478,7 +484,7 @@ export function SellerWorkspace() {
   useEffect(() => {
     void mainAppearanceLoad().then(a=>{setDesign(a);setSavedDesign(a);}).catch(()=>toast.error("No se pudo cargar la apariencia"));
   }, []);
-  const navigate = (s: Section) => {
+  const navigate = (s: NavigationTarget) => {
     setSection(s==="expiry"||s==="combos"?"inventory":s);
     setInventoryView(s==="expiry"?"vigencias":s==="combos"?"combos":"stock");
     setTab(s==="expiry"?"delivered":"main");
