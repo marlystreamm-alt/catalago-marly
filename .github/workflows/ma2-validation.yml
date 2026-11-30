@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [ma2-pro-stock-preview]
+    branches: [main, ma2-pro-stock-preview]
 permissions:
   contents: read
 jobs:
