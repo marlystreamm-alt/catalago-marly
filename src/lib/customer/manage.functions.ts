@@ -265,3 +265,26 @@ export const customerManageActive = createServerFn({ method: "POST" })
     }
     return { ok: true };
   });
+
+export const customerManageGenerateAccess = createServerFn({method:"POST"})
+ .validator((v:unknown)=>z.object({code:z.string().min(4).max(200),clientId:z.string().uuid()}).parse(v))
+ .handler(async({data})=>{
+  const ctx=await context(data),client=await ctx.s.readRecord(data.clientId),db=ctx.s.opsDB();
+  if(client.module!=="clients"||client.status!=="active"||(client.data.shopId&&client.data.shopId!=="main"))throw Error("Cliente no disponible");
+  const existing=await db.from("ma2_customer_accounts").select("id").eq("client_id",client.id).maybeSingle();
+  if(existing.error||existing.data)throw Error("El cliente ya tiene acceso o no se pudo verificar");
+  const {GENERATED_ACCESS_WORDS}=await import("./identity-policy");
+  const {randomInt,randomBytes}=await import("node:crypto");
+  const p=await import("./password.server"),salt=p.customerSalt(),password="MA2-"+randomBytes(16).toString("hex");
+  const hash=await p.customerHash(password,salt);
+  for(let i=0;i<20;i++){
+   const email=GENERATED_ACCESS_WORDS[randomInt(GENERATED_ACCESS_WORDS.length)]+String(randomInt(1000)).padStart(3,"0")+"@martgor.shop";
+   if(email===(await import("./main-admin.server")).mainAdminEmail())continue;
+   const result=await db.from("ma2_customer_accounts").insert({client_id:client.id,business_id:null,email,salt,password_hash:hash,must_change:true,active:true}).select("id").single();
+   if(!result.error&&result.data)return {id:String(result.data.id),email,password};
+   if(result.error?.code!=="23505")throw Error("No se pudo generar el acceso");
+   const check=await db.from("ma2_customer_accounts").select("id").eq("client_id",client.id).maybeSingle();
+   if(check.error||check.data)throw Error("El cliente ya tiene acceso");
+  }
+  throw Error("No se encontró un correo disponible. Intenta nuevamente");
+ });
