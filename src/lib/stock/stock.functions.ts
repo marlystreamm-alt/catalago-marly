@@ -60,14 +60,14 @@ export const stockAdminProtectedLink=createServerFn({method:"POST"}).validator((
 export const stockOwnerProtectedLink=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({token,id:z.string().uuid()}).parse(d)).handler(async({data})=>{const {business}=await ownerCtx(data.token); const s=await import("./stock.server"); const item=(await s.listStock(business.id)).find(x=>x.id===data.id); if(!item?.protectedDeliveryId) throw new Error("Esta cuenta no tiene documento protegido"); const ds=await import("@/lib/deliveries/deliveries.server"); const row=await ds.getDeliveryRow(item.protectedDeliveryId); if(!row) throw new Error("Documento protegido no encontrado"); const payload=await ds.decryptPayload<any>(String(row["detail"]||"")); return {id:item.protectedDeliveryId,token:String(payload.token||""),status:String(payload.status||"active")};});
 
 const convertSchema=z.object({id:z.string().uuid(),count:z.number().int().min(1).max(10)});
-const reviewSchema=z.object({id:z.string().uuid(),version:z.string().min(1).max(100),action:z.enum(["nonrenewal","release","expire"]),expiresOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()});
-export const stockAdminReview=createServerFn({method:"POST"}).validator((d:unknown)=>reviewSchema.extend({code}).parse(d)).handler(async({data})=>{
+const reviewSchema=z.object({id:z.string().uuid(),version:z.string().min(1).max(100),action:z.enum(["nonrenewal","release","expire","verified_invalid"]),expiresOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),reason:z.string().trim().max(500).optional()});
+export const stockAdminReview=createServerFn({method:"POST"}).validator((d:unknown)=>reviewSchema.extend({code}).superRefine((data,ctx)=>{if(data.action==="verified_invalid"&&!data.reason?.trim())ctx.addIssue({code:"custom",path:["reason"],message:"Indica el motivo de la baja anticipada."});}).parse(d)).handler(async({data})=>{
   await adminGate(data.code);
-  return (await import("./stock.server")).reviewStock(data.id,null,data.version,data.action,data.expiresOn);
+  return (await import("./stock.server")).reviewStock(data.id,null,data.version,data.action,data.expiresOn,data.reason);
 });
-export const stockOwnerReview=createServerFn({method:"POST"}).validator((d:unknown)=>reviewSchema.extend({token}).parse(d)).handler(async({data})=>{
+export const stockOwnerReview=createServerFn({method:"POST"}).validator((d:unknown)=>reviewSchema.extend({token}).superRefine((data,ctx)=>{if(data.action==="verified_invalid"&&!data.reason?.trim())ctx.addIssue({code:"custom",path:["reason"],message:"Indica el motivo de la baja anticipada."});}).parse(d)).handler(async({data})=>{
   const {business}=await ownerCtx(data.token,"stock_edit");
-  return (await import("./stock.server")).reviewStock(data.id,business.id,data.version,data.action,data.expiresOn);
+  return (await import("./stock.server")).reviewStock(data.id,business.id,data.version,data.action,data.expiresOn,data.reason);
 });
 export const stockAdminConvertProfiles=createServerFn({method:"POST"})
   .validator((d:unknown)=>convertSchema.extend({code}).parse(d))
@@ -78,12 +78,12 @@ export const stockOwnerConvertProfiles=createServerFn({method:"POST"})
 
 export const stockAdminVerifyFamily=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({
   code, root:z.string().uuid(), members:z.array(z.object({id:z.string().uuid(),version:z.string().min(1).max(100)})).min(1).max(50),
-  active:z.boolean(),expiresOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-}).parse(d)).handler(async({data})=>{
+  active:z.boolean(),expiresOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),reason:z.string().trim().max(500).optional(),
+}).superRefine((data,ctx)=>{if(!data.active&&!data.reason?.trim())ctx.addIssue({code:"custom",path:["reason"],message:"Indica el motivo de la baja colectiva."});}).parse(d)).handler(async({data})=>{
   await adminGate(data.code);
-  return (await import("./stock.server")).verifyStockFamily(data.root,data.members,data.active,data.expiresOn);
+  return (await import("./stock.server")).verifyStockFamily(data.root,data.members,data.active,data.expiresOn,data.reason);
 });
-export const stockAdminVerifyUnit=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code,id:z.string().uuid(),version:z.string().min(1).max(100),active:z.boolean(),expiresOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()}).parse(d)).handler(async({data})=>{
+export const stockAdminVerifyUnit=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code,id:z.string().uuid(),version:z.string().min(1).max(100),active:z.boolean(),expiresOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),reason:z.string().trim().max(500).optional()}).superRefine((data,ctx)=>{if(!data.active&&!data.reason?.trim())ctx.addIssue({code:"custom",path:["reason"],message:"Indica el motivo de la baja anticipada."});}).parse(d)).handler(async({data})=>{
   await adminGate(data.code);
-  return (await import("./stock.server")).verifyStockUnit(data.id,data.version,data.active,data.expiresOn);
+  return (await import("./stock.server")).verifyStockUnit(data.id,data.version,data.active,data.expiresOn,data.reason);
 });
