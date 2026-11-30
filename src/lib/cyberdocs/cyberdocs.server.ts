@@ -11,6 +11,7 @@ import type {
 } from "./types";
 import { normalizeTelegramUsername, parseCyberDocsMessage } from "./parser";
 import { businessToday, expiresAfterMonths, orderSubscriptionMonths } from "@/lib/stock/duration";
+import { telegramWebhookErrorTimestamp } from "./health";
 
 type Row = Record<string, unknown>;
 // Los tipos generados de v20.10 no incluyen aún la migración v20.11.
@@ -1066,12 +1067,14 @@ export async function getCyberDocsIntegrationStatus(): Promise<CyberDocsIntegrat
   let webhookUrl = "";
   let pendingUpdateCount = 0;
   let webhookError = "";
+  let webhookLastErrorAt: string | null = null;
   if (tokenConfigured) {
     try {
       const info = (await telegramApi("getWebhookInfo")) as Row;
       webhookUrl = str(info?.url);
       pendingUpdateCount = Number(info?.pending_update_count || 0);
       webhookError = str(info?.last_error_message);
+      webhookLastErrorAt = telegramWebhookErrorTimestamp(info?.last_error_date);
       webhookRegistered = Boolean(targetUrl && webhookUrl === targetUrl);
     } catch (error) {
       webhookError = error instanceof Error ? error.message : String(error);
@@ -1088,6 +1091,7 @@ export async function getCyberDocsIntegrationStatus(): Promise<CyberDocsIntegrat
     webhookUrl,
     pendingUpdateCount,
     webhookError,
+    webhookLastErrorAt,
     lastEventAt: nullable(data?.last_event_at),
     lastOrderAt: nullable(data?.last_order_at),
     lastFallbackAt: nullable(data?.last_fallback_at),
