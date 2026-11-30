@@ -5,6 +5,7 @@ import { pricingLoad } from "@/lib/customer/pricing.functions";
 import { pricingKey, type PriceRow } from "@/lib/customer/pricing";
 import { MASTER_PLANS, stockPlatform, groupPlatforms, platformFamily } from "@/lib/stock/master-products";
 import {stockRevertPlan} from "@/lib/stock/revert";
+import { duplicateComplete } from "@/lib/stock/duplicate";
 import { parseStockBulkLine } from "@/lib/stock/bulk";
 import { Switch } from '@/components/ui/switch';
 import { expiresAfterMonths, businessToday } from '@/lib/stock/duration';
@@ -325,6 +326,7 @@ export function StockManagerDialog({
   const isExpired = (x: StockItem) => (!isContainer(x) && x.status === "expired") || Boolean(x.expiresOn && x.expiresOn < businessToday());
   const availableUnits=items.filter(x=>x.status==="available"&&!isContainer(x)&&!isExpired(x));
   const providers=Array.from(new Set(items.map(x=>x.provider?.trim()).filter(Boolean))).sort((a,b)=>a.localeCompare(b,"es"));
+  const duplicateCandidates = useMemo(() => admin ? items.filter(item => Boolean(duplicateComplete(items, item))) : [], [items, admin]);
   const needsReview = (x: StockItem) => x.status === "review" && !isExpired(x);
   const soldItems = items.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x));
   const renewalItems = useMemo(
@@ -765,6 +767,20 @@ export function StockManagerDialog({
           {(["profile","complete"] as const).map(kind=><Button key={kind} type="button" variant={kindFilter===kind?"default":"outline"} aria-pressed={kindFilter===kind} className="h-auto min-h-12 whitespace-normal px-2 py-2 text-sm" onClick={()=>{setKindFilter(kind);setFamilyFilter("");setPlatformFilter(null);}}>{kind==="profile"?"Perfiles":"Completas"}</Button>)}
         </div>}
         {compact&&<p className="text-xs text-muted-foreground">{availableUnits.filter(x=>(kindFilter==="all"||x.stockKind===kindFilter)&&availableIds.has(x.id)).length} listas para vender · {availableUnits.filter(x=>(kindFilter==="all"||x.stockKind===kindFilter)&&!availableIds.has(x.id)).length} incompletas</p>}
+        {admin&&!initialClient&&duplicateCandidates.length>0&&<section role="status" className="space-y-2 rounded-2xl border border-amber-300 bg-amber-50/70 p-3 dark:border-amber-900 dark:bg-amber-950/20">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden="true"/>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold">Posibles duplicados de cuentas completas · {duplicateCandidates.length} registros</p>
+              <p className="text-xs text-muted-foreground">Coinciden la plataforma y el usuario de la cuenta completa. Revisa cada registro antes de editarlo o retirarlo; esta alerta no modifica el inventario.</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {duplicateCandidates.map(item=><Button key={item.id} type="button" size="sm" variant="outline" disabled={busy} onClick={()=>{
+              setStockTab("all"); setKindFilter("complete"); setPlatformFilter(null); setFamilyFilter(""); setProviderFilter(""); setAvailability("all"); setQ(item.platform);
+            }}>Revisar {stockPlatform(item.platform).label} · {STOCK_STATUS_LABELS[item.status]}</Button>)}
+          </div>
+        </section>}
         {deletedStock && <section className="rounded-2xl border p-3 space-y-3">
           <div className="flex items-center justify-between"><h3 className="font-semibold">Papelera de inventario</h3><Button size="sm" variant="ghost" onClick={()=>setDeletedStock(null)}>Cerrar</Button></div>
           {deletedStock.length===0 && <p className="text-sm text-muted-foreground">No hay cuentas eliminadas para recuperar.</p>}
