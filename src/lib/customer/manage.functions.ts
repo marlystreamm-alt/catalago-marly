@@ -363,7 +363,7 @@ export const customerManageReply = createServerFn({ method: "POST" })
       const temporaryMessage = `Reposición temporal disponible hasta ${expiresLabel}. Enlace: ${link}. Contraseña del documento: ${payload.accessPassword}. No modifica el inventario ni el saldo.`;
       reply = r.data.deliveryUrl === link
         ? (reply || temporaryMessage)
-        : [reply, temporaryMessage].filter(Boolean).join("\\n\\n");
+        : [reply, temporaryMessage].filter(Boolean).join("\n\n");
       temporaryAccess = { link, accessPassword: payload.accessPassword, expiresAt: payload.expiresAt };
     }
 
