@@ -991,13 +991,13 @@ export async function notifyOrder(
     ["alexa_app", dispatchSettings.channelAlexaApp, "Alexa app"],
   ] as const;
 
-  const notificationOrder = { ...order, message: order.message.split(`\\n${requestDetailsHeading}`)[0] };
+  const notificationOrder = { ...order, message: order.message.split(`\n${requestDetailsHeading}`)[0] };
   for (const [channel, on, label] of channels) {
     if (!on) continue;
     let detail: string;
     try { detail = await sendByChannel(channel, notificationOrder, dispatchSettings, repeat); }
     catch { detail = "No se pudo enviar por este canal"; }
-    if (/^(Push enviado a \\d+ dispositivo|Correo enviado$|WhatsApp enviado$|Voice Monkey recibió el anuncio$|Virtual Button \\d+ activado;|Webhook enviado;|Integración personalizada recibió la prueba$|Rutina de Alexa app activada$)/.test(detail)) accepted = true;
+    if (/^(Push enviado a \d+ dispositivo|Correo enviado$|WhatsApp enviado$|Voice Monkey recibió el anuncio$|Virtual Button \d+ activado;|Webhook enviado;|Integración personalizada recibió la prueba$|Rutina de Alexa app activada$)/.test(detail)) accepted = true;
     results.push(`${label}: ${detail}`);
     await logEvent({ orderId, channel, kind, attempt, detail });
   }

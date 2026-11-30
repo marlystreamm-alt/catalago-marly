@@ -2,7 +2,7 @@ export function extractVoiceMonkeyQuotaUntil(details: readonly string[], now = D
   const dates: string[] = [];
   for (const detail of details) {
     if (!/MONTHLY_QUOTA_EXCEEDED|THROTTLED/i.test(detail)) continue;
-    for (const match of detail.matchAll(/"(?:periodEnd|lockoutUntil)"\\s*:\\s*"([^"]+)"/g)) {
+    for (const match of detail.matchAll(/"(?:periodEnd|lockoutUntil)"\s*:\s*"([^"]+)"/g)) {
       const value = match[1];
       if (!value) continue;
       const timestamp = Date.parse(value);
