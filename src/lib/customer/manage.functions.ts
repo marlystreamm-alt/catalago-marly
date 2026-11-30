@@ -281,7 +281,7 @@ export const customerManageGenerateAccess = createServerFn({method:"POST"})
    const email=GENERATED_ACCESS_WORDS[randomInt(GENERATED_ACCESS_WORDS.length)]+String(randomInt(1000)).padStart(3,"0")+"@martgor.shop";
    if(email===(await import("./main-admin.server")).mainAdminEmail())continue;
    const result=await db.from("ma2_customer_accounts").insert({client_id:client.id,business_id:null,email,salt,password_hash:hash,must_change:true,active:true}).select("id").single();
-   if(!result.error&&result.data)return {id:String(result.data.id),email,password};
+   if(!result.error&&result.data)return {id:String(result.data.id),email,password,reference:client.clientReference||""};
    if(result.error?.code!=="23505")throw Error("No se pudo generar el acceso");
    const check=await db.from("ma2_customer_accounts").select("id").eq("client_id",client.id).maybeSingle();
    if(check.error||check.data)throw Error("El cliente ya tiene acceso");
@@ -303,7 +303,11 @@ export const customerManageGenerateNewAccess = createServerFn({method:"POST"})
    const alias=GENERATED_ACCESS_WORDS[randomInt(GENERATED_ACCESS_WORDS.length)]+String(randomInt(1000)).padStart(3,"0"),email=alias+"@martgor.shop";
    if(email===adminEmail)continue;
    const result=await db.rpc("ma2_customer_register",{p_business:null,p_email:email,p_hash:hash,p_salt:salt,p_name:alias,p_payload:await encryptPayload({email,shopId:"main"})});
-   if(!result.error&&result.data)return {id:String(result.data),email,password};
+   if(!result.error&&result.data){
+    const linked=await db.from("ma2_customer_accounts").select("client_id").eq("email",email).is("business_id",null).maybeSingle();
+    const ref=linked.data?await db.from("ma2_ops_records").select("client_reference").eq("id",linked.data.client_id).maybeSingle():null;
+    return {id:String(result.data),email,password,reference:String(ref?.data?.client_reference||"")};
+   }
    if(result.error?.code!=="23505")throw Error("No se pudo generar el acceso");
   }
   throw Error("No se encontró un correo disponible. Intenta nuevamente");
