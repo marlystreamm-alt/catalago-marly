@@ -16,3 +16,8 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: node --test tests/*.test.mjs
+      - name: Build production bundle
+        run: npm run build
+        env:
+          SUPABASE_URL: https://dqynxsayqpwhjtfuonyd.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: build-only-placeholder

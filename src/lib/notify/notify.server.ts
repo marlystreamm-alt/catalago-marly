@@ -1,4 +1,5 @@
 import { requestDetailsHeading } from "@/lib/customer/service-request";
+import { extractVoiceMonkeyQuotaUntil } from "./quota";
 /**
  * Lógica de avisos de pedidos (solo servidor).
  * Envía notificaciones push, correo, WhatsApp y Alexa respetando el horario configurado.
@@ -21,6 +22,28 @@ type Row = Record<string, unknown>;
 export async function admin() {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return supabaseAdmin;
+}
+
+let voiceMonkeyQuotaCache: { checkedAt: number; until: string | null } | null = null;
+async function currentVoiceMonkeyQuotaUntil() {
+  const now = Date.now();
+  if (voiceMonkeyQuotaCache && now - voiceMonkeyQuotaCache.checkedAt < 60_000) {
+    const until = voiceMonkeyQuotaCache.until;
+    return until && Date.parse(until) > now ? until : null;
+  }
+  try {
+    const db = await admin();
+    const { data, error } = await db.from("notification_log").select("detail")
+      .eq("channel", "alexa_app").eq("status", "pendiente")
+      .order("created_at", { ascending: false }).limit(200);
+    if (error) throw error;
+    const until = extractVoiceMonkeyQuotaUntil((data ?? []).map(row => String(row.detail ?? "")), now);
+    voiceMonkeyQuotaCache = { checkedAt: now, until };
+    return until;
+  } catch {
+    voiceMonkeyQuotaCache = { checkedAt: now, until: null };
+    return null;
+  }
 }
 
 /* ------------------------------- Configuración ------------------------------ */
@@ -753,9 +776,11 @@ export async function sendAlexaText(
 
 /** Dispara una Rutina Trigger de Voice Monkey, separada del anuncio hablado del Echo. */
 export async function sendAlexaAppTrigger(settings: NotifySettings) {
+  if (!settings.channelAlexaApp) return { ok: true, message: "Alexa app desactivada" };
+  const quotaUntil = await currentVoiceMonkeyQuotaUntil();
+  if (quotaUntil) return { ok: false, message: `Alexa app omitida por cuota mensual de Voice Monkey hasta ${quotaUntil}` };
   const token = settings.alexaToken.trim();
   const device = settings.alexaAppDevice.trim();
-  if (!settings.channelAlexaApp) return { ok: true, message: "Alexa app desactivada" };
   if (!token) return { ok: false, message: "Falta el API Token de Voice Monkey para Alexa app" };
   if (!device) return { ok: false, message: "Falta el ID de Routine Trigger para Alexa app" };
   try {
@@ -766,6 +791,8 @@ export async function sendAlexaAppTrigger(settings: NotifySettings) {
     });
     if (!res.ok) {
       const body = (await res.text()).slice(0, 220);
+      const until = extractVoiceMonkeyQuotaUntil([body], Date.now());
+      if (until) voiceMonkeyQuotaCache = { checkedAt: Date.now(), until };
       return { ok: false, message: `Routine Trigger falló [${res.status}]: ${body}` };
     }
     return { ok: true, message: "Rutina de Alexa app activada" };
@@ -790,17 +817,22 @@ function alexaConfigFromSettings(settings: NotifySettings, event: string): Alexa
 /** Test only Alexa using the saved settings, without creating an order. */
 export async function testCyberDocsAlexa() {
   const settings = await loadSettings();
-  const results: { channel: string; ok: boolean }[] = [];
+  const results: { channel: string; ok: boolean; message?: string }[] = [];
   const text = "Prueba de MA dos. Tienes un nuevo pedido de CyberDocs. Revisa el apartado de pedidos.";
   if (settings.channelAlexa) {
     const result = await sendAlexaText(text, alexaConfigFromSettings(settings, "order_new"));
-    results.push({ channel: "Echo", ok: result.ok });
+    results.push({ channel: "Echo", ok: result.ok, message: result.message });
     await logEvent({ orderId: null, channel: "alexa", kind: "prueba", attempt: 1, detail: result.ok ? "Prueba CyberDocs aceptada por el proveedor" : "Prueba CyberDocs fallida" });
   }
   if (settings.channelAlexaApp) {
-    const result = await sendAlexaAppTrigger(settings);
-    results.push({ channel: "Alexa app", ok: result.ok });
-    await logEvent({ orderId: null, channel: "alexa_app", kind: "prueba", attempt: 1, detail: result.ok ? "Prueba CyberDocs aceptada por el proveedor" : "Prueba CyberDocs fallida" });
+    const quotaUntil = await currentVoiceMonkeyQuotaUntil();
+    if (quotaUntil) {
+      results.push({ channel: "Alexa app", ok: false, message: `Pausada por cuota mensual hasta ${quotaUntil}` });
+    } else {
+      const result = await sendAlexaAppTrigger(settings);
+      results.push({ channel: "Alexa app", ok: result.ok, message: result.message });
+      await logEvent({ orderId: null, channel: "alexa_app", kind: "prueba", attempt: 1, detail: result.ok ? "Prueba CyberDocs aceptada por el proveedor" : result.message });
+    }
   }
   return results;
 }
@@ -819,9 +851,13 @@ export async function notifyAlexaEvent(event: AlexaEventKey, text: string) {
   const result = settings.channelAlexa
     ? await sendAlexaText(text, alexaConfigFromSettings(settings, event))
     : { ok: true, message: "Echo desactivado" };
-  const appResult = settings.channelAlexaApp
+  const quotaUntil = settings.channelAlexaApp ? await currentVoiceMonkeyQuotaUntil() : null;
+  const appEnabled = settings.channelAlexaApp && !quotaUntil;
+  const appResult = appEnabled
     ? await sendAlexaAppTrigger(settings)
-    : { ok: true, message: "Alexa app desactivada" };
+    : quotaUntil
+      ? { ok: false, skipped: true, message: `Alexa app omitida por cuota mensual hasta ${quotaUntil}` }
+      : { ok: true, message: "Alexa app desactivada" };
   if (settings.channelAlexa)
     await logEvent({
       orderId: null,
@@ -830,7 +866,7 @@ export async function notifyAlexaEvent(event: AlexaEventKey, text: string) {
       attempt: 1,
       detail: `${event}: ${result.message}`,
     });
-  if (settings.channelAlexaApp)
+  if (appEnabled)
     await logEvent({
       orderId: null,
       channel: "alexa_app",
@@ -838,7 +874,7 @@ export async function notifyAlexaEvent(event: AlexaEventKey, text: string) {
       attempt: 1,
       detail: `${event}: ${appResult.message}`,
     });
-  return { ...result, skipped: false, app: appResult };
+  return { ok: result.ok && (!settings.channelAlexaApp || appResult.ok), skipped: false, app: appResult, message: result.message };
 }
 
 function renderAlexaOrderMessage(template: string, order: CloudOrder, repeat: boolean) {
@@ -941,28 +977,31 @@ export async function notifyOrder(
   repeat = false,
   kind: NotifyKind = repeat ? "recordatorio" : "nuevo",
 ): Promise<string[]> {
+  const quotaUntil = settings.channelAlexaApp ? await currentVoiceMonkeyQuotaUntil() : null;
+  const dispatchSettings = quotaUntil ? { ...settings, channelAlexaApp: false } : settings;
   const attempt = order.notifyAttempts + 1;
   const orderId = kind === "prueba" ? null : order.id;
   const results: string[] = [];
   let accepted = false;
   const channels = [
-    ["push", settings.channelPush, "Push"],
-    ["email", settings.channelEmail, "Correo"],
-    ["whatsapp", settings.channelWhatsapp, "WhatsApp"],
-    ["alexa", settings.channelAlexa, "Alexa (Echo)"],
-    ["alexa_app", settings.channelAlexaApp, "Alexa app"],
+    ["push", dispatchSettings.channelPush, "Push"],
+    ["email", dispatchSettings.channelEmail, "Correo"],
+    ["whatsapp", dispatchSettings.channelWhatsapp, "WhatsApp"],
+    ["alexa", dispatchSettings.channelAlexa, "Alexa (Echo)"],
+    ["alexa_app", dispatchSettings.channelAlexaApp, "Alexa app"],
   ] as const;
 
   const notificationOrder = { ...order, message: order.message.split(`\n${requestDetailsHeading}`)[0] };
   for (const [channel, on, label] of channels) {
     if (!on) continue;
     let detail: string;
-    try { detail = await sendByChannel(channel, notificationOrder, settings, repeat); }
+    try { detail = await sendByChannel(channel, notificationOrder, dispatchSettings, repeat); }
     catch { detail = "No se pudo enviar por este canal"; }
     if (/^(Push enviado a \d+ dispositivo|Correo enviado$|WhatsApp enviado$|Voice Monkey recibió el anuncio$|Virtual Button \d+ activado;|Webhook enviado;|Integración personalizada recibió la prueba$|Rutina de Alexa app activada$)/.test(detail)) accepted = true;
     results.push(`${label}: ${detail}`);
     await logEvent({ orderId, channel, kind, attempt, detail });
   }
+  if (quotaUntil) results.push(`Alexa app: omitida por cuota mensual hasta ${quotaUntil}`);
   if (!results.length) results.push("No hay canales activos");
 
   if (kind !== "prueba") {
