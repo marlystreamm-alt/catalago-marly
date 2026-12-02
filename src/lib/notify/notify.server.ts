@@ -918,7 +918,7 @@ export function rowToOrder(row: Row): CloudOrder {
     catalogName: String(row["catalog_name"] ?? ""),
     serviceName: String(row["service_name"] ?? ""),
     total: Number(row["total"] ?? 0),
-    items: Array.isArray(row["items"]) ? (row["items"] as { name: string; price: number }[]) : [],
+    items: Array.isArray(row["items"]) ? (row["items"] as CloudOrder["items"]) : [],
     message: String(row["message"] ?? ""),
     link: String(row["link"] ?? ""),
     recipient: String(row["recipient"] ?? ""),

@@ -971,7 +971,6 @@ export function CyberDocsOrdersDialog({
         </div>
 
         {!navigation && <div className="-mx-3 flex flex-nowrap gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
-          {stage!=="deliveries"&&<Button size="sm" variant="outline" className="shrink-0" onClick={() => { const target = orders.find(o => !terminal(o)); if (target) { setSelectedId(target.id); setDeliverySource("manual"); setManualPlatform(target.serviceName || ""); setManualType("full"); } else toast.info("No hay pedidos pendientes para entrega manual"); }}>Entrega manual</Button>}
           {[
             ["all","Todos"],
             ["pending",`Pendientes (${orders.filter(o=>o.status==="new").length})`],
@@ -1141,13 +1140,13 @@ export function CyberDocsOrdersDialog({
                       {!terminal(selected) && !selected.protectedDeliveryId && !selected.stockItemId ? (
                         <div className="rounded-xl border p-3">
                           <p className="text-sm font-semibold">Entregar este pedido</p>
-                          <p className="mb-3 text-xs text-muted-foreground">Elige stock o entrega manual. Todo se despliega aquí mismo y se guarda en este pedido.</p>
+                          <p className="mb-3 text-xs text-muted-foreground">{selected.sourceLabel === "Por encargo" ? "Registra el resultado cuando el encargo esté listo." : "Asigna una cuenta disponible o registra el resultado de este pedido."}</p>
                           <div className="grid gap-2 sm:grid-cols-2">
                             <Button type="button" variant={deliverySource === "stock" ? "default" : "outline"} onClick={() => { setDeliverySource("stock"); setStockItemId(""); setWithPassword(true); generateDocumentPassword(); }} disabled={busy}>
                               <PackageCheck className="mr-1 size-4" />Cuentas disponibles
                             </Button>
                             <Button type="button" variant={deliverySource === "manual" ? "default" : "outline"} onClick={() => { setDeliverySource("manual"); setManualPlatform(selected.serviceName || ""); setManualType(selected.sourceLabel === "Por encargo" ? "link" : "full"); setWithPassword(true); generateDocumentPassword(); }} disabled={busy}>
-                              Entrega manual
+                              {selected.sourceLabel === "Por encargo" ? "Registrar entrega del encargo" : "Registrar entrega del pedido"}
                             </Button>
                           </div>
                         </div>
