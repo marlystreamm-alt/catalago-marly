@@ -62,17 +62,14 @@ export const opsSave = createServerFn({ method: "POST" })
       Date.parse(data.payload.expiresAt) <= Date.now()
     )
       throw new Error("El código activo debe tener una vigencia futura");
-    if (data.module === "clients") {
+    if (data.module === "clients" && !data.id) {
       if(!validFullName(data.title))throw new Error("Escribe nombre completo y apellido");
+      const normalizeName=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().replace(/\s+/g," ").toLowerCase();
       const clients = await s.readRecords("clients");
-      if (
-        clients.some(
-          (r) =>
-            r.id !== data.id &&
-            phoneNumber(r.data.whatsapp || "") === phoneNumber(data.payload.whatsapp),
-        )
-      )
-        throw new Error("Ya existe un cliente con ese WhatsApp");
+      if (clients.some(r => (!r.data.shopId || r.data.shopId === "main") && (
+        phoneNumber(r.data.whatsapp || "") === phoneNumber(data.payload.whatsapp) ||
+        normalizeName(r.title) === normalizeName(data.title)
+      ))) throw new Error("Ya existe una ficha para este cliente. Busca y vincula el registro existente.");
     }
     if (
       Object.entries(data.payload).some(
@@ -89,6 +86,11 @@ export const opsSave = createServerFn({ method: "POST" })
     ]);
     const clean: Payload = {};
     for (const [key, v] of Object.entries(data.payload)) if (fields.has(key)) clean[key] = v;
+    if (data.module === "clients" && !data.id) {
+      const phone = phoneNumber(clean.whatsapp || "");
+      if (!/^\\d{11,15}$/.test(phone)) throw new Error("Escribe un WhatsApp válido; se agrega la lada +52 a los números de 10 dígitos");
+      clean.whatsapp = phone;
+    }
     if (
       clean.attachment &&
       !/^data:(application\/pdf|image\/(jpeg|png|webp));base64,[A-Za-z0-9+/=]+$/.test(
@@ -121,6 +123,18 @@ export const opsSave = createServerFn({ method: "POST" })
       const old = await s.readRecord(data.id);
       if (old.module !== data.module || old.version !== data.version)
         throw new Error("El registro cambió. Actualiza antes de guardar.");
+      if (old.module === "clients") {
+        if(!validFullName(data.title))throw new Error("Escribe nombre completo y apellido");
+        const normalizeName=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().replace(/\s+/g," ").toLowerCase();
+        const clients = await s.readRecords("clients");
+        if (clients.some(r => r.id !== data.id && (!r.data.shopId || r.data.shopId === "main") && (
+          phoneNumber(r.data.whatsapp || "") === phoneNumber(data.payload.whatsapp) ||
+          normalizeName(r.title) === normalizeName(data.title)
+        ))) throw new Error("Ya existe una ficha para este cliente. Busca y vincula el registro existente.");
+        const phone = phoneNumber(clean.whatsapp || "");
+        if (!/^\d{11,15}$/.test(phone)) throw new Error("Escribe un WhatsApp válido; se agrega la lada +52 a los números de 10 dígitos");
+        clean.whatsapp = phone;
+      }
       if (old.module === "requests" && old.data.orderDocumentId) {
         clean.orderDocumentId = old.data.orderDocumentId;
         clean.deliveryUrl = old.data.deliveryUrl;
@@ -293,20 +307,46 @@ export const opsImportClients = createServerFn({ method: "POST" })
   .validator((v: unknown) => auth.parse(v))
   .handler(async ({ data }) => {
     const s = await gate(data.code);
-    const { phoneNumber } = await import("./model");
-    const stock = await (await import("@/lib/stock/stock.server")).listStock(null);
-    const existing = new Set(
-      (await s.readRecords("clients")).map((r) => phoneNumber(r.data.whatsapp || "")),
-    );
+    const { normalizedClientPhone, rememberOrderClient } = await import("@/lib/customer/remember-client.server");
+    const [stock, orders, clientRecords] = await Promise.all([
+      (await import("@/lib/stock/stock.server")).listStock(null),
+      (await import("@/lib/cyberdocs/cyberdocs.server")).listCyberDocsOrders(),
+      s.readRecords("clients"),
+    ]);
+    for (const record of clientRecords) {
+      const phone = normalizedClientPhone(record.data.whatsapp || "");
+      if (phone && phone !== record.data.whatsapp) {
+        await s.changeRecord(record, { title: record.title, status: record.status, data: { ...record.data, whatsapp: phone } });
+      }
+    }
+    const cyberdocs = await import("@/lib/cyberdocs/cyberdocs.server");
+    const normalizedOrders = [];
+    for (const order of orders) {
+      const phone = normalizedClientPhone(order.whatsapp || "");
+      if (order.status === "completed" && phone && phone !== order.whatsapp) {
+        normalizedOrders.push(await cyberdocs.updateOrderWhatsApp(order.id, phone));
+      } else normalizedOrders.push(order);
+    }
+    const normalizeName = (value: string) => value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").trim().replace(/\\s+/g, " ").toLowerCase();
+    const isPlaceholder = (value: string, phone: string) => !value || /^(cliente|cliente cyberdoc|cyberdoc)$/.test(value) || value === phone;
+    const existingPhones = new Set(clientRecords.map(r => normalizedClientPhone(r.data.whatsapp || "")).filter(Boolean));
+    const existingNames = new Set(clientRecords.map(r => normalizeName(r.title)).filter(name => !isPlaceholder(name, "")));
+    const contacts = [
+      ...normalizedOrders.filter(order => order.status === "completed" && order.whatsapp).map(order => ({
+        name: order.clientName || order.whatsapp, whatsapp: order.whatsapp, source: "Cyberdoc" as const,
+      })),
+      ...stock.filter(item => item.deliveredOn && item.clientWhatsapp && item.clientName.trim()).map(item => ({
+        name: item.clientName, whatsapp: item.clientWhatsapp, source: undefined,
+      })),
+    ];
     let count = 0;
-    for (const item of stock) {
-      const phone = phoneNumber(item.clientWhatsapp);
-      if (phone.length < 10 || existing.has(phone) || !item.clientName.trim()) continue;
-      await s.createRecord("clients", item.clientName.slice(0, 160), "active", {
-        whatsapp: phone,
-        notes: "Importado de una entrega registrada en el stock",
-      });
-      existing.add(phone);
+    for (const contact of contacts) {
+      const phone = normalizedClientPhone(contact.whatsapp), name = normalizeName(contact.name);
+      const placeholder = isPlaceholder(name, phone);
+      if (!phone || !name || existingPhones.has(phone) || (!placeholder && existingNames.has(name))) continue;
+      await rememberOrderClient(contact.name, phone, undefined, contact.source);
+      existingPhones.add(phone);
+      if (!placeholder) existingNames.add(name);
       count++;
     }
     return { count };

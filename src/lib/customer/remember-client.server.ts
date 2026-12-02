@@ -12,7 +12,15 @@ export async function rememberOrderClient(name: string, whatsapp: string, email?
   if (!phone || (!name.trim() && source !== "Cyberdoc")) return null;
   const ops = await import("@/lib/workspace/operations.server");
   const clients = await ops.readRecords("clients");
-  const existing = clients.find(c => (!c.data.shopId || c.data.shopId === "main") && normalizedClientPhone(c.data.whatsapp || "") === phone);
+  const normalizeName = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().replace(/\s+/g, " ").toLowerCase();
+  const isPlaceholder = (value: string) => !value || /^(cliente|cliente cyberdoc|cyberdoc)$/.test(value) || value === phone;
+  const nameKey = normalizeName(name);
+  const existing = clients.find(c => {
+    if (c.data.shopId && c.data.shopId !== "main") return false;
+    const existingPhone = normalizedClientPhone(c.data.whatsapp || "");
+    const existingName = normalizeName(c.title || "");
+    return (phone && existingPhone === phone) || (!isPlaceholder(nameKey) && existingName === nameKey);
+  });
   if (existing) return existing.id;
   const secret = process.env.MA2_SESSION_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!secret) throw new Error("No se pudo guardar el contacto");

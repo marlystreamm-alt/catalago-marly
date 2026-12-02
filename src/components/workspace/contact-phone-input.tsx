@@ -27,7 +27,7 @@ export function ContactPhoneInput({value,onChange,onName,disabled=false}:{value:
     } catch {toast.info("Mantén presionado el campo de WhatsApp y selecciona Pegar.");}
   }
   return <div className="space-y-2">
-    <Input required type="tel" inputMode="tel" autoComplete="tel" aria-label="WhatsApp obligatorio" disabled={disabled} value={value} onChange={e=>onChange(e.target.value)} placeholder="Ej. 844 123 4567"/>
+    <Input required type="tel" inputMode="tel" autoComplete="tel" aria-label="WhatsApp obligatorio" disabled={disabled} value={value} onChange={e=>onChange(e.target.value)} onBlur={()=>{const digits=phoneNumber(value);if(/^52\d{10}$/.test(digits))onChange("+52 "+digits.slice(2,5)+" "+digits.slice(5,8)+" "+digits.slice(8));}} placeholder="Ej. 844 123 4567"/>
     {!disabled && <div className="flex flex-wrap gap-2">
       {picker && <Button type="button" variant="outline" size="sm" onClick={()=>void choose()}><Contact className="size-4"/>Elegir contacto</Button>}
       <Button type="button" variant="outline" size="sm" onClick={()=>void paste()}><ClipboardPaste className="size-4"/>Pegar número</Button>

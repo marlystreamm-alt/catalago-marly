@@ -421,9 +421,10 @@ export async function updateOrderWhatsApp(
   actor = "Administradora",
 ) {
   const order = await getCyberDocsOrder(orderId);
-  const value = whatsapp.trim().slice(0, 40);
-  const digits = value.replace(/\D/g, "");
-  if (value && digits.length < 10) throw new Error("Escribe un WhatsApp válido de al menos 10 dígitos");
+  const rawValue = whatsapp.trim().slice(0, 40);
+  const { normalizedClientPhone } = await import("@/lib/customer/remember-client.server");
+  const value = rawValue ? normalizedClientPhone(rawValue) : "";
+  if (rawValue && !value) throw new Error("Escribe un WhatsApp válido de al menos 10 dígitos");
   const db = await database();
   const { data, error } = await db
     .from("cyberdocs_orders")
@@ -691,6 +692,15 @@ export async function finalizeCyberDocsOrder(
   if (error || !data?.order) throw new Error(error?.message || "No se pudo finalizar el pedido");
   const completed = rowToCyberDocsOrder(data.order as Row);
   if (completed.status !== "completed") return completed;
+  if (completed.whatsapp) {
+    try {
+      await (await import("@/lib/customer/remember-client.server")).rememberOrderClient(
+        completed.clientName || completed.whatsapp, completed.whatsapp, undefined, "Cyberdoc",
+      );
+    } catch (contactError) {
+      console.error("Delivered order could not be linked to its customer record", contactError);
+    }
+  }
   // Preserve dates previously saved by the administrator and make retries idempotent.
   const deliveredOn = completed.finalizedAt ? new Intl.DateTimeFormat("en-CA", { timeZone: "America/Monterrey", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(completed.finalizedAt)) : businessToday();
   if (!completed.deliveredOn || (!before.deliveredOn && before.status !== "completed" && completed.deliveredOn !== deliveredOn)) {

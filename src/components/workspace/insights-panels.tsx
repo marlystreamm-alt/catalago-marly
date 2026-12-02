@@ -32,6 +32,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
   const orderDeliveryDates = Object.fromEntries(completedOrders.map(order => [order.id, order.finalizedAt || order.deliveredOn || ""]));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [query, setQuery] = useState("");
   const [days, setDays] = useState("all");
   const [platform,setPlatform]=useState("");
@@ -52,6 +53,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
       setError(errorText(e));
     } finally {
       setBusy(false);
+      setLoaded(true);
     }
   };
   useEffect(() => {
@@ -273,7 +275,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
           <article className="seller-card"><p>Ganancia estimada</p><strong className="text-3xl">{money(rows.filter(r=>r.cost>0&&r.salePrice>0&&!r.parentStockId).reduce((n,r)=>n+r.salePrice-r.cost,0))}</strong><p className="text-xs text-muted-foreground">Solo ventas con costo individual registrado; no incluye gastos.</p></article>
         </div>
       ) : null}
-      {busy ? (
+      {!loaded ? (
         <p role="status">Cargando registros…</p>
       ) : !entries.length ? (
         <EmptyState
