@@ -240,3 +240,11 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 - La ficha compacta del PR #80 quedó publicada en Netlify `6b109eaf0ee7c46c00496a33`. El dominio martgor.shop respondió con HTTP 200 después de publicar.
 - El PR #82 aprobó GitHub Actions #177 y su vista previa. Se aplicaron las dos migraciones de requisitos. La comprobación de producción contó cuatro variantes de Canva con un solo correo y un Acta de nacimiento Express con CURP y adjunto opcional. El rol anónimo carece de permiso para ejecutar la compra configurada. El PR se integró en `f131f79`.
 - Finanzas de tienda se revisó a 390 y 1280 píxeles con una sesión de propietario en la copia aislada de la piloto. Se confirmaron la vista de cuentas, el corte y el ajuste de tipos. La base de pruebas rechazó una transferencia a una cuenta ajena. El PR #83 conserva separados sus cambios y migraciones.
+
+
+## Producción verificada el 2 de diciembre de 2026
+
+- Recuperado el despliegue continuo desde `main` con el proyecto Netlify existente. El PR #80 se publicó primero en `06d1584` y el PR #82 en `f131f79`, despliegue `6b109f4b38b691c1ce4adba6`. Las dos migraciones de requisitos quedaron aplicadas y las cinco configuraciones se verificaron en la base de producción.
+- El PR #83 aprobó GitHub Actions #179 y su vista previa. Aplicadas las migraciones de apariencia y Finanzas, se fusionó `67f3734` y Netlify confirmó como versión activa `6b109fe545ee0346c1993903`.
+- En martgor.shop se autenticó un propietario de prueba de la piloto. Cargó 54 productos y el módulo de Finanzas con sus cuentas, movimientos, cortes y pendientes vacíos. El portal de cliente ocultó el WhatsApp de MA². La sesión se cerró. Las operaciones de caja, verificación de adjuntos y compras ficticias se probaron sobre datos aislados. No se hicieron compras ni movimientos financieros de prueba en producción.
+- El diagnóstico confirmó que la demora inicial impidió observar las verificaciones de #80 y #81 durante la primera revisión. Posteriormente ambas vistas previas aparecieron sin cambiar la vinculación ni los permisos. La causa interna de esa demora no se confirmó.
