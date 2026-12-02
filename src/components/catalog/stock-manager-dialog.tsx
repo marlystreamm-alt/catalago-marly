@@ -252,14 +252,25 @@ export function StockManagerDialog({
   const [prices,setPrices]=useState<PriceRow[]>([]);
   const [clientChoice, setClientChoice] = useState("manual");
   const [clientLoadError, setClientLoadError] = useState(false);
+  const [clientsLoading, setClientsLoading] = useState(false);
   const deliveryOpen = Boolean(deliver);
   useEffect(() => {
     if (!deliveryOpen || !admin) return;
     let active = true;
-    setClientChoice(initialClient?.id || "manual"); setClientSearch(""); setClientLoadError(false); setRegisteredClients(initialClient ? [initialClient] : []);
-    void opsLoad({data:{code}}).then(result => { if (active) setRegisteredClients(result.records.filter(r => r.module === "clients" && r.status === "active" && (!r.data.shopId||r.data.shopId==="main")).map(r => ({id:r.id,name:r.title,whatsapp:r.data.whatsapp || "",email:r.data.email||"",clientReference:r.clientReference,priceTier:r.priceTier}))); }).catch(() => { if (active) setClientLoadError(true); });
+    void opsLoad({ data: { code } })
+      .then(result => {
+        if (!active) return;
+        setRegisteredClients(result.records
+          .filter(r => r.module === "clients" && r.status === "active" && (!r.data.shopId || r.data.shopId === "main"))
+          .map(r => ({
+            id: r.id, name: r.title, whatsapp: r.data.whatsapp || "", email: r.data.email || "",
+            clientReference: r.clientReference, priceTier: r.priceTier,
+          })));
+      })
+      .catch(() => { if (active) setClientLoadError(true); })
+      .finally(() => { if (active) setClientsLoading(false); });
     return () => { active = false; };
-  }, [deliveryOpen, admin, code, initialClient]);
+  }, [deliveryOpen, admin, code]);
   const [deliverWhatsapp, setDeliverWhatsapp] = useState("");
   const [deliverStockExpires, setDeliverStockExpires] = useState("");
   const [deliverSalePrice, setDeliverSalePrice] = useState("");
@@ -276,6 +287,23 @@ export function StockManagerDialog({
     setForm(current=>({...current,cost:formPrice.costCents!=null?formPrice.costCents/100:current.cost,salePrice:formPrice.retailCents!=null?formPrice.retailCents/100:current.salePrice,provider:formPrice.provider||current.provider}));
   },[formOpen,form.id,formPrice]);
   const selectedClient=registeredClients.find(c=>c.id===clientChoice);
+  const clientQuery = clientSearch.trim().toLowerCase();
+  const phoneQuery = validWhatsApp(clientQuery) ? phoneNumber(clientQuery)
+    : /^[+()\d\s-]+$/.test(clientQuery) ? clientQuery.replace(/\D/g, "") : "";
+  const matchingClients = registeredClients.filter(client =>
+    !clientQuery ||
+    `${client.name} ${client.clientReference || ""}`.toLowerCase().includes(clientQuery) ||
+    Boolean(phoneQuery && phoneNumber(client.whatsapp).includes(phoneQuery)),
+  );
+
+  function chooseDeliveryClient(id: string) {
+    setClientChoice(id);
+    const client = registeredClients.find(candidate => candidate.id === id);
+    setDeliverClient(client?.name || "");
+    setDeliverWhatsapp(client?.whatsapp || "");
+    setDeliverEmail(client?.email || "");
+  }
+
   const deliveryPrice=deliver && prices.find(row=>row.key===pricingKey(deliver.platform,deliver.stockKind,deliver.durationMonths));
   useEffect(()=>{
     if(!deliver || deliverOrderRef || !deliveryPrice)return;
@@ -685,6 +713,10 @@ export function StockManagerDialog({
     setDeliverWhatsapp(initialClient?.whatsapp || "");
     setDeliverEmail(initialClient?.email||"");
     setClientChoice(initialClient?.id || "manual");
+    setRegisteredClients(initialClient ? [initialClient] : []);
+    setClientSearch("");
+    setClientLoadError(false);
+    setClientsLoading(admin);
     setDeliverStockExpires(item.expiresOn || expiresAfterMonths(businessToday(), item.durationMonths || 1));
     setDeliverSalePrice(item.salePrice ? String(item.salePrice) : "");
     setDeliverOrderRef("");
@@ -1017,13 +1049,43 @@ export function StockManagerDialog({
             {deliver ? <>
               <DialogHeader><DialogTitle>Entregar · {deliver.platform}</DialogTitle><DialogDescription>Los datos de cliente se capturan aquí, nunca al agregar stock.</DialogDescription></DialogHeader>
               <div className="grid gap-3 sm:grid-cols-2">
-                {admin ? <div className="sm:col-span-2"><Label>Buscar cliente registrado</Label><Input placeholder="Nombre, WhatsApp o referencia" value={clientSearch} disabled={Boolean(deliverOrderRef)} onChange={e=>setClientSearch(e.target.value)}/><Select value={clientChoice} disabled={Boolean(deliverOrderRef)} onValueChange={value => { setClientChoice(value); const client = registeredClients.find(c => c.id === value); if (client) { setDeliverClient(client.name); setDeliverWhatsapp(client.whatsapp); setDeliverEmail(client.email||""); } }}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="manual">Capturar cliente manualmente</SelectItem>{registeredClients.filter(c=>c.id===clientChoice||!clientSearch.trim()||`${c.name} ${c.whatsapp} ${c.clientReference||""}`.toLowerCase().includes(clientSearch.toLowerCase())).map(c => <SelectItem key={c.id} value={c.id}>{c.name} · {c.whatsapp}{c.clientReference?` · ${c.clientReference}`:""}</SelectItem>)}</SelectContent></Select>{clientLoadError ? <p className="text-xs text-muted-foreground">No se pudo cargar el registro. Puedes capturar los datos manualmente.</p> : null}</div> : null}
+                {admin && !deliverOrderRef && (
+                  <div className="space-y-2 sm:col-span-2">
+                    <Label htmlFor="delivery-client-search">Buscar cliente registrado</Label>
+                    <Input id="delivery-client-search" placeholder="Nombre, WhatsApp o referencia"
+                      value={clientSearch} onChange={e => setClientSearch(e.target.value)} />
+                    <Select value={clientChoice} onValueChange={chooseDeliveryClient}>
+                      <SelectTrigger aria-label="Cliente de la asignación"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="manual">Registrar cliente manualmente</SelectItem>
+                        {selectedClient && !matchingClients.includes(selectedClient) && (
+                          <SelectItem value={selectedClient.id}>{selectedClient.name} · {selectedClient.whatsapp || "Sin WhatsApp"}</SelectItem>
+                        )}
+                        {matchingClients.map(client => (
+                          <SelectItem key={client.id} value={client.id}>
+                            {client.name} · {client.whatsapp || "Sin WhatsApp"}{client.clientReference ? ` · ${client.clientReference}` : ""}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p role="status" className="text-xs text-muted-foreground">
+                      {clientsLoading ? "Cargando clientes…" : clientLoadError
+                        ? "No se pudo cargar el registro. Puedes capturar los datos manualmente."
+                        : clientQuery && !matchingClients.length
+                          ? "No se encontraron clientes. Puedes registrar al cliente manualmente."
+                          : clientChoice === "manual" ? "Si es un cliente nuevo, escribe su nombre y WhatsApp." : ""}
+                    </p>
+                  </div>
+                )}
                 <div><Label>Nombre (opcional)</Label><Input value={deliverClient} disabled={admin && Boolean(deliverOrderRef)} onChange={(e) => { setDeliverClient(e.target.value); }} /></div>
                 {admin&&!deliverOrderRef&&<div className="sm:col-span-2"><Label>Correo electrónico (opcional)</Label><Input type="email" autoComplete="email" value={deliverEmail} onChange={e=>setDeliverEmail(e.target.value)} placeholder="cliente@correo.com"/>{selectedClient?.clientReference&&<p className="text-xs text-muted-foreground">Referencia: {selectedClient.clientReference}</p>}</div>}
-                <div><Label>WhatsApp (obligatorio)</Label><ContactPhoneInput value={deliverWhatsapp} onChange={value=>{
+                <div><Label>WhatsApp (obligatorio)</Label><ContactPhoneInput value={deliverWhatsapp} disabled={clientsLoading && !deliverOrderRef} onChange={value=>{
                   setDeliverWhatsapp(value);
                   if (deliverOrderRef) return;
-                  const match = validWhatsApp(value) ? registeredClients.find(c => phoneNumber(c.whatsapp) === phoneNumber(value)) : undefined;
+                  const matches = validWhatsApp(value)
+                    ? registeredClients.filter(c => phoneNumber(c.whatsapp) === phoneNumber(value))
+                    : [];
+                  const match = matches.find(c => c.id === clientChoice) || (matches.length === 1 ? matches[0] : undefined);
                   if (match) {
                     setClientChoice(match.id); setDeliverClient(match.name); setDeliverEmail(match.email || "");
                   } else {
@@ -1057,7 +1119,7 @@ export function StockManagerDialog({
                 {protect ? <><div><Label>Contraseña del documento</Label><Input type="password" value={accessPassword} onChange={(e) => setAccessPassword(e.target.value)} /></div><div><Label>Confirmar contraseña</Label><Input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} /></div></> : null}
                 <div><Label>Vigencia del documento (días)</Label><Input type="number" min={1} value={days} onChange={(e) => setDays(Number(e.target.value) || 1)} /></div><div><Label>Límite de accesos</Label><Input type="number" min={0} value={views} onChange={(e) => setViews(e.target.value)} /></div>
               </div>
-              <div className="flex gap-2"><Button onClick={() => void send()} disabled={busy}><MessageCircle className="mr-1 size-4" />Entregar</Button><Button variant="outline" onClick={() => setDeliver(null)}>Cancelar</Button></div>
+              <div className="flex gap-2"><Button onClick={() => void send()} disabled={busy || (clientsLoading && !deliverOrderRef)}><MessageCircle className="mr-1 size-4" />Entregar</Button><Button variant="outline" onClick={() => setDeliver(null)}>Cancelar</Button></div>
             </> : null}
           </DialogContent>
         </Dialog>
