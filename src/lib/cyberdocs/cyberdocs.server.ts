@@ -421,9 +421,10 @@ export async function updateOrderWhatsApp(
   actor = "Administradora",
 ) {
   const order = await getCyberDocsOrder(orderId);
-  const value = whatsapp.trim().slice(0, 40);
-  const digits = value.replace(/\D/g, "");
-  if (value && digits.length < 10) throw new Error("Escribe un WhatsApp válido de al menos 10 dígitos");
+  const rawValue = whatsapp.trim().slice(0, 40);
+  const { normalizedClientPhone } = await import("@/lib/customer/remember-client.server");
+  const value = rawValue ? normalizedClientPhone(rawValue) : "";
+  if (rawValue && !value) throw new Error("Escribe un WhatsApp válido de al menos 10 dígitos");
   const db = await database();
   const { data, error } = await db
     .from("cyberdocs_orders")
