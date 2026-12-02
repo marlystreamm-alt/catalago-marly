@@ -11,10 +11,10 @@ import type { DeliveryAttachment } from "@/lib/deliveries/types";
 import { getSavedCode } from "@/lib/notify/client";
 import { copyText } from "@/lib/browser/clipboard";
 
-export function OrderDocumentButton({ id }: { id: string }) {
+export function OrderDocumentButton({ id, compact = false }: { id: string; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   return <>
-    <Button type="button" size="sm" variant="outline" aria-label="Documento protegido del pedido" onClick={() => setOpen(true)}>📝 Documento protegido</Button>
+    <Button type="button" size="sm" variant="outline" aria-label="Documento protegido del pedido" onClick={event => { event.preventDefault(); setOpen(true); }}>📝{!compact && " Documento protegido"}</Button>
     {open && <OrderDocumentDialog id={id} close={() => setOpen(false)} />}
   </>;
 }

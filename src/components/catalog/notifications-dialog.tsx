@@ -26,7 +26,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Select,
   SelectContent,
@@ -251,20 +250,10 @@ export function NotificationsDialog({embedded=false}:{embedded?:boolean}={}) {
             <Loader2 className="size-4 animate-spin" /> Abriendo avisos…
           </div>
         ) : (
-          <Tabs defaultValue="config">
-            <TabsList className="!grid h-auto w-full grid-cols-3">
-              <TabsTrigger value="config" className="text-xs">
-                Ajustes
-              </TabsTrigger>
-              <TabsTrigger value="dispositivos" className="text-xs">
-                Equipos
-              </TabsTrigger>
-              <TabsTrigger value="historial" className="text-xs">
-                Historial
-              </TabsTrigger>
-            </TabsList>
-
-            <TabsContent value="config" className="space-y-4 pt-3">
+          <div className="space-y-3">
+            <details className="seller-disclosure">
+              <summary className="text-sm font-semibold">Ajustes</summary>
+              <div className="seller-disclosure-body space-y-4">
               <Row
                 label="Avisos activados"
                 checked={settings.enabled}
@@ -497,9 +486,12 @@ export function NotificationsDialog({embedded=false}:{embedded?:boolean}={}) {
               >
                 <Send className="size-4" /> Enviar aviso de prueba
               </Button>
-            </TabsContent>
+            </div>
+            </details>
 
-            <TabsContent value="pedidos" className="space-y-2 pt-3">
+            <details className="seller-disclosure">
+              <summary className="text-sm font-semibold">Avisos de pedidos</summary>
+              <div className="seller-disclosure-body space-y-2">
               <Button
                 variant="outline"
                 size="sm"
@@ -544,9 +536,12 @@ export function NotificationsDialog({embedded=false}:{embedded?:boolean}={}) {
                   </Button>
                 </div>
               ))}
-            </TabsContent>
+            </div>
+            </details>
 
-            <TabsContent value="dispositivos" className="space-y-2 pt-3">
+            <details className="seller-disclosure">
+              <summary className="text-sm font-semibold">Equipos</summary>
+              <div className="seller-disclosure-body space-y-2">
               <div className="flex gap-2">
                 <Button
                   variant="outline"
@@ -594,9 +589,12 @@ export function NotificationsDialog({embedded=false}:{embedded?:boolean}={}) {
                   </Button>
                 </div>
               ))}
-            </TabsContent>
+            </div>
+            </details>
 
-            <TabsContent value="historial" className="space-y-2 pt-3">
+            <details className="seller-disclosure">
+              <summary className="text-sm font-semibold">Historial</summary>
+              <div className="seller-disclosure-body space-y-2">
               <div className="flex gap-2">
                 <Button
                   variant="outline"
@@ -645,8 +643,9 @@ export function NotificationsDialog({embedded=false}:{embedded?:boolean}={}) {
                   {l.detail && <p className="mt-1 text-xs text-muted-foreground">{l.detail}</p>}
                 </div>
               ))}
-            </TabsContent>
-          </Tabs>
+            </div>
+            </details>
+          </div>
         )}
     </ToolFrame>
   );

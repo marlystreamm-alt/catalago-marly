@@ -94,14 +94,13 @@ export function exportRows(rows: Record<string, unknown>[], name: string) {
 type ManualContact = { name: string; email: string; whatsapp: string };
 
 function OrderClientField({
-  clients, value, contact, onContact, onChange, hideEmail,
+  clients, value, contact, onContact, onChange,
 }: {
   clients: OpsRecord[];
   value: string;
   contact: ManualContact | null;
   onContact: (contact: ManualContact | null) => void;
   onChange: (id: string) => void;
-  hideEmail: boolean;
 }) {
   const [search, setSearch] = useState("");
   const query = search.trim().toLowerCase();
@@ -147,11 +146,6 @@ function OrderClientField({
         <Label htmlFor="order-contact-name">Nombre (opcional)</Label>
         <Input id="order-contact-name" value={contact.name} maxLength={160}
           onChange={e => onContact({ ...contact, name: e.target.value })} />
-        {!hideEmail && <>
-        <Label htmlFor="order-contact-email">Correo electrónico (opcional)</Label>
-        <Input id="order-contact-email" type="email" value={contact.email} maxLength={254}
-          onChange={e => onContact({ ...contact, email: e.target.value })} />
-        </>}
         <span>WhatsApp (obligatorio)</span>
         <ContactPhoneInput value={contact.whatsapp} onChange={whatsapp => {
           const matches = validWhatsApp(whatsapp)
@@ -213,6 +207,7 @@ export function ResourcePanel({
   const [busy, setBusy] = useState(false);
   const [readingOrderFile, setReadingOrderFile] = useState(false);
   const orderFileInput = useRef<HTMLInputElement>(null);
+  const [orderFileKind, setOrderFileKind] = useState<"pdf" | "image">("pdf");
   const isActa = module === "requests" && isActaOrder(title);
   const [player, setPlayer] = useState("");
   const clients = records.filter((r) => r.module === "clients");
@@ -525,7 +520,7 @@ export function ResourcePanel({
                     ...(editing ? { id: editing.id, version: editing.version } : {}),
                     module,
                     ...(module === "requests" && manualContact
-                      ? { manualContact: isActa ? { ...manualContact, email: "" } : manualContact }
+                      ? { manualContact: { ...manualContact, email: "" } }
                       : {}),
                     title: module === "requests" && editing?.data.platform === title ? editing.title : title,
                     status,
@@ -562,13 +557,16 @@ export function ResourcePanel({
                 <option>Ya revisamos el acceso. Intenta ingresar nuevamente y avísanos si la falla continúa.</option>
               </select>
             </label>}
-            {def.fields.filter(f => module !== "requests" || f.key !== "platform").map((f) =>
-              isActa && f.key === "message" ? (
+            {def.fields.filter(f => {
+              if (module === "requests") return !["platform", "deliveryUrl", "reply"].includes(f.key);
+              return module !== "clients" || editing || f.key !== "email";
+            }).map((f) =>
+              module === "requests" && f.key === "message" ? (
                 <div className="space-y-2" key={f.key}>
                   <label className="seller-field">
                     <span>Datos necesarios</span>
                     <Textarea
-                      placeholder="Escribe o pega el CURP"
+                      placeholder={isActa ? "Escribe o pega la CURP" : "Escribe los datos del pedido"}
                       value={payload.privateRequestDetails ?? payload.message ?? ""}
                       maxLength={10000}
                       onChange={e => setPayload(p => ({ ...p, privateRequestDetails: e.target.value }))}
@@ -579,12 +577,13 @@ export function ResourcePanel({
                     type="file"
                     aria-label="Seleccionar PDF o imagen"
                     className="hidden"
-                    accept="application/pdf,image/jpeg,image/png,image/webp"
+                    accept={orderFileKind === "pdf" ? "application/pdf" : "image/jpeg,image/png,image/webp"}
                     onChange={async e => {
                       const file = e.currentTarget.files?.[0];
                       e.currentTarget.value = "";
                       if (!file) return;
-                      if (!["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+                      const accepted = orderFileKind === "pdf" ? ["application/pdf"] : ["image/jpeg", "image/png", "image/webp"];
+                      if (!accepted.includes(file.type)) {
                         return toast.error("Adjunta PDF o imagen JPG, PNG o WebP");
                       }
                       if (file.size > 3_000_000) return toast.error("Máximo 3 MB");
@@ -604,11 +603,21 @@ export function ResourcePanel({
                       }
                     }}
                   />
-                  <Button type="button" variant="outline" disabled={busy || readingOrderFile}
-                    onClick={() => orderFileInput.current?.click()}>
-                    <Upload className="size-4" />
-                    {readingOrderFile ? "Cargando archivo…" : "Adjuntar PDF o imagen"}
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    {(["pdf", "image"] as const).map(kind => (
+                      <Button key={kind} type="button" variant="outline" disabled={busy || readingOrderFile}
+                        onClick={() => {
+                          const input = orderFileInput.current;
+                          if (!input) return;
+                          setOrderFileKind(kind);
+                          input.accept = kind === "pdf" ? "application/pdf" : "image/jpeg,image/png,image/webp";
+                          input.click();
+                        }}>
+                        <Upload className="size-4" />
+                        {kind === "pdf" ? "Agregar PDF" : "Agregar imagen"}
+                      </Button>
+                    ))}
+                  </div>
                   <p className="text-xs text-muted-foreground">Adjunto privado · Máximo 3 MB</p>
                   {payload.attachment && (
                     <div className="flex flex-wrap items-center gap-2">
@@ -624,7 +633,7 @@ export function ResourcePanel({
                 </div>
               ) : module === "requests" && f.key === "clientId" ? (
               <OrderClientField key={f.key} clients={clients} value={payload.clientId || ""}
-                contact={manualContact} onContact={setManualContact} hideEmail={isActa}
+                contact={manualContact} onContact={setManualContact}
                 onChange={clientId => setPayload(p => ({ ...p, clientId }))} />
             ) : (
               <label className="seller-field" key={f.key}>
@@ -696,7 +705,7 @@ export function ResourcePanel({
                 <Label>Adjunto privado · PDF o imagen, hasta 3 MB</Label>
                 <Input
                   type="file"
-                  accept="application/pdf,image/jpeg,image/png,image/webp"
+                  accept={orderFileKind === "pdf" ? "application/pdf" : "image/jpeg,image/png,image/webp"}
                   disabled={busy}
                   onChange={async (e) => {
                     const file = e.currentTarget.files?.[0];

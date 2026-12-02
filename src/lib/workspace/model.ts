@@ -56,7 +56,7 @@ export const DEFINITIONS: Record<
     icon: "👥",
     fields: [
       { key: "whatsapp", label: "WhatsApp con lada", required: true },
-      { key: "email", label: "Correo electrónico", required: true },
+      { key: "email", label: "Correo electrónico" },
       { key: "referrer", label: "Código de referido" },
       { key: "replacementPolicy", label: "Reposición automática", type: "select", options: ["Automática", "Manual"] },
       { key: "notes", label: "Notas", type: "textarea" },
@@ -98,6 +98,7 @@ export const DEFINITIONS: Record<
       { key: "whatsapp", label: "WhatsApp" },
       { key: "platform", label: "Plataformas" },
       { key: "cost", label: "Costo de referencia", type: "number" },
+      { key: "credit", label: "Saldo a favor del proveedor (MXN)", type: "number" },
       { key: "notes", label: "Condiciones / garantía", type: "textarea" },
     ],
     statuses: ["active", "inactive"],
@@ -251,7 +252,7 @@ export function validatePayload(module: Module, data: Payload) {
   }
   if (module === "clients" && !validWhatsApp(data.whatsapp || ""))
     throw new Error("Escribe el WhatsApp con lada");
-  if(module==="clients"&&!validClientEmail(data.email||""))throw new Error("Escribe un correo electrónico válido");
+  if(module==="clients"&&data.email&&!validClientEmail(data.email))throw new Error("Escribe un correo electrónico válido");
   if(module==="config"){
     const red=Number(data.renewalRedDays||3),yellow=Number(data.renewalYellowDays||7);
     if(!Number.isInteger(red)||!Number.isInteger(yellow)||red<0||yellow<=red||yellow>365)throw new Error("El límite amarillo debe ser mayor al rojo (entre 0 y 365 días).");

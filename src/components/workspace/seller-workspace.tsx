@@ -529,6 +529,17 @@ export function SellerWorkspace() {
     return (tab==="main"||tab==="delivered")?<WebOrders key={tab} stage={tab==="delivered"?"deliveries":"orders"} renderRows={unifiedOrders} onOpenOrder={(id,delivered)=>{setSelectedOrderId(id);setTab(delivered?"delivered":"main");}}/>:unifiedOrders();
   }}/>;
   const renewalConfig=records.find(r=>r.module==="config"&&r.status==="active")?.data;
+  const inventoryHistory = (scope: "deliveries" | "vigencias" | "closed", webRows?: import("@/components/customer/web-orders").WebOrderRow[]) => (
+    <StockInsights key={scope} scope={scope} webRows={webRows} onOpenOrder={id => { navigate("orders"); setSelectedOrderId(id); setTab("delivered"); }} comboRecords={records.filter(r=>r.module==="requests"&&r.status==="completed"&&Boolean(r.data.comboStockIds))} manualRecords={records.filter(r=>r.module==="requests"&&r.status==="completed"&&!r.data.comboStockIds)} clients={records.filter(r=>r.module==="clients")} onShowClosed={()=>changeInventoryView("closed")} limits={renewalLimits(renewalConfig?.renewalRedDays,renewalConfig?.renewalYellowDays)} onChanged={()=>void load()}/>
+  );
+  const deliveryHistory = <WebOrders stage="deliveries" onOpenOrder={id => {
+    navigate("orders");
+    setSelectedOrderId(id);
+    setTab("delivered");
+  }} renderRows={(webRows, _refresh, error) => <>
+    {error && <p role="alert" className="seller-error">{error}</p>}
+    {inventoryHistory("deliveries", webRows)}
+  </>} />;
   let content: ReactNode;
   if (section === "home")
     content = (
@@ -543,7 +554,10 @@ export function SellerWorkspace() {
     )}</div>);
   else if (section === "shop") content = <ProductPricing/>;
   else if (section === "web-shops") content = <MenusDialog embedded />;
-  else if(section==="orders") content=orderPanel;
+  else if (section === "orders")
+    content = tab === "delivered" && !selectedOrderId
+      ? <div className="space-y-3">{orderTabs}{deliveryHistory}</div>
+      : orderPanel;
   else if (section === "inventory") content = <div className="space-y-3"><div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Inventario">{([['stock','Stock'],['deliveries','Entregas'],['vigencias','Vigencias']] as const).map(([key,label])=>{const Icon={stock:Boxes,deliveries:PackageCheck,vigencias:ClipboardCheck,combos:Layers}[key];const active=inventoryView===key||(key==="stock"&&inventoryView==="combos");return <Button type="button" key={key} variant={active?"default":"outline"} className="h-auto min-h-14 min-w-0 flex-col gap-1 rounded-xl px-1 py-2 text-xs font-semibold sm:flex-row sm:text-sm" aria-pressed={active} onClick={()=>changeInventoryView(key)}><Icon className="size-4 shrink-0" aria-hidden="true"/>{label}</Button>;})}</div>
       {inventoryView==="stock"&&<>
       <StockManagerDialog key={assignClient?.id || stockPlatformFilter?.key || String(addStock)} embedded compact initialPlatform={stockPlatformFilter} autoAdd={addStock} initialTab="available" onShowClosed={()=>changeInventoryView("closed")} onDelivered={()=>{changeInventoryView("deliveries");void load();}} initialClient={assignClient ? {id:assignClient.id,name:assignClient.title,whatsapp:assignClient.data.whatsapp || "",email:assignClient.data.email||"",clientReference:assignClient.clientReference} : undefined} />
@@ -552,7 +566,7 @@ export function SellerWorkspace() {
         <Button variant="outline" size="sm" onClick={()=>navigate("shop")}>Productos y precios</Button>
       </div>
       </>}
-      {inventoryView==="combos"?<StockComboPlanner records={records} onDelivered={()=>{changeInventoryView("deliveries");void load();}}/>:inventoryView!=="stock"&&<StockInsights key={inventoryView} scope={inventoryView} comboRecords={records.filter(r=>r.module==="requests"&&r.status==="completed"&&Boolean(r.data.comboStockIds))} manualRecords={records.filter(r=>r.module==="requests"&&r.status==="completed"&&!r.data.comboStockIds)} clients={records.filter(r=>r.module==="clients")} onShowClosed={()=>changeInventoryView("closed")} limits={renewalLimits(renewalConfig?.renewalRedDays,renewalConfig?.renewalYellowDays)} onChanged={()=>void load()}/>}
+      {inventoryView==="combos"?<StockComboPlanner records={records} onDelivered={()=>{changeInventoryView("deliveries");void load();}}/>:inventoryView==="deliveries"?deliveryHistory:inventoryView!=="stock"&&inventoryHistory(inventoryView)}
     </div>;
   else if (section === "finance") content = <FinancePanel summaryContent={<>{summary&&<SalesMetrics summary={summary} clients={records.filter(r=>r.module==="clients").length} onNavigate={navigate}/>}<details className="seller-disclosure"><summary>Consultar ventas registradas</summary><div className="seller-disclosure-body"><StockInsights sales showSummary={false}/></div></details></>} />;
   else if (section === "wallet")
@@ -644,28 +658,21 @@ export function SellerWorkspace() {
     );
   else if (section === "settings")
     content = (
-      <>
-        <div className="seller-tabs">
-          {[
-            ["main", "Notificaciones"],
-            ["tools", "Cuenta y sistema"],
-          ].map(([v, l]) => (
-            <button key={v} className={tab === v ? "active" : ""} onClick={() => setTab(v)}>
-              {l}
-            </button>
-          ))}
-        </div>
-        {tab === "main" || tab === "notifications" ? (
-          <NotificationsDialog embedded />
-        ) : (
-          <div className="seller-card space-y-4">
-            <AdminBar showCatalogTools={false} />
-            <SystemStatusDialog />
-            <MethodsDialog />
-            <details className="seller-card"><summary className="font-semibold cursor-pointer">Contacto, mensajes y semáforo de vigencias</summary>{resource("config")}</details>
-          </div>
-        )}
-      </>
+      <div className="space-y-3">
+        <NotificationsDialog embedded />
+        {([
+          ["Cuenta de administración", <AdminBar showCatalogTools={false} showLogout={false} />],
+          ["Sistema", <SystemStatusDialog />],
+          ["Métodos", <MethodsDialog />],
+          ["Contacto, mensajes y semáforo de vigencias", resource("config")],
+        ] as const).map(([label, body]) => (
+          <details key={label} className="seller-disclosure">
+            <summary className="text-sm font-semibold">{label}</summary>
+            <div className="seller-disclosure-body">{body}</div>
+          </details>
+        ))}
+        <Button type="button" variant="secondary" onClick={store.logout}>Cerrar sesión</Button>
+      </div>
     );
   else if (section === "extras") content = <div className="seller-card">{sectionLinks("extras")}</div>;
   else if (section === "subscription")

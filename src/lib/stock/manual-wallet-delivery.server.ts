@@ -10,7 +10,7 @@ export async function deliverManualWithWallet(input:Input){
  const {validFullName,validClientEmail}=await import("@/lib/workspace/model");
  const email=input.clientEmail?.trim().toLowerCase()||"";
  if(email&&!validClientEmail(email))throw new Error("Revisa el correo electrónico del cliente.");
- if((!validFullName(input.clientName)||!email)&&!input.acceptIncomplete)throw new Error("Confirma que deseas guardar con los datos disponibles.");
+ if(!validFullName(input.clientName)&&!input.acceptIncomplete)throw new Error("Confirma que deseas guardar con los datos disponibles.");
  const clientId=input.clientId||(await (await import("@/lib/customer/remember-client.server")).rememberOrderClient(input.clientName.trim()||input.clientWhatsapp,input.clientWhatsapp,email));
  if(!clientId)throw new Error("Selecciona un cliente o registra su nombre y WhatsApp válido.");
  let client=await ops.readRecord(clientId);

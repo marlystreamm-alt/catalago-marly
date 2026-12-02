@@ -18,7 +18,7 @@ test("the admin menu keeps each visible section in its requested group", async (
   assert.deepEqual(actual.sort(), ids.filter(id=>!["expiry","shop","combos"].includes(id)).sort());
   for (const removed of ["catalogs", "assistant", "codes", "deliveries"]) assert.ok(!ids.includes(removed));
   assert.match(source, /Opciones de clientes[\s\S]*?sectionLinks\("clients"\)/);
-  assert.match(source, /else if\(section==="orders"\)/);
+  assert.match(source, /else if\s*\(section\s*===\s*"orders"\)/);
   assert.match(source, /grid grid-cols-3 gap-1\.5/);
   assert.match(source, /\['stock','Stock'\],\['deliveries','Entregas'\],\['vigencias','Vigencias'\]/);
   assert.doesNotMatch(source, /\['stock','Stock'\][^\n]*\['combos','Combos'\]/);

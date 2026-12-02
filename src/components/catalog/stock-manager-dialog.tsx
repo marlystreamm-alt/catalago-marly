@@ -1,7 +1,7 @@
 import { fileToAttachment } from "@/lib/deliveries/read-attachment";
 import { opsLoad } from "@/lib/workspace/operations.functions";
 import { ContactPhoneInput } from "@/components/workspace/contact-phone-input";
-import { phoneNumber, validWhatsApp, validFullName, validClientEmail, transferReferenceMessage } from "@/lib/workspace/model";
+import { phoneNumber, validWhatsApp, validFullName, transferReferenceMessage } from "@/lib/workspace/model";
 import { pricingLoad } from "@/lib/customer/pricing.functions";
 import { pricingKey, type PriceRow } from "@/lib/customer/pricing";
 import { MASTER_PLANS, stockPlatform, groupPlatforms, platformFamily } from "@/lib/stock/master-products";
@@ -57,7 +57,7 @@ import {
   stockAdminDeliver,
   stockAdminHistory,
   stockAdminList,
-  stockAdminSave,
+  stockAdminSave, stockAdminMarkProviderSupport,
   stockAdminProtectedLink,
   stockAdminReview,
   stockAdminVerifyFamily,
@@ -234,9 +234,9 @@ export function StockManagerDialog({
   const [deliveryResult, setDeliveryResult] = useState<{link:string; text:string; phone:string; item:StockItem; password:string; ficha:string} | null>(null);
   const [deliverClient, setDeliverClient] = useState("");
   const [registeredClients, setRegisteredClients] = useState<{id:string; name:string; whatsapp:string;email?:string;clientReference?:string;priceTier?:"retail"|"reseller"}[]>([]);
-  const [deliverEmail,setDeliverEmail]=useState("");
   const [clientSearch,setClientSearch]=useState("");
   const [prices,setPrices]=useState<PriceRow[]>([]);
+  const [providerCredits, setProviderCredits] = useState<Record<string, number>>({});
   const [clientChoice, setClientChoice] = useState("manual");
   const [clientLoadError, setClientLoadError] = useState(false);
   const [clientsLoading, setClientsLoading] = useState(false);
@@ -266,6 +266,11 @@ export function StockManagerDialog({
     if(!admin || (!formOpen && !deliveryOpen))return;
     let active=true;
     void pricingLoad({data:{code}}).then(rows=>{if(active)setPrices(rows);}).catch(()=>{});
+    void opsLoad({ data: { code } }).then(result => {
+      if (active) setProviderCredits(Object.fromEntries(result.records
+        .filter(record => record.module === "providers")
+        .map(record => [record.title.trim().toLowerCase(), Number(record.data.credit || 0)])));
+    }).catch(() => {});
     return ()=>{active=false;};
   },[admin,formOpen,deliveryOpen,code]);
   const formPrice=prices.find(row=>row.key===pricingKey(form.platform,form.stockKind,form.durationMonths));
@@ -288,7 +293,6 @@ export function StockManagerDialog({
     const client = registeredClients.find(candidate => candidate.id === id);
     setDeliverClient(client?.name || "");
     setDeliverWhatsapp(client?.whatsapp || "");
-    setDeliverEmail(client?.email || "");
   }
 
   const deliveryPrice=deliver && prices.find(row=>row.key===pricingKey(deliver.platform,deliver.stockKind,deliver.durationMonths));
@@ -698,7 +702,6 @@ export function StockManagerDialog({
     setDeliveryAttachment(null);
     setDeliverClient(initialClient?.name || "");
     setDeliverWhatsapp(initialClient?.whatsapp || "");
-    setDeliverEmail(initialClient?.email||"");
     setClientChoice(initialClient?.id || "manual");
     setRegisteredClients(initialClient ? [initialClient] : []);
     setClientSearch("");
@@ -714,22 +717,37 @@ export function StockManagerDialog({
     if (!deliver) return;
     if (!can("stock_assign")) return toast.error("No tienes permiso para entregar stock");
     if (!validWhatsApp(deliverWhatsapp)) return toast.error("Escribe un número de WhatsApp válido con lada");
-    if(admin&&!deliverOrderRef&&deliverEmail.trim()&&!validClientEmail(deliverEmail))return toast.error("Revisa el correo electrónico.");
     if (!admin && protect && (accessPassword.length < 4 || accessPassword !== confirmPassword)) return toast.error("Revisa la contraseña de protección");
-    const incomplete = !validFullName(deliverClient) || (admin && !deliverEmail.trim());
-    if (incomplete && !confirm("Faltan datos del cliente (nombre completo o correo). ¿Confirmas que deseas guardar la asignación con los datos disponibles?")) return;
+    const incomplete = !validFullName(deliverClient);
+    if (incomplete && !confirm("Faltan datos del cliente (nombre completo). ¿Confirmas que deseas guardar la asignación con los datos disponibles?")) return;
     if(admin&&!deliverOrderRef){const price=Number(deliverSalePrice);if(!Number.isFinite(price)||price<0)return toast.error("Escribe un precio de venta válido.");if(!confirm(`¿Asignar esta cuenta por $${price.toFixed(2)}? El saldo de la tienda no se modificará.`))return;}
+    const whatsapp = admin ? window.open("", "_blank") : null;
+    if (whatsapp) whatsapp.opener = null;
     setBusy(true);
     try {
       const payload = {
-        itemId: deliver.id, deferDocument: admin, clientId: admin && clientChoice !== "manual" && !deliverOrderRef ? clientChoice : undefined, clientName: deliverClient.trim() || (admin ? "" : phoneNumber(deliverWhatsapp)), clientWhatsapp: phoneNumber(deliverWhatsapp), clientEmail:deliverEmail.trim(), acceptIncomplete: incomplete,
+        itemId: deliver.id, deferDocument: admin, clientId: admin && clientChoice !== "manual" && !deliverOrderRef ? clientChoice : undefined, clientName: deliverClient.trim() || (admin ? "" : phoneNumber(deliverWhatsapp)), clientWhatsapp: phoneNumber(deliverWhatsapp), acceptIncomplete: incomplete,
         stockExpiresOn: deliverStockExpires || null, salePrice: Number(deliverSalePrice) || 0,
         relatedOrderId: deliverOrderRef.trim(), accessPassword: protect ? accessPassword : "",
         expiresAt: iso(Math.max(1, days)), maxViews: Number(views) > 0 ? Number(views) : null, notes: deliver.notes, attachment: deliveryAttachment, images: deliveryImages,
       };
       const res = ownerToken ? await stockOwnerDeliver({ data: { token: ownerToken, ...payload } }) : await stockAdminDeliver({ data: { code, ...payload, requestId:deliveryRequestId.current } });
-      if ("completionError" in res && res.completionError) toast.warning(String(res.completionError));
+      if ("completionError" in res && res.completionError) {
+        whatsapp?.close();
+        toast.warning(String(res.completionError));
+        return;
+      }
       if (admin) {
+        const text = [
+          `📺 ${deliver.platform}`,
+          isMicrosoftInvitation(deliver) ? `🔗 ${deliver.username}` : `✉️ ${deliver.username}`,
+          isMicrosoftInvitation(deliver) ? "" : `🔑 ${deliver.password}`,
+        ].filter(Boolean).join("\n");
+        const url = `https://wa.me/${phoneNumber(res.whatsapp || deliverWhatsapp)}?text=${encodeURIComponent(text)}`;
+        if (whatsapp && !whatsapp.closed) whatsapp.location.replace(url);
+        else toast.info("Pedido guardado. Abre WhatsApp para preparar el mensaje.", {
+          action: { label: "Abrir WhatsApp", onClick: () => window.open(url, "_blank", "noopener,noreferrer") },
+        });
         setDeliver(null);
         toast.success("Pedido guardado. Puedes crear el documento desde 📝.");
         await load();
@@ -747,7 +765,7 @@ export function StockManagerDialog({
       toast.success("Entrega registrada");
       setDeliver(null); setAccessPassword(""); setConfirmPassword(""); setDeliverSalePrice(""); setDeliverOrderRef(""); setDeliveryAttachment(null); setProtect(true);
       await load();
-    } catch (e) { toast.error(err(e)); } finally { setBusy(false); }
+    } catch (e) { whatsapp?.close(); toast.error(err(e)); } finally { setBusy(false); }
   }
 
   const statusDot = (x: StockItem) => {
@@ -822,7 +840,7 @@ export function StockManagerDialog({
           </div>
           <div className="flex flex-wrap gap-2">
             {duplicateCandidates.map(item=><Button key={item.id} type="button" size="sm" variant="outline" disabled={busy} onClick={()=>{
-              setStockTab("all"); setKindFilter("complete"); setDataGap("all"); setPlatformFilter(null); setFamilyFilter(""); setProviderFilter(""); setAvailability("all"); setQ(item.platform);
+              setToolsItem(item);
             }}>Revisar {stockPlatform(item.platform).label} · {STOCK_STATUS_LABELS[item.status]}</Button>)}
           </div>
         </section>}
@@ -949,6 +967,7 @@ export function StockManagerDialog({
           <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
             <DialogHeader><DialogTitle>{form.parentStockId?"Editar perfil":form.id ? "Editar cuenta" : "Agregar stock"}</DialogTitle><DialogDescription>{form.id ? (isContainer(form)?"Los datos compartidos se actualizan en sus perfiles.":"Edita los datos del registro.") : "Aquí solo capturas datos del stock. Cliente y entrega se solicitan únicamente al vender."}</DialogDescription></DialogHeader>
             {!form.id ? <div className="flex gap-2"><Button size="sm" variant={!bulkMode ? "default" : "outline"} onClick={() => { setBulkMode(false); setBulkText(""); }}>Agregar individual</Button><Button size="sm" variant={bulkMode ? "default" : "outline"} onClick={() => { setBulkMode(true); setSplitOnSave(false); setForm((current) => ({ ...current, username: "", password: "", profilePin: "" })); }}>Agregar por lote</Button></div> : null}
+            {form.renewalStatus === "Reposición de proveedor" && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Actualiza los datos de la cuenta que te dio el proveedor. Se conserva la fecha de vencimiento del cliente. Registra la vigencia nueva del proveedor abajo.</p>}
             {form.parentStockId?<div ref={formRef} className="grid gap-3 sm:grid-cols-2"><p className="sm:col-span-2 text-xs text-muted-foreground">El correo, contraseña, proveedor y panel se editan desde la cuenta principal.</p><div><Label>Nombre del perfil</Label><Input value={form.profileName||""} onChange={e=>setForm({...form,profileName:e.target.value})}/></div><div><Label>PIN del perfil</Label><Input value={form.profilePin} onChange={e=>setForm({...form,profilePin:e.target.value})}/></div><div><Label>Vigencia del perfil</Label><Input type="date" value={form.expiresOn||""} onChange={e=>setForm({...form,expiresOn:e.target.value||null})}/></div><div><Label>Precio de venta</Label><Input type="number" min={0} step="0.01" value={form.salePrice||""} onChange={e=>setForm({...form,salePrice:Number(e.target.value)||0})}/></div>{form.clientName&&<p className="sm:col-span-2 text-sm">Cliente: {form.clientName}</p>}</div>:<div ref={formRef} className="grid gap-3 sm:grid-cols-3">
               <div>
                 <Label>Plataforma y plan</Label>
@@ -976,7 +995,10 @@ export function StockManagerDialog({
               {!bulkMode ? <div><Label>{isMicrosoftProduct(form.platform)?"Link de invitación":"Usuario / correo"}</Label><Input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></div> : null}
               {!bulkMode && (!isMicrosoftProduct(form.platform)||Boolean(form.password)) ? <div><Label>Contraseña</Label><div className="relative"><Input type={showPass && can("stock_view_password") ? "text" : "password"} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="pr-10" /><Button type="button" variant="ghost" size="icon" className="absolute right-1 top-1/2 size-8 -translate-y-1/2" onClick={() => setShowPass((v) => !v)}>{showPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</Button></div></div> : null}
               {!bulkMode && form.stockKind==="profile" && !isContainer(form) ? <><div><Label>Nombre del perfil</Label><Input value={form.profileName||""} placeholder="Ej. Perfil 1" onChange={(e) => setForm({ ...form, profileName: e.target.value })} /></div><div><Label>PIN del perfil</Label><Input value={form.profilePin} onChange={(e) => setForm({ ...form, profilePin: e.target.value })} /></div></> : null}
-              <div><Label>Proveedor</Label><Input value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })} /></div>
+              <div><Label>Proveedor</Label><Input value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })} />
+                {providerCredits[form.provider.trim().toLowerCase()] > 0 &&
+                  <p className="mt-1 text-xs text-muted-foreground">Saldo a favor registrado: ${providerCredits[form.provider.trim().toLowerCase()].toFixed(2)} MXN</p>}
+              </div>
               <div className="sm:col-span-3 space-y-3"><Button type="button" variant="outline" className="w-full justify-between" aria-expanded={panelOpen} onClick={() => setPanelOpen(v => !v)}><span>＋ Agregar panel</span><span>{panelOpen ? "⌃" : "⌄"}</span></Button>{panelOpen ? <div className="grid gap-3 rounded-xl border p-3 sm:grid-cols-3"><div><Label>🔗 Link</Label><Input value={form.panelUrl} onChange={(e) => setForm({ ...form, panelUrl: e.target.value })} /></div><div><Label>👤 Usuario</Label><Input value={form.panelUsername} onChange={(e) => setForm({ ...form, panelUsername: e.target.value })} /></div><div><Label>🔑 Contraseña</Label><Input type={showPass && can("stock_view_password") ? "text" : "password"} value={form.panelPassword} onChange={(e) => setForm({ ...form, panelPassword: e.target.value })} /></div></div> : null}</div>
               <div><Label>{isContainer(form)?"Costo de la cuenta":"Costo"}</Label><Input type="number" min={0} step="0.01" value={form.cost || ""} onChange={(e) => setForm({ ...form, cost: Number(e.target.value) || 0 })} /></div>
               {!isContainer(form)&&<div><Label>Precio de venta</Label><Input type="number" min={0} step="0.01" value={form.salePrice || ""} onChange={(e) => setForm({ ...form, salePrice: Number(e.target.value) || 0 })} /></div>}
@@ -1023,11 +1045,29 @@ export function StockManagerDialog({
                 {can("stock_view_password") && !isContainer(toolsItem) ? <Button size="sm" variant="outline" onClick={() => void copyFullAccess(toolsItem, true)}><MessageCircle className="mr-1 size-3.5" />Copiar mensaje para WhatsApp</Button> : null}
                 {toolsItem.protectedDeliveryId ? <Button size="sm" variant="outline" onClick={() => void copyProtectedLink(toolsItem, true)}><Copy className="mr-1 size-3.5" />Copiar mensaje con link</Button> : null}
                 {toolsItem.protectedDeliveryId ? <Button size="sm" variant="outline" onClick={() => void copyProtectedLink(toolsItem)}><Copy className="mr-1 size-3.5" />Documento protegido</Button> : null}
+                {toolsItem.status === "provider_replacement" && admin && can("stock_edit") &&
+                  <Button size="sm" onClick={() => {
+                    setForm({ ...toolsItem, status: "assigned", renewalStatus: "Reposición de proveedor" });
+                    setBulkMode(false); setSplitOnSave(false); setFormOpen(true); setToolsItem(null);
+                  }}>Registrar cuenta nueva del proveedor</Button>}
                 {can("stock_edit") ? <Button size="sm" variant="outline" onClick={() => { setForm({ ...toolsItem }); setBulkMode(false); setSplitOnSave(false); setFormOpen(true); setToolsItem(null); }}><Pencil className="mr-1 size-3.5" />Editar datos</Button> : null}
                 {can("stock_edit") && can("stock_add") && toolsItem.stockKind !== "profile" && toolsItem.status === "available" ? <Button size="sm" variant="outline" onClick={() => void convertToProfiles(toolsItem)}>Convertir a perfiles</Button> : null}
                 {can("stock_edit") && toolsItem.stockKind === "profile" ? <Button size="sm" variant="outline" onClick={() => void revertToComplete(toolsItem)}>Revertir a completa</Button> : null}
                 {can("stock_assign") && !isContainer(toolsItem) && toolsItem.status === "available" && (!admin||availableIds.has(toolsItem.id)) ? <Button size="sm" variant="outline" onClick={() => openManualDelivery(toolsItem)}><PackageCheck className="mr-1 size-3.5" />Entrega manual</Button> : null}
                 <Button size="sm" variant="outline" onClick={() => void openHistory(toolsItem)}><History className="mr-1 size-3.5" />Ver historial</Button>
+                {admin && can("stock_edit") && ["assigned", "expiring", "expired"].includes(toolsItem.status) &&
+                  (toolsItem.clientName || toolsItem.deliveredOn) &&
+                  <Button size="sm" variant="outline" disabled={busy} onClick={async () => {
+                    if (!window.confirm("¿Registrar esta cuenta en soporte con el proveedor? Se conservarán el cliente y su vigencia.")) return;
+                    setBusy(true);
+                    try {
+                      await stockAdminMarkProviderSupport({ data: { code: getSavedCode(), id: toolsItem.id, version: toolsItem.updatedAt } });
+                      setToolsItem(null);
+                      await load();
+                      toast.success("Cuenta registrada en soporte del proveedor");
+                    } catch (error) { toast.error(err(error)); }
+                    finally { setBusy(false); }
+                  }}>Enviar a soporte</Button>}
                 {["assigned","expiring","expired"].includes(toolsItem.status) && (toolsItem.clientName || toolsItem.deliveredOn) && can("stock_edit") ? <><Button size="sm" onClick={() => void informClient(toolsItem)}><BellRing className="mr-1 size-3.5" />Informar al cliente</Button><Button size="sm" variant="outline" onClick={() => void setRenewalStatus(toolsItem, "Quiere renovar")}>Quiere renovar</Button><Button size="sm" variant="outline" onClick={() => void renew(toolsItem)}>Renovar</Button><Button size="sm" variant="outline" onClick={() => void noRenew(toolsItem)}>No renovó</Button></> : null}
                 {admin && can("stock_edit") && isContainer(toolsItem) && items.some(item=>item.parentStockId===toolsItem.id&&item.status!=="expired") ? <Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={()=>void cancelFamily(toolsItem)}>Dar de baja cuenta y perfiles</Button> : null}
                 {can("stock_edit") && toolsItem.status==="review" && <>{!isExpired(toolsItem)&&<Button size="sm" disabled={busy} onClick={()=>void resolveReview(toolsItem,"release")}>Funciona · Liberar</Button>}<Button size="sm" variant="outline" disabled={busy} onClick={()=>void resolveReview(toolsItem,"expire")}>Caducada</Button></>}
@@ -1072,7 +1112,6 @@ export function StockManagerDialog({
                   </div>
                 )}
                 <div><Label>Nombre (opcional)</Label><Input value={deliverClient} disabled={admin && Boolean(deliverOrderRef)} onChange={(e) => { setDeliverClient(e.target.value); }} /></div>
-                {admin&&!deliverOrderRef&&<div className="sm:col-span-2"><Label>Correo electrónico (opcional)</Label><Input type="email" autoComplete="email" value={deliverEmail} onChange={e=>setDeliverEmail(e.target.value)} placeholder="cliente@correo.com"/>{selectedClient?.clientReference&&<p className="text-xs text-muted-foreground">Referencia: {selectedClient.clientReference}</p>}</div>}
                 <div><Label>WhatsApp (obligatorio)</Label><ContactPhoneInput value={deliverWhatsapp} disabled={clientsLoading && !deliverOrderRef} onChange={value=>{
                   setDeliverWhatsapp(value);
                   if (deliverOrderRef) return;
@@ -1081,9 +1120,9 @@ export function StockManagerDialog({
                     : [];
                   const match = matches.find(c => c.id === clientChoice) || (matches.length === 1 ? matches[0] : undefined);
                   if (match) {
-                    setClientChoice(match.id); setDeliverClient(match.name); setDeliverEmail(match.email || "");
+                    setClientChoice(match.id); setDeliverClient(match.name);
                   } else {
-                    if (clientChoice !== "manual") { setDeliverClient(""); setDeliverEmail(""); }
+                    if (clientChoice !== "manual") { setDeliverClient(""); }
                     setClientChoice("manual");
                   }
                 }} onName={name=>{if(!deliverOrderRef&&!deliverClient.trim())setDeliverClient(name);}}/></div>
@@ -1094,7 +1133,6 @@ export function StockManagerDialog({
                     const selected = cyberdocOrders.find((order) => order.id === value);
                     setClientChoice("manual");
                     setDeliverOrderRef(selected?.id || "");
-                    setDeliverEmail("");
                     setDeliverClient(selected?.clientName || "");
                     setDeliverWhatsapp(selected ? selected.whatsapp || (selected.contactLabel === "WhatsApp" ? selected.contactValue : "") : "");
                     setDeliverStockExpires(selected?.expiresOn || "");

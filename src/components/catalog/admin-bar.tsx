@@ -377,7 +377,7 @@ function LoginDialog({
   );
 }
 
-export function AdminBar({ showCatalogTools = true }: { showCatalogTools?: boolean } = {}) {
+export function AdminBar({ showCatalogTools = true, showLogout = true }: { showCatalogTools?: boolean; showLogout?: boolean } = {}) {
   const { isAdmin, mustChangePassword, logout, exportBackup, importBackup, resetAll } =
     useCatalogStore();
   const [open, setOpen] = useState(false);
@@ -408,10 +408,10 @@ export function AdminBar({ showCatalogTools = true }: { showCatalogTools?: boole
           <KeyRound className="size-4" />
           {showCatalogTools ? "Cuenta y respaldo" : "Cuenta de administración"}
         </Button>
-        <Button variant="secondary" size="sm" onClick={logout}>
+        {showLogout && <Button variant="secondary" size="sm" onClick={logout}>
           <LogOut className="size-4" />
           Cerrar sesión
-        </Button>
+        </Button>}
       </div>
       <Dialog open={toolsOpen} onOpenChange={setToolsOpen}>
         <DialogContent className="sm:max-w-md">

@@ -45,6 +45,21 @@ export async function updateMainRenewal(id:string,version:string,expiresOn?:stri
  return {ok:true as const};
 }
 
+export async function correctDeliveryExpiry(id: string, version: string, expiresOn: string) {
+  const date = new Date(`${expiresOn}T12:00:00Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== expiresOn)
+    throw new Error("Elige una fecha válida.");
+  const db = await admin();
+  const result = await db.from("stock_items")
+    .update({ expires_on: expiresOn, updated_at: new Date().toISOString() })
+    .eq("id", id).eq("updated_at", version).is("business_id", null)
+    .neq("status", "available").not("delivered_on", "is", null)
+    .select("id").maybeSingle();
+  if (result.error || !result.data) throw new Error("La entrega cambió o ya no está asignada. Actualiza la lista.");
+  await logStockHistory(id, null, "editado", `Vigencia corregida: ${expiresOn}`);
+  return { ok: true as const };
+}
+
 /** Return an unsold expired unit to inventory after the administrator verifies access. */
 export async function reactivateUnsoldStock(id:string,version:string,expiresOn:string){
   const db=await admin();
@@ -149,4 +164,14 @@ export async function verifyStockFamily(root: string, members: {id:string;versio
   });
   if (result.error) throw new Error(result.error.message);
   return {ok:true};
+}
+
+export async function markProviderSupport(id: string, version: string) {
+ const db=await admin();
+ const result=await db.from("stock_items").update({status:"provider_replacement",updated_at:new Date().toISOString()})
+   .eq("id",id).eq("updated_at",version).is("business_id",null)
+   .in("status",["assigned","expiring","expired"]).select("id").maybeSingle();
+ if(result.error||!result.data)throw new Error("La cuenta cambió o ya está en soporte. Actualiza la lista.");
+ await logStockHistory(id,null,"soporte proveedor","Registrado el "+businessToday());
+ return {ok:true as const};
 }

@@ -23,5 +23,5 @@ test("inventory combines manual entries and stock without a separate history and
   assert.match(workspace,/onClick=\{\(\)=>changeInventoryView\("combos"\)\}/);
   assert.match(workspace,/inventoryView==="combos"\?<StockComboPlanner/);
   assert.match(insights,/!representedManual.has\(record.id\)/);
-  assert.match(insights,/entries.sort\(\(a,b\)=>a.date.localeCompare\(b.date\)/);
+  assert.match(insights,/deliveryOrder === "oldest" \? 1 : -1/);
 });
