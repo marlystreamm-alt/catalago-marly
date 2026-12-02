@@ -100,8 +100,8 @@ export const webPrepareCatalog = createServerFn({ method: "POST" }).validator((v
   const units = order.items.length === 1 ? /^\s*(\d+)\s*[x×]/i.exec(order.items[0].name) : null;
   if (order.items.length !== 1 || (units && Number(units[1]) !== 1)) throw new Error("Este pedido contiene varios productos. Atiéndelos individualmente desde Inventario.");
   const service = order.items[0].name.replace(/^\s*1\s*[x×]\s*/i, "").trim();
-  const { isOnRequestMessage, requestEmail } = await import("@/lib/catalog/on-request");
-  const onRequest = isOnRequestMessage(order.message);
+  const { isOnRequestOrder, requestEmail } = await import("@/lib/catalog/on-request");
+  const onRequest = isOnRequestOrder(order);
   const email = requestEmail(order.message);
   const external = `web:${order.id}`;
   const { error: insertError } = await db.from("cyberdocs_orders").upsert({ cyberdocs_order_id: external, source: "manual_fallback", source_event_key: external, source_key: "web_catalog", source_label: onRequest ? "Por encargo" : "Página web", raw_message: order.message, parsed_payload: { servicio: service, ...(onRequest? {modalidad:"Por encargo"}:{}), ...(email? {correo:email}:{}) }, client_name: data.name, service_name: service, contact_label: "WhatsApp", contact_value: phone, whatsapp: phone, notification_order_id: order.id, status: "new" }, { onConflict: "source_event_key", ignoreDuplicates: true });
@@ -110,15 +110,15 @@ export const webPrepareCatalog = createServerFn({ method: "POST" }).validator((v
   if (linkError || !linked) throw new Error("No se pudo recuperar el pedido preparado");
   await rememberOrderClient(data.name, phone);
   const cyber = await import("@/lib/cyberdocs/cyberdocs.server");
-  if (linked.protected_delivery_id || linked.status === "completed") return { id: String(linked.id), automatic: true,delivered:linked.status==="completed" };
-  if (onRequest) return {id:String(linked.id),automatic:false,delivered:false};
+  if (linked.protected_delivery_id || linked.status === "completed") return { id: String(linked.id), automatic: !onRequest,delivered:linked.status==="completed",onRequest };
+  if (onRequest) return {id:String(linked.id),automatic:false,delivered:false,onRequest};
   const { businessToday } = await import("@/lib/stock/duration");
   const stock = await (await import("@/lib/stock/stock.server")).listStock(null);
   const item = (await import("./order-stock-match")).matchOrderStock(service, stock, businessToday());
   // Do not guess between full accounts and profiles; the admin can choose in the existing order flow.
-  if (!item) return { id: String(linked.id), automatic: false,delivered:false };
+  if (!item) return { id: String(linked.id), automatic: false,delivered:false,onRequest };
   const ds = await import("@/lib/deliveries/deliveries.server");
   const result = await cyber.assignStockToOrder({ orderId: String(linked.id), stockItemId: item.id, withPassword: true, accessPassword: ds.randomToken().slice(0,12), expiresAt: new Date(Date.now()+7*86400000).toISOString(), maxViews: null, notes: "", salePrice: order.total, attachment: null });
   const after=await db.from("cyberdocs_orders").select("status").eq("id",linked.id).maybeSingle();
-  return { id: String(linked.id), automatic: !result.completionError, delivered:after.data?.status==="completed" };
+  return { id: String(linked.id), automatic: !result.completionError, delivered:after.data?.status==="completed",onRequest };
 });

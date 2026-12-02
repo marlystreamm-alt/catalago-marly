@@ -8,7 +8,7 @@ import { transferReferenceMessage } from "@/lib/workspace/model";
 import { getSavedCode } from "@/lib/notify/client";
 import { copyText } from "@/lib/browser/clipboard";
 import { money, phoneNumber } from "@/lib/workspace/model";
-import { isOnRequestMessage } from "@/lib/catalog/on-request";
+import { isOnRequestOrder } from "@/lib/catalog/on-request";
 
 const format = (date: string) => new Date(date).toLocaleString("es-MX");
 const err = (e: unknown) => e instanceof Error ? e.message : "Ocurrió un error";
@@ -20,7 +20,7 @@ export function WebOrders({ onOpenOrder, onRequestOnly=false,stage="all", render
   const [tab, setTab] = useState<"paid" | "requests">(stage==="orders"||onRequestOnly?"requests":"paid");
   const [editing, setEditing] = useState(""), [name, setName] = useState(""), [phone, setPhone] = useState("");
   const code = getSavedCode();
-  const requests=data?.requests.filter(r=>stage==="orders"?r.status==="nuevo"&&!r.linkedId:stage==="deliveries"?false:isOnRequestMessage(r.message)===onRequestOnly) || [];
+  const requests=data?.requests.filter(r=>stage==="orders"?r.status==="nuevo"&&!r.linkedId:stage==="deliveries"?false:isOnRequestOrder(r)===onRequestOnly) || [];
   const refresh = useCallback(async () => {
     try { setData(await webOrderList({ data: { code } })); setError(""); }
     catch (e) { setError(err(e)); }
@@ -44,13 +44,17 @@ export function WebOrders({ onOpenOrder, onRequestOnly=false,stage="all", render
           <Button size="sm" variant="ghost" disabled={busy || o.acknowledged} onClick={() => void run(async () => { await webAcknowledgePaid({ data: { code, id: o.id } }); toast.success("Aviso atendido"); })}>{o.acknowledged ? "Aviso atendido" : "Marcar aviso atendido"}</Button>
         </div>
       </article>}));
-  const requestRows:WebOrderRow[] = requests.map(o => ({id:o.id,createdAt:o.createdAt,search:[o.id,o.serviceName,o.message,"Tienda web"].join(" "),content:<article key={o.id} className="rounded-xl border bg-card p-3 space-y-2">
-        <div className="flex flex-wrap justify-between gap-2"><h3 className="font-bold">{o.serviceName}</h3><Badge variant="secondary">{o.linkedStatus === "completed" ? "Entregado" : o.linkedId ? "En proceso" : o.status === "atendido" ? "Atendido" : o.paidWithBalance ? "Pagado con saldo" : "Pendiente de pago"}</Badge></div>
+  const requestRows:WebOrderRow[] = requests.map(o => {
+    const client = /^Cliente:\s*(.+)$/im.exec(o.message)?.[1]?.trim() || "";
+    const whatsapp = /^WhatsApp del cliente:\s*(.+)$/im.exec(o.message)?.[1]?.trim() || "";
+    return {id:o.id,createdAt:o.createdAt,platform:o.serviceName,client,whatsapp,amount:o.total,search:[o.id,o.serviceName,o.message,"Tienda web"].join(" "),content:<article key={o.id} className="rounded-xl border bg-card p-3 space-y-2">
+        <div className="flex flex-wrap justify-between gap-2"><h3 className="font-bold">{o.serviceName}</h3><Badge variant="outline">{isOnRequestOrder(o) ? "Por encargo" : "Pedido de catálogo"}</Badge><Badge variant="secondary">{o.linkedStatus === "completed" ? "Entregado" : o.linkedId ? "En proceso" : o.status === "atendido" ? "Atendido" : o.paidWithBalance ? "Pagado con saldo" : "Pendiente de pago"}</Badge></div>
         <p className="text-xs text-muted-foreground">Tienda web · {o.catalogName} · {format(o.createdAt)} · {money(o.total)}</p><p className="text-xs whitespace-pre-wrap break-words">{o.message}</p>
         {o.linkedId ? <Button size="sm" onClick={() => onOpenOrder(o.linkedId!)}>Abrir entrega</Button> : o.status === "nuevo" ? <>
-          {editing === o.id ? <div className="space-y-2"><label className="text-xs font-semibold">Comprador</label><Input value={name} onChange={e => setName(e.target.value)} placeholder="Nombre del comprador"/><Input value={phone} onChange={e => setPhone(e.target.value)} placeholder="WhatsApp del comprador" inputMode="tel"/><Button size="sm" disabled={busy || !name.trim() || !phone.trim()} onClick={() => { if (!o.paidWithBalance && !confirm(`¿Confirmas que verificaste el pago de ${money(o.total)}? Se asignará una cuenta si hay una coincidencia segura.`)) return; void run(async () => { const r = await webPrepareCatalog({ data: { code, id: o.id, name, whatsapp: phone, confirmedPayment: true, protected: true } }); toast.success(r.delivered ? "Pedido entregado" : r.automatic ? "Entrega preparada" : "Pedido guardado; selecciona la cuenta adecuada"); onOpenOrder(r.id, r.delivered, r.automatic); }); }}>{o.paidWithBalance ? "Preparar entrega" : "Confirmar pago y preparar entrega"}</Button><Button size="sm" variant="ghost" onClick={() => setEditing("")}>Cancelar</Button></div> : <Button size="sm" variant="outline" onClick={() => { setEditing(o.id); setName(/^Cliente:\s*(.+)$/im.exec(o.message)?.[1]?.trim() || ""); setPhone(/^WhatsApp del cliente:\s*(.+)$/im.exec(o.message)?.[1]?.trim() || ""); }}>Preparar entrega</Button>}
+          {editing === o.id ? <div className="space-y-2"><label className="text-xs font-semibold">Comprador</label><Input value={name} onChange={e => setName(e.target.value)} placeholder="Nombre del comprador"/><Input value={phone} onChange={e => setPhone(e.target.value)} placeholder="WhatsApp del comprador" inputMode="tel"/><Button size="sm" disabled={busy || !name.trim() || !phone.trim()} onClick={() => { if (!o.paidWithBalance && !confirm(`¿Confirmas que verificaste el pago de ${money(o.total)}? ${isOnRequestOrder(o) ? "Se preparará el encargo sin tomar del inventario." : "Se asignará una cuenta si hay una coincidencia segura."}`)) return; void run(async () => { const r = await webPrepareCatalog({ data: { code, id: o.id, name, whatsapp: phone, confirmedPayment: true, protected: true } }); toast.success(r.delivered ? "Pedido entregado" : r.automatic ? "Entrega preparada" : r.onRequest ? "Encargo guardado; registra la entrega cuando esté lista" : "Pedido guardado; selecciona la cuenta adecuada"); onOpenOrder(r.id, r.delivered, r.automatic); }); }}>{o.paidWithBalance ? "Preparar entrega" : "Confirmar pago y preparar entrega"}</Button><Button size="sm" variant="ghost" onClick={() => setEditing("")}>Cancelar</Button></div> : <Button size="sm" variant="outline" onClick={() => { setEditing(o.id); setName(client); setPhone(whatsapp); }}>Preparar entrega</Button>}
         </> : null}
-      </article>}));
+      </article>};
+  });
   const rows=tab==="paid"?paidRows:requestRows;
   if(renderRows)return renderRows(rows,refresh,error);
   if (stage === "orders" && data && !error && requests.length === 0) return null;
