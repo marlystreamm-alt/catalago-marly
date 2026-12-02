@@ -89,11 +89,15 @@ export function exportRows(rows: Record<string, unknown>[], name: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+type ManualContact = { name: string; email: string; whatsapp: string };
+
 function OrderClientField({
-  clients, value, onChange,
+  clients, value, contact, onContact, onChange,
 }: {
   clients: OpsRecord[];
   value: string;
+  contact: ManualContact | null;
+  onContact: (contact: ManualContact | null) => void;
   onChange: (id: string) => void;
 }) {
   const [search, setSearch] = useState("");
@@ -103,6 +107,7 @@ function OrderClientField({
   const matches = clients.filter(client =>
     !query ||
     client.title.toLowerCase().includes(query) ||
+    Boolean(client.clientReference?.toLowerCase().includes(query)) ||
     Boolean(phoneQuery && phoneNumber(client.data.whatsapp || "").includes(phoneQuery)),
   );
 
@@ -111,17 +116,22 @@ function OrderClientField({
 
   return (
     <div className="seller-field">
-      <Label htmlFor="order-client-search">Cliente</Label>
+      <Label htmlFor="order-client-search">Buscar cliente registrado</Label>
       <Input id="order-client-search" type="search" value={search}
-        placeholder="Nombre o WhatsApp" onChange={e => setSearch(e.target.value)} />
-      <select aria-label="Elegir cliente del pedido" value={value} onChange={e => onChange(e.target.value)}>
-        <option value="">Seleccionar cliente</option>
+        placeholder="Nombre, WhatsApp o referencia" onChange={e => setSearch(e.target.value)} />
+      <select aria-label="Elegir cliente del pedido" value={contact ? "manual" : value} onChange={e => {
+        const manual = e.target.value === "manual";
+        onContact(manual ? { name: "", email: "", whatsapp: "" } : null);
+        onChange(manual ? "" : e.target.value);
+      }}>
+        <option value="">Sin cliente asignado</option>
+        <option value="manual">Registrar cliente manualmente</option>
         {value && !selected && (
           <option value={value}>Cliente vinculado</option>
         )}
         {choices.map(client => (
           <option key={client.id} value={client.id}>
-            {client.title}{client.data.whatsapp ? ` · ${client.data.whatsapp}` : ""}
+            {client.title}{client.data.whatsapp ? ` · ${client.data.whatsapp}` : ""}{client.clientReference ? ` · ${client.clientReference}` : ""}
           </option>
         ))}
       </select>
@@ -130,6 +140,31 @@ function OrderClientField({
           No se encontraron clientes.
         </p>
       )}
+      {contact && <>
+        <Label htmlFor="order-contact-name">Nombre (opcional)</Label>
+        <Input id="order-contact-name" value={contact.name} maxLength={160}
+          onChange={e => onContact({ ...contact, name: e.target.value })} />
+        <Label htmlFor="order-contact-email">Correo electrónico (opcional)</Label>
+        <Input id="order-contact-email" type="email" value={contact.email} maxLength={254}
+          onChange={e => onContact({ ...contact, email: e.target.value })} />
+        <span>WhatsApp (obligatorio)</span>
+        <ContactPhoneInput value={contact.whatsapp} onChange={whatsapp => {
+          const matches = validWhatsApp(whatsapp)
+            ? clients.filter(c => phoneNumber(c.data.whatsapp || "") === phoneNumber(whatsapp))
+            : [];
+          if (matches.length === 1) {
+            onChange(matches[0].id);
+            onContact(null);
+            setSearch("");
+          } else {
+            if (matches.length > 1) {
+              setSearch(whatsapp);
+              toast.info("Hay varios clientes con ese WhatsApp. Selecciona el nombre correcto.");
+            }
+            onContact({ ...contact, whatsapp });
+          }
+        }} />
+      </>}
     </div>
   );
 }
@@ -168,6 +203,7 @@ export function ResourcePanel({
   const [opened, setOpened] = useState(false);
   const [title, setTitle] = useState("");
   const [status, setStatus] = useState(def.statuses[0]);
+  const [manualContact, setManualContact] = useState<ManualContact | null>(null);
   const [payload, setPayload] = useState<Payload>({});
   const [busy, setBusy] = useState(false);
   const [player, setPlayer] = useState("");
@@ -188,6 +224,7 @@ export function ResourcePanel({
   );
   const fresh = () => {
     setEditing(null);
+    setManualContact(module === "requests" ? { name: "", email: "", whatsapp: "" } : null);
     setTitle("");
     setStatus(def.statuses[0]);
     setPayload({});
@@ -198,6 +235,7 @@ export function ResourcePanel({
     try {
       const full = await opsGet({ data: { code: getSavedCode(), id: r.id } });
       setEditing(full);
+      setManualContact(null);
       setTitle(full.title);
       setStatus(full.status);
       setPayload(module === "reports" && !full.data.platform ? { ...full.data, platform: full.title } : full.data);
@@ -456,6 +494,10 @@ export function ResourcePanel({
             className="space-y-3"
             onSubmit={async (e) => {
               e.preventDefault();
+              if (module === "requests" && manualContact && validWhatsApp(manualContact.whatsapp) &&
+                  clients.filter(c => phoneNumber(c.data.whatsapp || "") === phoneNumber(manualContact.whatsapp)).length > 1) {
+                return toast.error("Selecciona el cliente correcto antes de guardar el pedido.");
+              }
               setBusy(true);
               try {
                 await opsSave({
@@ -463,6 +505,7 @@ export function ResourcePanel({
                     code: getSavedCode(),
                     ...(editing ? { id: editing.id, version: editing.version } : {}),
                     module,
+                    ...(module === "requests" && manualContact ? { manualContact } : {}),
                     title,
                     status,
                     payload,
@@ -500,6 +543,7 @@ export function ResourcePanel({
             </label>}
             {def.fields.map((f) => module === "requests" && f.key === "clientId" ? (
               <OrderClientField key={f.key} clients={clients} value={payload.clientId || ""}
+                contact={manualContact} onContact={setManualContact}
                 onChange={clientId => setPayload(p => ({ ...p, clientId }))} />
             ) : (
               <label className="seller-field" key={f.key}>

@@ -43,6 +43,11 @@ export const opsSave = createServerFn({ method: "POST" })
         title: z.string().trim().min(1).max(160),
         status: z.string().max(40),
         payload,
+        manualContact: z.object({
+          name: z.string().trim().max(160),
+          email: z.union([z.literal(""), z.string().trim().email().max(254)]),
+          whatsapp: z.string().trim().min(1).max(25),
+        }).optional(),
       })
       .parse(v),
   )
@@ -96,6 +101,16 @@ export const opsSave = createServerFn({ method: "POST" })
         all.some((r) => r.id !== data.id && r.data.code.toLowerCase() === clean.code.toLowerCase())
       )
         throw new Error("Ese código ya existe");
+    }
+    if (data.manualContact) {
+      if (data.module !== "requests" || clean.clientId) throw new Error("Revisa el cliente del pedido");
+      const { rememberOrderClient, normalizedClientPhone } = await import("@/lib/customer/remember-client.server");
+      const { name, whatsapp, email } = data.manualContact;
+      const phone = normalizedClientPhone(whatsapp);
+      if (!phone) throw new Error("Escribe un número de WhatsApp válido con lada");
+      const clientId = await rememberOrderClient(name || phone, phone, email);
+      if (!clientId) throw new Error("No se pudo vincular al cliente");
+      clean.clientId = clientId;
     }
     if (clean.clientId) {
       const client = await s.readRecord(clean.clientId);
