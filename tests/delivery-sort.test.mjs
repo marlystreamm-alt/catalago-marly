@@ -18,10 +18,16 @@ test("deliveries use Monterrey dates, oldest first, with unknown dates last",()=
 test("inventory combines manual entries and stock without a separate history and exposes combos",async()=>{
   const [workspace,insights]=await Promise.all(["seller-workspace.tsx","insights-panels.tsx"].map(name=>readFile(new URL(`../src/components/workspace/${name}`,import.meta.url),"utf8")));
   assert.doesNotMatch(workspace,/Historial de servicios manuales|Productos, precios y combos/);
-  assert.match(workspace,/\['stock','Stock'\],\['deliveries','Entregas'\],\['vigencias','Vigencias'\]/);
-  assert.match(workspace,/grid grid-cols-3 gap-1\.5/);
+  assert.match(workspace,/\['stock','Stock'\],\['deliveries','Entregas y vigencias'\]/);
+  assert.match(workspace,/grid grid-cols-2 gap-1\.5/);
   assert.match(workspace,/onClick=\{\(\)=>changeInventoryView\("combos"\)\}/);
   assert.match(workspace,/inventoryView==="combos"\?<StockComboPlanner/);
   assert.match(insights,/!representedManual.has\(record.id\)/);
   assert.match(insights,/deliveryOrder === "oldest" \? 1 : -1/);
+  assert.match(insights,/countdownText\(r\.expiresOn\)/);
+  assert.equal((insights.match(/countdownText\(r\.expiresOn\)/g)||[]).length,1);
+  assert.match(insights,/phoneMatches\.length===1/);
+  assert.match(insights,/!r\.parentStockId \? root\?\.clientWhatsapp : ""/);
+  assert.match(insights,/resellerComplete=client\?\.priceTier==="reseller"/);
+  assert.doesNotMatch(insights,/Datos de entrega, acceso y perfiles/);
 });
