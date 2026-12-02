@@ -74,6 +74,10 @@ async function fileToDataUrl(file: File) {
   });
 }
 
+function generateAccessPassword() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join("");
+}
+
 export function ProtectedDeliveriesDialog({embedded=false}:{embedded?:boolean}={}) {
   const [open, setOpen] = useState(embedded);
   const [busy, setBusy] = useState(false);
@@ -98,7 +102,7 @@ export function ProtectedDeliveriesDialog({embedded=false}:{embedded?:boolean}={
   const [notes, setNotes] = useState("");
   const [images, setImages] = useState<string[]>([]);
   const [attachment, setAttachment] = useState<DeliveryAttachment | null>(null);
-  const [duration, setDuration] = useState(24);
+  const [duration, setDuration] = useState(7);
   const [unit, setUnit] = useState<"minutes" | "hours" | "days">("days");
   const [maxViews, setMaxViews] = useState("0");
   const [historyId, setHistoryId] = useState<string | null>(null);
@@ -129,7 +133,7 @@ export function ProtectedDeliveriesDialog({embedded=false}:{embedded?:boolean}={
   const reset = () => {
     setPlatform(""); setClient(""); setWhatsapp(""); setUsername(""); setPassword(""); setLink(""); setPanelUsername(""); setPanelPassword(""); setPlatformMessage(DEFAULT_PLATFORM_MESSAGE); setPasswordMessage(DEFAULT_PASSWORD_MESSAGE);
     setProtectWithPassword(true); setAccessPassword(""); setConfirmAccessPassword(""); setShowAccessPassword(false); setShowConfirmAccessPassword(false);
-    setNotes(""); setImages([]); setAttachment(null); setDuration(24); setUnit("days"); setMaxViews("0"); setShowForm(false);
+    setNotes(""); setImages([]); setAttachment(null); setDuration(7); setUnit("days"); setMaxViews("0"); setShowForm(false);
   };
 
   const addPhotos = async (files: FileList | null, target: "create" | "edit") => {
@@ -252,7 +256,7 @@ export function ProtectedDeliveriesDialog({embedded=false}:{embedded?:boolean}={
           <div className="sm:col-span-2"><Label>Mensaje para mandar la contraseña por WhatsApp</Label><Textarea value={passwordMessage} onChange={(e) => setPasswordMessage(e.target.value)} /><p className="mt-1 text-[11px] text-muted-foreground">Puedes usar: {`{cliente}`}, {`{plataforma}`} y {`{contraseña}`}.</p></div>
           <div className="sm:col-span-2 flex items-center justify-between rounded-xl border p-3"><div><p className="text-sm font-semibold">Proteger con contraseña</p><p className="text-xs text-muted-foreground">Opcional. Si se apaga, confirmarás el envío sin contraseña antes de crearla.</p></div><Switch checked={protectWithPassword} onCheckedChange={setProtectWithPassword} /></div>
           {protectWithPassword ? <><div><Label>Contraseña de protección</Label><div className="relative"><Input type={showAccessPassword ? "text" : "password"} value={accessPassword} onChange={(e) => setAccessPassword(e.target.value)} className="pr-10" placeholder="Mínimo 4 caracteres" /><Button type="button" size="icon" variant="ghost" className="absolute right-1 top-1/2 size-8 -translate-y-1/2" onClick={() => setShowAccessPassword((v) => !v)}>{showAccessPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</Button></div></div>
-          <div><Label>Confirmar contraseña</Label><div className="relative"><Input type={showConfirmAccessPassword ? "text" : "password"} value={confirmAccessPassword} onChange={(e) => setConfirmAccessPassword(e.target.value)} className={accessPassword && confirmAccessPassword && accessPassword !== confirmAccessPassword ? "border-destructive pr-10" : "pr-10"} /><Button type="button" size="icon" variant="ghost" className="absolute right-1 top-1/2 size-8 -translate-y-1/2" onClick={() => setShowConfirmAccessPassword((v) => !v)}>{showConfirmAccessPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</Button></div>{accessPassword && confirmAccessPassword && accessPassword !== confirmAccessPassword ? <p className="mt-1 text-xs font-medium text-destructive">Las contraseñas no coinciden.</p> : null}</div></> : null}
+          <div><Button type="button" variant="outline" size="sm" onClick={() => { const value = generateAccessPassword(); setAccessPassword(value); setConfirmAccessPassword(value); }}>Generar nueva contraseña</Button><Label>Confirmar contraseña</Label><div className="relative"><Input type={showConfirmAccessPassword ? "text" : "password"} value={confirmAccessPassword} onChange={(e) => setConfirmAccessPassword(e.target.value)} className={accessPassword && confirmAccessPassword && accessPassword !== confirmAccessPassword ? "border-destructive pr-10" : "pr-10"} /><Button type="button" size="icon" variant="ghost" className="absolute right-1 top-1/2 size-8 -translate-y-1/2" onClick={() => setShowConfirmAccessPassword((v) => !v)}>{showConfirmAccessPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</Button></div>{accessPassword && confirmAccessPassword && accessPassword !== confirmAccessPassword ? <p className="mt-1 text-xs font-medium text-destructive">Las contraseñas no coinciden.</p> : null}</div></> : null}
           <div><Label>Vigencia</Label><div className="flex gap-2"><Input type="number" min={1} value={duration} onChange={(e) => setDuration(Number(e.target.value) || 1)} /><Select value={unit} onValueChange={(v) => setUnit(v as typeof unit)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="minutes">Minutos</SelectItem><SelectItem value="hours">Horas</SelectItem><SelectItem value="days">Días</SelectItem></SelectContent></Select></div></div>
           <div><Label>Límite de accesos</Label><Input type="number" min={0} max={1000} value={maxViews} onChange={(e) => setMaxViews(e.target.value)} placeholder="0 = sin límite" /><p className="mt-1 text-[11px] text-muted-foreground">Puedes cambiarlo manualmente después, aunque el límite ya se haya alcanzado.</p></div>
           <div className="sm:col-span-2"><Label>Notas</Label><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Instrucciones para el cliente" /></div>
