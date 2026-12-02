@@ -84,12 +84,25 @@ export function exportRows(rows: Record<string, unknown>[], name: string) {
     [columns, ...rows.map((r) => columns.map((k) => r[k]))]
       .map((r) => r.map(cell).join(","))
       .join("\r\n");
-  const url = URL.createObjectURL(new Blob([body], { type: "text/csv;charset=utf-8" }));
+  const filename = `${name}.csv`;
+  const file = new File([body], filename, { type: "text/csv;charset=utf-8" });
+  if (typeof navigator.share === "function" && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+    void navigator.share({ files: [file], title: filename }).catch((error: unknown) => {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        toast.error("No se pudo compartir el archivo CSV");
+      }
+    });
+    return;
+  }
+  const url = URL.createObjectURL(file);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${name}.csv`;
+  a.download = filename;
+  a.style.display = "none";
+  document.body.appendChild(a);
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 type ManualContact = { name: string; email: string; whatsapp: string };
 
