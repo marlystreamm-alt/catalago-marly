@@ -117,14 +117,16 @@ export const stockAdminNoRenewal=createServerFn({method:"POST"})
   .handler(async({data})=>{
     await adminGate(data.code);
     const srv=await import("./stock.server");
-    const current=(await srv.listStock(null)).find(item=>item.id===data.id);
+    const items=await srv.listStock(null);
+    const current=items.find(item=>item.id===data.id);
     if(!current||current.updatedAt!==data.version)throw new Error("La cuenta cambió. Actualiza la lista.");
     if(!["assigned","expiring","expired","review"].includes(current.status))throw new Error("La cuenta ya no está asignada. Actualiza la lista.");
-    if(current.providerExpiresOn&&current.providerExpiresOn>businessToday()){
+    const providerExpiresOn=current.providerExpiresOn||(current.parentStockId?items.find(item=>item.id===current.parentStockId)?.providerExpiresOn:null);
+    if(providerExpiresOn&&providerExpiresOn>businessToday()){
       await srv.reviewStock(data.id,null,data.version,"nonrenewal");
       const reviewed=(await srv.listStock(null)).find(item=>item.id===data.id);
       if(!reviewed||!["expired","review"].includes(reviewed.status))throw new Error("La cuenta cambió. Actualiza la lista.");
-      await srv.verifyStockUnit(data.id,reviewed.updatedAt,true,current.providerExpiresOn);
+      await srv.verifyStockUnit(data.id,reviewed.updatedAt,true,providerExpiresOn);
       return {released:true as const};
     }
     await srv.verifyStockUnit(data.id,data.version,false);
