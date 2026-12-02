@@ -1,4 +1,4 @@
-import { validateRequestText, type ProductRequirements, type RequestAttachment } from "./product-requirements";
+import { allowedRequestAttachmentTypes, validateRequestText, type ProductRequirements, type RequestAttachment } from "./product-requirements";
 
 const signatures = {
   "application/pdf": /^255044462d/,
@@ -16,8 +16,9 @@ export function validateConfiguredRequest(config: ProductRequirements, values: R
       if (field.required) throw new Error(`Completa el campo «${field.label}».`);
       continue;
     }
-    if (field.type === "pdf" || field.type === "image") {
-      if (typeof value === "string" || (field.type === "pdf") !== (value.type === "application/pdf")) {
+    const allowedTypes = allowedRequestAttachmentTypes(field.type);
+    if (allowedTypes) {
+      if (typeof value === "string" || !allowedTypes.includes(value.type)) {
         throw new Error(`Selecciona un archivo válido para «${field.label}».`);
       }
       const prefix = `data:${value.type};base64,`;

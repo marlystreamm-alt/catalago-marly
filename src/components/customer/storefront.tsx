@@ -1,3 +1,4 @@
+import { allowedRequestAttachmentTypes } from "@/lib/customer/product-requirements";
 import { fileToAttachment } from "@/lib/deliveries/read-attachment";
 import { compareCatalogProducts, platformFamily } from "@/lib/stock/master-products";
 import { useEffect,useState } from "react";
@@ -125,17 +126,20 @@ export function Storefront({embedded=false,onSelect,onPurchase,preview=false}:{e
               <h3 className="text-xs font-bold text-primary">Contacto</h3>
               {[...(streamingRequest||actaRequest?[]:[["name","Nombre","text"]]),...(isProcedure||streamingRequest?[]:[["email","Correo para activar el servicio","email"]]),["phone","WhatsApp de contacto","tel"]].map(([key,label,type])=><label key={key} className="block text-xs font-semibold">{label}<input name={key} type={type} required className={inputStyle}/></label>)}
             </div>}
-            {configured?.fields.map(field => <label key={field.id} className="block text-xs font-semibold">
+            {configured?.fields.map(field => {
+              const accept = allowedRequestAttachmentTypes(field.type)?.join(",");
+              return <label key={field.id} className="block text-xs font-semibold">
               {field.label}{!field.required && <span className="font-normal text-muted-foreground"> (opcional)</span>}
               {field.type === "observations" ?
                 <textarea name={field.id} required={field.required} maxLength={400} rows={3} className={inputStyle}/> :
                 <input name={field.id} required={field.required} className={inputStyle}
-                  type={field.type === "pdf" || field.type === "image" ? "file" : field.type === "email" ? "email" : "text"}
+                  type={accept ? "file" : field.type === "email" ? "email" : "text"}
                   maxLength={field.type === "curp" ? 18 : field.type === "rfc" ? 13 : field.type === "nss" ? 11 : 400}
                   inputMode={field.type === "nss" ? "numeric" : undefined}
                   autoComplete={field.type === "email" ? "email" : "off"}
-                  accept={field.type === "pdf" ? "application/pdf" : field.type === "image" ? "image/jpeg,image/png,image/webp" : undefined}/>}
-            </label>)}
+                  accept={accept}/>}
+            </label>;
+            })}
             {structuredFields&&<fieldset className="space-y-2">
               <legend className="mb-1 text-xs font-bold text-primary">Datos del trámite</legend>
               {fiscalVariant(selected.name)&&<p className="rounded-lg bg-primary/10 px-2.5 py-2 text-xs text-foreground">{fiscalVariant(selected.name)==="Con constancia previa"?"Ten a mano una constancia de situación fiscal anterior para consultar el IDCIF.":"No necesitas una constancia anterior. Ingresa el RFC y la CURP del titular."}</p>}
