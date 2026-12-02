@@ -98,6 +98,7 @@ export const DEFINITIONS: Record<
       { key: "whatsapp", label: "WhatsApp" },
       { key: "platform", label: "Plataformas" },
       { key: "cost", label: "Costo de referencia", type: "number" },
+      { key: "credit", label: "Saldo a favor del proveedor (MXN)", type: "number" },
       { key: "notes", label: "Condiciones / garantía", type: "textarea" },
     ],
     statuses: ["active", "inactive"],

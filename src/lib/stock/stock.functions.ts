@@ -110,3 +110,10 @@ export const stockAdminVerifyUnit=createServerFn({method:"POST"}).validator((d:u
   await adminGate(data.code);
   return (await import("./stock.server")).verifyStockUnit(data.id,data.version,data.active,data.expiresOn);
 });
+
+export const stockAdminMarkProviderSupport = createServerFn({ method: "POST" })
+  .validator((data: unknown) => z.object({ code, id: z.string().uuid(), version: z.string().min(1).max(100) }).parse(data))
+  .handler(async ({ data }) => {
+    await adminGate(data.code);
+    return (await import("./stock.server")).markProviderSupport(data.id, data.version);
+  });

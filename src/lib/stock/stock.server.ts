@@ -165,3 +165,13 @@ export async function verifyStockFamily(root: string, members: {id:string;versio
   if (result.error) throw new Error(result.error.message);
   return {ok:true};
 }
+
+export async function markProviderSupport(id: string, version: string) {
+ const db=await admin();
+ const result=await db.from("stock_items").update({status:"provider_replacement",updated_at:new Date().toISOString()})
+   .eq("id",id).eq("updated_at",version).is("business_id",null)
+   .in("status",["assigned","expiring","expired"]).select("id").maybeSingle();
+ if(result.error||!result.data)throw new Error("La cuenta cambió o ya está en soporte. Actualiza la lista.");
+ await logStockHistory(id,null,"soporte proveedor","Registrado el "+businessToday());
+ return {ok:true as const};
+}
