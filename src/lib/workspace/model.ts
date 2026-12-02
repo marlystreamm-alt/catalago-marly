@@ -14,6 +14,11 @@ export const MODULES = [
 ] as const;
 export type Module = (typeof MODULES)[number];
 export type Payload = Record<string, string>;
+
+export function isActaOrder(product: string) {
+  return /\bactas?\b/i.test(product.trim());
+}
+
 export type OpsRecord = {
   id: string;
   module: Module;

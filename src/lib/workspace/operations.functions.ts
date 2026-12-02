@@ -85,6 +85,7 @@ export const opsSave = createServerFn({ method: "POST" })
       "attachment",
       "filename",
       "filetype",
+      ...(data.module === "requests" ? ["privateRequestDetails"] : []),
     ]);
     const clean: Payload = {};
     for (const [key, v] of Object.entries(data.payload)) if (fields.has(key)) clean[key] = v;
@@ -233,7 +234,11 @@ export const portalLoad = createServerFn({ method: "POST" })
       ...s.totals(entries),
       entries: entries.slice(0, 50),
       records: [...own, ...shared].map((r) => {
-        const { attachment, ...metadata } = r.data;
+        const { attachment, privateRequestDetails, ...metadata } = r.data;
+        if (r.module === "requests") {
+          delete metadata.filename;
+          delete metadata.filetype;
+        }
         return r.module === "codes" &&
           (r.status !== "active" || Date.parse(r.data.expiresAt) <= now)
           ? { ...r, data: { ...metadata, value: "" }, status: "expired" }

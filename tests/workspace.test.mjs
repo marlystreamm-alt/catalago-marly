@@ -24,3 +24,36 @@ test('calendar-month expiry clamps month ends and leap years',()=>{assert.equal(
 test('WhatsApp links normalize local and legacy Mexican phone formats',()=>{assert.equal(model.phoneNumber('844 385 2364'),'528443852364');assert.equal(model.phoneNumber('+52 844 385 2364'),'528443852364');assert.equal(model.phoneNumber('+52 1 844 385 2364'),'528443852364');});
 test('document lists omit file bytes and downloads recheck ownership and expiry',async()=>{const s=fixture();const own={id:crypto.randomUUID(),module:'documents',status:'active',title:'Own file',data:{clientId:s.client.id,attachment:'data:application/pdf;base64,Zml4dHVyZQ==',filename:'fixture.pdf'}};const other={...own,id:crypto.randomUUID(),data:{...own.data,clientId:crypto.randomUUID()}};s.rows.push(own,other);const list=await api.portalLoad({data:portalData(s)});assert.equal(list.records.find(r=>r.id===own.id).data.attachment,undefined);const file=await api.portalDocument({data:{...portalData(s),documentId:own.id}});assert.equal(file.attachment,own.data.attachment);await assert.rejects(api.portalDocument({data:{...portalData(s),documentId:other.id}}),/no disponible/);own.data.expiresAt='2000-01-01T00:00:00Z';await assert.rejects(api.portalDocument({data:{...portalData(s),documentId:own.id}}),/no disponible/);});
 test('clients with outstanding balances cannot be archived and lose access to their funds',async()=>{const s=fixture();s.entries.push({client_id:s.client.id,amount_cents:1000});await assert.rejects(api.opsArchive({data:{code:'ma2s_valid',id:s.client.id,version:1}}),/Primero salda/);assert.equal(s.writes.length,0);});
+
+test('acta requests persist the product, private CURP and attachment without exposing them to the client portal', async () => {
+  const s = fixture();
+  const product = 'Acta de nacimiento';
+  const privateRequestDetails = 'CURP SINTÉTICO DE PRUEBA';
+  const attachment = 'data:application/pdf;base64,JVBERi0xLjc=';
+  const filename = 'prueba.pdf';
+  assert.equal(model.isActaOrder(product), true);
+  assert.equal(model.isActaOrder('ACTAS certificadas'), true);
+  assert.equal(model.isActaOrder('Netflix'), false);
+  const order = await api.opsSave({data: {
+    code: 'ma2s_valid', module: 'requests', title: product, status: 'pending',
+    payload: {platform: product, clientId: s.client.id, privateRequestDetails, attachment, filename, filetype: 'application/pdf'},
+  }});
+  s.rows.push(order);
+  assert.equal(order.title, order.data.platform);
+  const reopen = await api.opsGet({data: {code: 'ma2s_valid', id: order.id}});
+  assert.equal(reopen.data.privateRequestDetails, privateRequestDetails);
+  assert.equal(reopen.data.attachment, attachment);
+  const dashboard = await api.opsLoad({data: {code: 'ma2s_valid'}});
+  assert.equal(dashboard.records.find(r => r.id === order.id).data.attachment, undefined);
+  const portal = await api.portalLoad({data: portalData(s)});
+  const publicOrder = portal.records.find(r => r.id === order.id);
+  assert.equal(publicOrder.title, product);
+  for (const field of ['privateRequestDetails', 'attachment', 'filename', 'filetype']) {
+    assert.equal(publicOrder.data[field], undefined);
+  }
+  await assert.rejects(api.portalDocument({data: {...portalData(s), documentId: order.id}}), /no disponible/);
+  await assert.rejects(api.opsSave({data: {
+    code: 'ma2s_valid', module: 'requests', title: product, status: 'pending',
+    payload: {platform: product, attachment: 'data:text/html;base64,PGgxPg=='},
+  }}), /Adjunta PDF o imagen/);
+});

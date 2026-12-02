@@ -35,6 +35,7 @@ import {
   youtubeId,
   phoneNumber,
   validWhatsApp,
+  isActaOrder,
   type Module,
   type OpsRecord,
   type Payload,
@@ -93,13 +94,14 @@ export function exportRows(rows: Record<string, unknown>[], name: string) {
 type ManualContact = { name: string; email: string; whatsapp: string };
 
 function OrderClientField({
-  clients, value, contact, onContact, onChange,
+  clients, value, contact, onContact, onChange, hideEmail,
 }: {
   clients: OpsRecord[];
   value: string;
   contact: ManualContact | null;
   onContact: (contact: ManualContact | null) => void;
   onChange: (id: string) => void;
+  hideEmail: boolean;
 }) {
   const [search, setSearch] = useState("");
   const query = search.trim().toLowerCase();
@@ -145,9 +147,11 @@ function OrderClientField({
         <Label htmlFor="order-contact-name">Nombre (opcional)</Label>
         <Input id="order-contact-name" value={contact.name} maxLength={160}
           onChange={e => onContact({ ...contact, name: e.target.value })} />
+        {!hideEmail && <>
         <Label htmlFor="order-contact-email">Correo electrónico (opcional)</Label>
         <Input id="order-contact-email" type="email" value={contact.email} maxLength={254}
           onChange={e => onContact({ ...contact, email: e.target.value })} />
+        </>}
         <span>WhatsApp (obligatorio)</span>
         <ContactPhoneInput value={contact.whatsapp} onChange={whatsapp => {
           const matches = validWhatsApp(whatsapp)
@@ -207,6 +211,9 @@ export function ResourcePanel({
   const [manualContact, setManualContact] = useState<ManualContact | null>(null);
   const [payload, setPayload] = useState<Payload>({});
   const [busy, setBusy] = useState(false);
+  const [readingOrderFile, setReadingOrderFile] = useState(false);
+  const orderFileInput = useRef<HTMLInputElement>(null);
+  const isActa = module === "requests" && isActaOrder(title);
   const [player, setPlayer] = useState("");
   const clients = records.filter((r) => r.module === "clients");
   const names = new Map(clients.map((c) => [c.id, c.title]));
@@ -237,7 +244,7 @@ export function ResourcePanel({
       const full = await opsGet({ data: { code: getSavedCode(), id: r.id } });
       setEditing(full);
       setManualContact(null);
-      setTitle(full.title);
+      setTitle(module === "requests" ? full.data.platform || full.title : full.title);
       setStatus(full.status);
       setPayload(module === "reports" && !full.data.platform ? { ...full.data, platform: full.title } : full.data);
       setOpened(true);
@@ -331,6 +338,15 @@ export function ResourcePanel({
                     {module === "requests" && f.key === "deliveryUrl" ? <div><Button type="button" size="sm" variant="outline" onClick={async()=>{await copyText(r.data[f.key]);toast.success("Enlace copiado");}}>Copiar enlace de entrega</Button></div> : <p className="whitespace-pre-wrap break-words text-sm">{r.data[f.key]}</p>}
                   </div>
                 ))}
+              {module === "requests" && r.data.privateRequestDetails && (
+                <div className="mt-2">
+                  <small className="text-muted-foreground">Datos necesarios</small>
+                  <p className="whitespace-pre-wrap break-words text-sm">{r.data.privateRequestDetails}</p>
+                </div>
+              )}
+              {module === "requests" && r.data.filename && (
+                <p className="mt-2 break-words text-sm">📎 {r.data.filename}</p>
+              )}
               {module === "referrals" ? (
                 <p className="my-2 text-sm">
                   {
@@ -482,7 +498,7 @@ export function ResourcePanel({
       <Dialog
         open={opened}
         onOpenChange={(v) => {
-          if (!busy) setOpened(v);
+          if (!busy && !readingOrderFile) setOpened(v);
         }}
       >
         <DialogContent className="max-h-[90dvh] overflow-y-auto">
@@ -496,6 +512,7 @@ export function ResourcePanel({
             className="space-y-3"
             onSubmit={async (e) => {
               e.preventDefault();
+              if (busy || readingOrderFile) return;
               if (module === "requests" && manualContact && validWhatsApp(manualContact.whatsapp) &&
                   clients.filter(c => phoneNumber(c.data.whatsapp || "") === phoneNumber(manualContact.whatsapp)).length > 1) {
                 return toast.error("Selecciona el cliente correcto antes de guardar el pedido.");
@@ -507,10 +524,12 @@ export function ResourcePanel({
                     code: getSavedCode(),
                     ...(editing ? { id: editing.id, version: editing.version } : {}),
                     module,
-                    ...(module === "requests" && manualContact ? { manualContact } : {}),
-                    title,
+                    ...(module === "requests" && manualContact
+                      ? { manualContact: isActa ? { ...manualContact, email: "" } : manualContact }
+                      : {}),
+                    title: module === "requests" && editing?.data.platform === title ? editing.title : title,
                     status,
-                    payload,
+                    payload: module === "requests" ? { ...payload, platform: title.trim() } : payload,
                   },
                 });
                 setOpened(false);
@@ -524,7 +543,7 @@ export function ResourcePanel({
             }}
           >
             <label className="seller-field">
-              <span>Nombre / título *</span>
+              <span>{module === "requests" ? "Producto *" : "Nombre / título *"}</span>
               <Input
                 value={title}
                 maxLength={160}
@@ -543,9 +562,69 @@ export function ResourcePanel({
                 <option>Ya revisamos el acceso. Intenta ingresar nuevamente y avísanos si la falla continúa.</option>
               </select>
             </label>}
-            {def.fields.map((f) => module === "requests" && f.key === "clientId" ? (
+            {def.fields.filter(f => module !== "requests" || f.key !== "platform").map((f) =>
+              isActa && f.key === "message" ? (
+                <div className="space-y-2" key={f.key}>
+                  <label className="seller-field">
+                    <span>Datos necesarios</span>
+                    <Textarea
+                      placeholder="Escribe o pega el CURP"
+                      value={payload.privateRequestDetails ?? payload.message ?? ""}
+                      maxLength={10000}
+                      onChange={e => setPayload(p => ({ ...p, privateRequestDetails: e.target.value }))}
+                    />
+                  </label>
+                  <input
+                    ref={orderFileInput}
+                    type="file"
+                    aria-label="Seleccionar PDF o imagen"
+                    className="hidden"
+                    accept="application/pdf,image/jpeg,image/png,image/webp"
+                    onChange={async e => {
+                      const file = e.currentTarget.files?.[0];
+                      e.currentTarget.value = "";
+                      if (!file) return;
+                      if (!["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+                        return toast.error("Adjunta PDF o imagen JPG, PNG o WebP");
+                      }
+                      if (file.size > 3_000_000) return toast.error("Máximo 3 MB");
+                      setReadingOrderFile(true);
+                      try {
+                        const attachment = await new Promise<string>((resolve, reject) => {
+                          const reader = new FileReader();
+                          reader.onload = () => resolve(String(reader.result));
+                          reader.onerror = () => reject(reader.error);
+                          reader.readAsDataURL(file);
+                        });
+                        setPayload(p => ({ ...p, attachment, filename: file.name, filetype: file.type }));
+                      } catch {
+                        toast.error("No se pudo leer el archivo");
+                      } finally {
+                        setReadingOrderFile(false);
+                      }
+                    }}
+                  />
+                  <Button type="button" variant="outline" disabled={busy || readingOrderFile}
+                    onClick={() => orderFileInput.current?.click()}>
+                    <Upload className="size-4" />
+                    {readingOrderFile ? "Cargando archivo…" : "Adjuntar PDF o imagen"}
+                  </Button>
+                  <p className="text-xs text-muted-foreground">Adjunto privado · Máximo 3 MB</p>
+                  {payload.attachment && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a className="break-all text-sm underline" href={payload.attachment} download={payload.filename || "documento"}>
+                        {payload.filename || "Descargar adjunto"}
+                      </a>
+                      <Button type="button" variant="ghost" size="sm" disabled={busy || readingOrderFile}
+                        onClick={() => setPayload(p => ({ ...p, attachment: "", filename: "", filetype: "" }))}>
+                        Quitar
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ) : module === "requests" && f.key === "clientId" ? (
               <OrderClientField key={f.key} clients={clients} value={payload.clientId || ""}
-                contact={manualContact} onContact={setManualContact}
+                contact={manualContact} onContact={setManualContact} hideEmail={isActa}
                 onChange={clientId => setPayload(p => ({ ...p, clientId }))} />
             ) : (
               <label className="seller-field" key={f.key}>
@@ -663,7 +742,7 @@ export function ResourcePanel({
                 ) : null}
               </div>
             ) : null}
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={busy || readingOrderFile}>
               {busy ? "Guardando…" : "Guardar"}
             </Button>
           </form>
