@@ -4,9 +4,9 @@ import { CustomerStore } from "@/components/customer/customer-store";
 export const Route = createFileRoute("/tienda/$slug")({
   ssr: false,
   validateSearch: (s:Record<string,unknown>) => ({ vista:MAIN_STORE_VIEWS.includes(s.vista as MainStoreView)?s.vista as MainStoreView:undefined,q:typeof s.q==="string"?s.q:"",sku:typeof s.sku==="string"?s.sku:"" }),
-  head: () => ({
+  head: ({ params }) => ({
     meta: [
-      { title: "Mi cuenta y tienda · MA²" },
+      { title: params.slug === "ma2" ? "Mi cuenta y tienda · MA²" : "Mi cuenta y tienda · Martgor" },
       { name: "robots", content: "noindex" },
       { name: "referrer", content: "no-referrer" },
     ],

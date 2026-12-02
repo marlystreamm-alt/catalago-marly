@@ -209,3 +209,34 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 
 - Netlify creó las vistas previas de los PR #80 y #81 sobre el mismo commit. GitHub Actions completó la validación #174. Con una sesión administrativa y datos ficticios, la ficha del PR #80 mostró vigencia, origen y fecha de entrega y mantuvo los controles a 390 y 1280 píxeles. PR #80 integrado en `06d1584`.
 - La revisión visual autenticada con datos ficticios a 390 píxeles mostró un solo correo en Canva, CURP y un selector opcional PDF o imagen en el acta, y el botón Comprar para streaming disponible. Se conserva la evidencia de las 178 pruebas y la validación de compatibilidad de las migraciones.
+
+- Tiendas contratadas, rama `feat/contracted-store-admin`. La administración usa encabezado propio de la tienda, reúne opciones de las secciones en un panel plegable y deja el enlace externo de imagen como alternativa al selector existente. Compilación aprobada. Pendiente comprobar la tienda piloto autenticada en móvil y escritorio.
+- Publicación del PR #80. Netlify confirma que el sitio existente sigue enlazado a `marlystreamm-alt/catalago-marly`, con `main` y vistas previas habilitadas. GitHub permite Actions y el flujo pide lectura. El commit `ef3889d`, creado desde GitHub, actualiza el diagnóstico en la misma rama para volver a emitir el evento del PR. La publicación depende de una vista previa comprobable y la verificación autenticada.
+
+## Tiendas contratadas: compras y configuración propia
+
+- El panel de propietario consulta hasta 100 compras en línea de su propia tienda usando la sesión existente y el identificador de negocio resuelto en servidor. La consulta devuelve producto, importe y fecha, sin el contenido privado de la entrega. Permanecen disponibles los módulos existentes de catálogo, inventario y clientes según el plan.
+- El portal de cliente usa un icono genérico para negocios sin logotipo y mantiene la marca de MA² en la tienda principal. Para nuevas tiendas, la columna de apariencia recibe una paleta neutra. Las filas existentes conservan su apariencia. La migración permanece en la rama de tiendas contratadas.
+- Compilación y pruebas dirigidas satisfactorias. El caso SQL de dos negocios ficticios verificó registro, aislamiento de stock y compras, cargos únicos y activación de una tienda. En producción, `martgor-piloto` está suspendida, sin acceso de propietario configurado y sin portal de cliente activado. Quedan pendientes las pruebas autenticadas de propietario y comprador y el módulo financiero propio. Las finanzas de MA² tienen reglas y fuentes globales y eso requiere acotar sus consultas y escrituras al negocio antes de reutilizarlas.
+
+### Prueba autenticada de la tienda piloto aislada
+
+- La aplicación compilada validó una copia local de `martgor-piloto` con datos ficticios. El propietario inició sesión y vio su catálogo. El comprador inició sesión por separado, compró una unidad de streaming y pudo consultar su entrega. La compra apareció en el historial del propietario y una compra de otra tienda quedó fuera. También se verificó que la paleta de las nuevas tiendas fuera neutra y que la piloto conservara su apariencia.
+- El alcance validado comprende catálogo, compra, entrega e historial. El módulo financiero por tienda, la revisión visual y la prueba en la piloto real siguen pendientes. La piloto de producción conserva su configuración y sus datos.
+
+## Recuperación de publicación y prueba en la piloto real
+
+- El PR #79 se abrió a las 07:03:17 de Monterrey. Netlify inició la vista previa cuatro segundos después sobre `6f96175`. GitHub terminó MA2 validation #172, el PR se fusionó y Netlify publicó `4d23cee`. El PR #80 tiene la misma rama base, repositorio, autor del último commit y flujo. Su SHA `f057deee` carece de ejecuciones y de un intento registrado de Netlify. El PR #81 vuelve a emitir la apertura con ese mismo SHA, sin commits adicionales ni otro sitio. La lista de Netlify sigue terminando en el PR #79 y su menú manual ofrece desplegar el proyecto, sin un selector de rama para la vista previa. La causa interna del bloqueo sigue sin confirmarse.
+- Se reactivó solo `martgor-piloto` con el acceso de propietario de prueba y el portal de cliente. El propietario inició sesión contra martgor.shop y cargó 54 productos. Un cliente ficticio inició sesión, vio saldo cero e inventario vacío de la piloto. Se cerraron las sesiones de prueba y se retiraron el usuario y su ficha ficticios, con verificación de que no tenían compras ni movimientos. Se conservaron la vigencia del 2 de enero de 2027, el catálogo y los datos de contratación y pagos.
+- El portal de cliente de la piloto mostraba un WhatsApp heredado aunque la tienda tiene su visibilidad desactivada. La corrección respeta esa configuración y oculta acciones de WhatsApp cuando el negocio no tiene un número visible y válido. La paleta neutra para altas nuevas queda pendiente de publicación, junto con Finanzas.
+
+## Finanzas por tienda
+
+- El panel del propietario permite registrar cuentas, ingresos, gastos, transferencias, anulaciones con historial, cortes y pendientes por cobrar o pagar. El servidor determina el negocio a partir de una sesión de propietario. Las llaves foráneas exigen que las cuentas pertenezcan a la misma tienda. Los registros se guardan en tablas nuevas y la migración no modifica saldos de cartera, finanzas centrales, contratación, pagos ni respaldos de MA².
+- Se verificaron la nueva migración con dos tiendas ficticias, la compilación de producción y las operaciones con una sesión autenticada del dueño de una copia de la piloto. Las verificaciones cubrieron separación de cuentas, rechazo de transferencias ajenas, liquidación, anulación e idempotencia del corte y la transferencia. La revisión visual de esta rama y la publicación están pendientes, al igual que la aplicación de la migración de requisitos por producto. Se reutilizó la evidencia de las 174 y 178 pruebas previas.
+
+## Publicación progresiva
+
+- La ficha compacta del PR #80 quedó publicada en Netlify `6b109eaf0ee7c46c00496a33`. El dominio martgor.shop respondió con HTTP 200 después de publicar.
+- El PR #82 aprobó GitHub Actions #177 y su vista previa. Se aplicaron las dos migraciones de requisitos. La comprobación de producción contó cuatro variantes de Canva con un solo correo y un Acta de nacimiento Express con CURP y adjunto opcional. El rol anónimo carece de permiso para ejecutar la compra configurada. El PR se integró en `f131f79`.
+- Finanzas de tienda se revisó a 390 y 1280 píxeles con una sesión de propietario en la copia aislada de la piloto. Se confirmaron la vista de cuentas, el corte y el ajuste de tipos. La base de pruebas rechazó una transferencia a una cuenta ajena. El PR #83 conserva separados sus cambios y migraciones.
