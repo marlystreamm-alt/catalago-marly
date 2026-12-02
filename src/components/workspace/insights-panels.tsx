@@ -317,32 +317,37 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
             const delta = daysRemaining(scope==="vigencias"&&profiles.length?(group[0]?.expiresOn||null):r.expiresOn, today);
             const color = scope==="vigencias"&&profiles.length ? tone(group[0]||r) : tone(r);
             const { label } = stockPlatform(r.platform);
+            const manualSale = manualById.get(r.relatedOrderId) || manualById.get(r.protectedDeliveryId);
+            const externalSale = Boolean(combo || manualSale?.data.manualStockId === r.id);
             const verified = Boolean(verifiedUntil && verifiedUntil >= today && !isClosed(r) && !withoutSubscription);
             return <details className={scope === "deliveries" ? "seller-disclosure delivery-reference-card" : "seller-disclosure"} key={r.id}>
               {scope === "deliveries" ? (
-                <summary><StockPlatformMark name={label}/><span className="min-w-0 flex-1">
-                  <strong className="block truncate">{label} · {r.stockKind === "profile" ? "Perfil" : "Completa"}</strong>
-                  <small className="block truncate text-muted-foreground">{r.clientName || "Sin cliente"} · Vence {r.expiresOn ? r.expiresOn.split("-").reverse().join("/") : "sin fecha"}</small>
-                  {!clientWhatsapp && <span className="mr-1 inline-block size-2 rounded-full bg-amber-400" aria-label="Falta WhatsApp" title="Falta WhatsApp"/>}
-                  {verified && <small className="block font-semibold text-emerald-700">✓ Vigencia verificada</small>}
-                </span><strong className="shrink-0 tabular-nums">{money(r.salePrice)}</strong></summary>
+                <summary>
+                  <StockPlatformMark name={label}/>
+                  <span className="min-w-0 flex-1">
+                    <strong className="block truncate">{label} · {r.stockKind === "profile" ? "Perfil" : "Completa"}</strong>
+                    <small className="block truncate text-muted-foreground">{r.clientName || "Sin cliente"}</small>
+                    <span className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${TONE_CLASSES[isClosed(r) || withoutSubscription ? "expired" : color]}`}>{isClosed(r) || withoutSubscription ? "Sin suscripción" : countdownText(r.expiresOn)}</span>
+                    {!clientWhatsapp && <span className="ml-1 inline-block size-2 rounded-full bg-amber-400" aria-label="Falta WhatsApp" title="Falta WhatsApp"/>}
+                    {verified && <small className="block font-semibold text-emerald-700">✓ Vigencia verificada</small>}
+                  </span>
+                  <strong className="shrink-0 tabular-nums">{money(r.salePrice)}</strong>
+                </summary>
               ) : (
-<summary>
-                <StockPlatformMark name={label} />
-                {scope==="deliveries"&&!clientWhatsapp&&<span aria-label="Falta WhatsApp" title="Falta WhatsApp" className="size-2.5 shrink-0 rounded-full bg-amber-400" />}
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold">{label}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{checking && profiles.length ? `${profiles.length} perfiles vinculados` : `${r.clientName || "Sin cliente"} · ${r.stockKind === "profile" ? "Perfil" : "Completa"}`}</span>
-                  {!sales&&scope!=="deliveries"&&<span className="block text-xs text-muted-foreground">{r.expiresOn?`Vence: ${r.expiresOn.split("-").reverse().join("/")}`:"Sin fecha de vigencia"}</span>}
-                  {scope==="deliveries"&&<span className="block text-xs text-muted-foreground">Entrega: {r.deliveredOn?r.deliveredOn.split("-").reverse().join("/"):"Sin fecha"}</span>}
-                </span>
-                <span className="flex shrink-0 flex-col items-end gap-1"><span className={`rounded-full border px-2 py-1 text-xs font-bold ${TONE_CLASSES[isClosed(r)||withoutSubscription?"expired":color]}`}>{isClosed(r)||withoutSubscription?"Sin suscripción":color === "expired" ? "Vencido" : scope==="deliveries" ? countdownText(r.expiresOn) : delta === null ? "Sin fecha" : delta === 0 ? "Vence hoy" : `${delta} día${delta === 1 ? "" : "s"}`}</span>{(scope==="review"||scope==="vigencias"&&(profiles.length?group.some(needsValidation):needsValidation(r)))&&<span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">Por validar</span>}</span>
-                {scope==="deliveries" && (r.protectedDeliveryId || r.relatedOrderId && manualById.has(r.relatedOrderId)) &&
-                  <OrderDocumentButton id={r.protectedDeliveryId || r.relatedOrderId} compact />}
-              </summary>
+                <summary>
+                  <StockPlatformMark name={label}/>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold">{label}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{checking && profiles.length ? `${profiles.length} perfiles vinculados` : `${r.clientName || "Sin cliente"} · ${r.stockKind === "profile" ? "Perfil" : "Completa"}`}</span>
+                    {!sales && <span className="block text-xs text-muted-foreground">{r.expiresOn ? `Vence: ${r.expiresOn.split("-").reverse().join("/")}` : "Sin fecha de vigencia"}</span>}
+                  </span>
+                  <span className="flex shrink-0 flex-col items-end gap-1"><span className={`rounded-full border px-2 py-1 text-xs font-bold ${TONE_CLASSES[isClosed(r)||withoutSubscription?"expired":color]}`}>{isClosed(r)||withoutSubscription?"Sin suscripción":color === "expired" ? "Vencido" : delta === null ? "Sin fecha" : delta === 0 ? "Vence hoy" : `${delta} día${delta === 1 ? "" : "s"}`}</span>{(scope==="review"||scope==="vigencias"&&(profiles.length?group.some(needsValidation):needsValidation(r)))&&<span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">Por validar</span>}</span>
+                </summary>
               )}
-
               <div className="seller-disclosure-body">
+              {scope === "deliveries" && <p className="text-xs text-muted-foreground">
+                {externalSale ? "Venta externa" : "Inventario"} · Entrega: {r.deliveredOn ? r.deliveredOn.split("-").reverse().join("/") : "Sin fecha"}
+              </p>}
               {scope === "deliveries" && <div className="seller-actions">
                 {(r.protectedDeliveryId || r.relatedOrderId && manualById.has(r.relatedOrderId)) &&
                   <OrderDocumentButton id={r.protectedDeliveryId || r.relatedOrderId} compact />}
@@ -363,9 +368,6 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               {!sales&&r.renewalNotifiedAt&&<p className="mt-1 text-xs text-muted-foreground">✓ Avisado el {r.renewalNotifiedAt.slice(0,10)}</p>}
 
               {(checking || scope==="deliveries") && root && <div className="mt-3 space-y-3">
-                {scope==="deliveries"&&<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  {verifiedUntil&&verifiedUntil>=today&&<span className="rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800">Vigencia verificada</span>}
-                </div>}
                 {profiles.length>0&&<details className="rounded-xl border p-3"><summary className="cursor-pointer font-semibold">Perfiles asignados · {profiles.length}</summary><ul className="mt-2 divide-y">
                   {profiles.map((profile,index)=><li key={profile.id} className="py-2 text-sm">
                     <b>{profile.profileName||`Perfil ${index+1}`}</b> · {profile.clientName||"Sin cliente"} · {profile.status}

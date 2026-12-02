@@ -179,3 +179,9 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 - Siguiente revisión visual. La ficha compacta ahora comparte el cuerpo funcional de producción. Conserva copia, edición de WhatsApp, documentos protegidos, perfiles, renovación y liberación. Pasaron las seis pruebas dirigidas de orden y operaciones. Pendiente validar la vista autenticada y verificar el despliegue.
 
 - El sitio existente sigue vinculado al repositorio y publica main automáticamente. Las vistas previas están habilitadas y el PR #80 carecía de una ejecución en Netlify y GitHub. Esta actualización en la rama del PR solicita una nueva ejecución mediante el flujo normal de GitHub.
+
+## Seguimiento del PR #80, 2 de diciembre
+
+- El proyecto Netlify de martgor.shop sigue enlazado a `marlystreamm-alt/catalago-marly`, con producción en `main`, compilaciones activas y vistas previas para PR a producción. GitHub confirma que el PR usa una rama del mismo repositorio y no tiene conflictos. El último flujo registrado durante el diagnóstico fue MA2 validation #173 del merge de #79. La última producción registrada fue `6b10178378d46e8af9322fa8`.
+- Se cerró y reabrió una vez el PR #80, con autorización para la reapertura. GitHub lo muestra abierto. Durante la comprobación posterior no aparecieron ejecuciones para `ef3889d` ni despliegue de vista previa. El 404 corresponde a la vista previa que no fue generada. La causa de la falta de evento sigue sin confirmarse. No se cambió la vinculación, los permisos ni la configuración de Netlify.
+- La ficha compacta vuelve a mostrar el conteo de vigencia y conserva el origen y fecha al desplegarla. El panel expandido conserva las acciones existentes. Pasaron las 174 pruebas de GitHub ejecutadas localmente y la compilación de producción con variables ficticias. Está pendiente comprobar la ficha autenticada antes de fusionar.
