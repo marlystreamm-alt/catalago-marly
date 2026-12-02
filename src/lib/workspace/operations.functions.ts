@@ -87,9 +87,8 @@ export const opsSave = createServerFn({ method: "POST" })
     const clean: Payload = {};
     for (const [key, v] of Object.entries(data.payload)) if (fields.has(key)) clean[key] = v;
     if (data.module === "clients") {
-      const { normalizedClientPhone } = await import("@/lib/customer/remember-client.server");
-      const phone = normalizedClientPhone(clean.whatsapp || "");
-      if (!phone) throw new Error("Escribe un WhatsApp válido; se agrega la lada +52 a los números de 10 dígitos");
+      const phone = phoneNumber(clean.whatsapp || "");
+      if (!/^\\d{11,15}$/.test(phone)) throw new Error("Escribe un WhatsApp válido; se agrega la lada +52 a los números de 10 dígitos");
       clean.whatsapp = phone;
     }
     if (
