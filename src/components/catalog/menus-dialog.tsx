@@ -3,7 +3,7 @@ import { BusinessAppearanceEditor } from './appearance-editor';
 import { ImageLibraryPicker } from "@/components/catalog/image-library-picker";
 import { copyText } from "@/lib/browser/clipboard";
 /** Apartado "Menús" — solo visible dentro del modo administrador. */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, Copy, DatabaseBackup, Eye, EyeOff, ImagePlus, Loader2, Plus, Store, Trash2, UtensilsCrossed } from "lucide-react";
 import { toast } from "sonner";
 import { friendlyServerError } from "@/lib/server-error";
@@ -69,6 +69,8 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
   const [code, setCode] = useState(() => getSavedCode());
   const [unlocked, setUnlocked] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [savingFeatures, setSavingFeatures] = useState(false);
+  const featureSavePending = useRef(false);
   const [loadError, setLoadError] = useState("");
   const [businesses, setBusinesses] = useState<MenuBusiness[]>([]);
   const [counts, setCounts] = useState<Record<string, { cats: number; items: number }>>({});
@@ -132,8 +134,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
       setSelected(null);
       return;
     }
-    // Si ya se entró al modo administrador, “Mis clientes” no vuelve a pedir PIN.
-    // Usa el código guardado del panel privado y valida silenciosamente en el servidor.
+    // Reutiliza el PIN guardado del administrador y vuelve a validarlo en el servidor.
     void login();
   }, [open, login]);
 
@@ -176,14 +177,18 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
   };
 
   const toggleFeature = async (business: MenuBusiness, key: FeatureKey, value: boolean) => {
-    const features = { ...business.features, [key]: value };
-    setBusinesses((prev) => prev.map((b) => (b.id === business.id ? { ...b, features } : b)));
+    if (featureSavePending.current) return;
+    featureSavePending.current = true;
+    setSavingFeatures(true);
     try {
+      const features = { ...business.features, [key]: value };
       const saved = await menusSetFeatures({ data: { code, id: business.id, features } });
-      setBusinesses((prev) => prev.map((b) => (b.id === saved.id ? saved : b)));
+      setBusinesses((prev) => prev.map((b) => b.id === saved.id ? { ...b, features: saved.features } : b));
     } catch (e) {
       toast.error(errText(e));
-      await refreshList(code);
+    } finally {
+      featureSavePending.current = false;
+      setSavingFeatures(false);
     }
   };
 
@@ -375,26 +380,26 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
   return (
     <ToolFrame embedded={embedded} open={open} onOpenChange={setOpen} trigger={<Button variant="outline" size="sm" className="rounded-xl">
           <UtensilsCrossed className="mr-1.5 size-4" />
-          Mis clientes
+          Tiendas web
         </Button>} className="max-h-[85vh] w-[calc(100vw-1.5rem)] max-w-2xl overflow-y-auto rounded-3xl">
         <DialogHeader>
-          <DialogTitle>Tiendas contratadas</DialogTitle>
+          <DialogTitle>Administrar tiendas</DialogTitle>
           <DialogDescription>
-            Apartado privado del administrador. Los compradores de cada tienda no lo ven.
+            Administra catálogos, accesos y permisos de cada tienda.
           </DialogDescription>
         </DialogHeader>
 
         {!unlocked ? (
           loadError ? (
             <div className="space-y-3 rounded-2xl border border-destructive/30 bg-destructive/5 p-4">
-              <p className="text-sm font-semibold text-destructive">No se pudo abrir Mis clientes</p>
+              <p className="text-sm font-semibold text-destructive">No se pudieron cargar las tiendas</p>
               <p className="text-xs text-muted-foreground">{loadError}</p>
               <Button size="sm" variant="outline" onClick={() => void login()}>Reintentar</Button>
             </div>
           ) : (
             <div className="flex items-center justify-center gap-2 rounded-2xl border border-border p-5 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" />
-              Abriendo clientes…
+              Cargando tiendas…
             </div>
           )
         ) : !business ? (
@@ -435,6 +440,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                             {b.ownerName || "Sin dueño"} · {b.whatsapp || "sin WhatsApp"}
                           </span>
                         </button>
+                        {b.slug === "martgor-piloto" && <Badge variant="outline">Piloto</Badge>}
                         <Badge
                           variant={status === "activo" ? "default" : "secondary"}
                           className="shrink-0 capitalize"
@@ -514,6 +520,17 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
               <ChevronLeft className="mr-1 size-4" />
               Todos los negocios
             </Button>
+
+            {business.slug === "martgor-piloto" && (
+              <div className="rounded-xl border p-3 text-sm">
+                <p>Revisa las categorías y tarjetas copiadas de Martgor desde este panel. Configura los permisos y activa la tienda cuando esté lista para pruebas.</p>
+                {business.active && !business.accessSuspended && business.features.stock_manager && (
+                  <Button asChild variant="outline" size="sm" className="mt-2">
+                    <a href="/tienda/martgor-piloto" target="_blank" rel="noreferrer">Abrir portal de compradores</a>
+                  </Button>
+                )}
+              </div>
+            )}
 
             <section className="card-soft space-y-3 rounded-2xl border border-border bg-card p-3">
               <div className="grid gap-3 sm:grid-cols-2">
@@ -722,6 +739,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                   <label key={k} className="flex items-center gap-2 text-sm">
                     <Switch
                       checked={business.features[k]}
+                      disabled={savingFeatures}
                       onCheckedChange={(v) => void toggleFeature(business, k, v)}
                       aria-label={FEATURE_LABELS[k]}
                     />
@@ -735,6 +753,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                   <label key={k} className="flex items-center gap-2 text-sm">
                     <Switch
                       checked={business.features[k]}
+                      disabled={savingFeatures}
                       onCheckedChange={(v) => void toggleFeature(business, k, v)}
                       aria-label={FEATURE_LABELS[k]}
                     />

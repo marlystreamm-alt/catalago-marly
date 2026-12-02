@@ -62,6 +62,7 @@ import { CyberDocsOrdersDialog } from "@/components/catalog/cyberdocs-orders-dia
 import { NotificationsDialog } from "@/components/catalog/notifications-dialog";
 import { GalleryContents } from "@/components/catalog/platform-gallery-dialog";
 import { MethodsDialog } from "@/components/catalog/methods-dialog";
+import { MenusDialog } from "@/components/catalog/menus-dialog";
 import { SalesDialog } from "@/components/catalog/sales-dialog";
 import { AdminBar } from "@/components/catalog/admin-bar";
 import { SystemStatusDialog } from "@/components/catalog/system-status-dialog";
@@ -78,6 +79,7 @@ const SECTIONS = [
   ["reports", "🛠️", "Reportes"],
   ["questions", "💬", "Dudas de clientes"],
   ["clients", "👥", "Clientes"],
+  ["web-shops", "🏪", "Tiendas web"],
   ["wallet", "💸", "Recargas"],
   ["credit", "💳", "Créditos"],
   ["inventory", "📦", "Inventario"],
@@ -102,6 +104,7 @@ const NAV_GROUPS: {main:Section; label?:string; children:Section[]}[] = [
   {main:"inventory",children:[]},
   {main:"orders",children:[]},
   {main:"clients",children:["questions","referrals","wallet","credit"]},
+  {main:"web-shops",children:[]},
   {main:"reports",children:[]},
   {main:"finance",children:[]},
   {main:"providers",children:[]},
@@ -539,6 +542,7 @@ export function SellerWorkspace() {
       />
     )}</div>);
   else if (section === "shop") content = <ProductPricing/>;
+  else if (section === "web-shops") content = <MenusDialog embedded />;
   else if(section==="orders") content=orderPanel;
   else if (section === "inventory") content = <div className="space-y-3"><div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Inventario">{([['stock','Stock'],['deliveries','Entregas'],['vigencias','Vigencias']] as const).map(([key,label])=>{const Icon={stock:Boxes,deliveries:PackageCheck,vigencias:ClipboardCheck,combos:Layers}[key];const active=inventoryView===key||(key==="stock"&&inventoryView==="combos");return <Button type="button" key={key} variant={active?"default":"outline"} className="h-auto min-h-14 min-w-0 flex-col gap-1 rounded-xl px-1 py-2 text-xs font-semibold sm:flex-row sm:text-sm" aria-pressed={active} onClick={()=>changeInventoryView(key)}><Icon className="size-4 shrink-0" aria-hidden="true"/>{label}</Button>;})}</div>
       {inventoryView==="stock"&&<>
