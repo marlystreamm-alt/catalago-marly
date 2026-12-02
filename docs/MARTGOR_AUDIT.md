@@ -89,3 +89,7 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 ## Validación local adicional
 
 - PGlite comprobó liberación de una cuenta completa y un perfil, conservación del perfil hermano, baja por falta de suscripción, bloqueo de la cuenta padre y conservación del histórico y del monto financiero. Las pruebas integrales autenticadas de renovación, reventa y navegación siguen pendientes.
+
+## Diagnóstico de la copia real
+
+- Tras corregir el contexto de Netlify, la ejecución 1a5f9c86 falló en snapshot. Los registros de Supabase confirmaron cancelación por tiempo límite. La RPC optimizada conserva las 48 tablas en una sola consulta y mantiene acceso para el rol de servicio. En producción devolvió 27.2 MB en 8.7 s, medidos sin extraer filas. Se configuró un límite de 18 s únicamente para la nueva RPC. Falta verificar el envío y la recuperación desde Drive.
