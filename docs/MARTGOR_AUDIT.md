@@ -1,12 +1,12 @@
 # Auditoría integral de Martgor
 
 Última actualización: 2026-12-02  
-Estado: revisión inicial de solo lectura; sin cambios en producción ni datos.
+Estado: ampliación del respaldo aplicada en producción. Primera copia real y restauración pendientes.
 
 ## Continuidad
 
 - Proyecto: repositorio `marlystreamm-alt/catalago-marly`; sitio `martgor.shop`.
-- Producción observada: deploy `6b0fe4328ae047f8dbf55b97`.
+- Diagnóstico publicado: deploy `6b0ffcae1f22217d7654e05c`.
 - Base activa observada: Supabase `MA2-Connect` (`dqynxsayqpwhjtfuonyd`).
 - Rama de trabajo relacionada: `fix/delivery-copy-customer-credentials-only` (PR #75, pendiente).
 - Punto exacto para retomar: verificar/habilitar una copia real recuperable en un entorno aislado; después continuar la auditoría funcional módulo por módulo. No fusionar ni publicar cambios funcionales hasta completar las pruebas controladas.
@@ -17,16 +17,16 @@ Estado: revisión inicial de solo lectura; sin cambios en producción ni datos.
 - La base activa reporta 51 tablas públicas, 80 migraciones aplicadas y 253 filas en `stock_items`, 163 en `orders`, 997 en `stock_history` y 122 en `ma2_finance_moves`. Son conteos, no se inspeccionaron datos personales ni credenciales.
 - En la base activa, las migraciones llegan a `20261202032229 ma2_publish_order_document`.
 - Las revisiones automatizadas de Supabase reportan los chequeos de seguridad, rendimiento y salud como completos. Esto no equivale a probar todos los flujos de la aplicación.
-- La configuración de Netlify apunta al proyecto Supabase activo. El archivo `.env` rastreado en el repositorio público apunta a otro ref (`qyotcdnnuezjkcjfijmm), que no aparece en la lista de proyectos accesibles. Solo contiene variables publicables; no se detectó una service-role key ahí. Es configuración local obsoleta o desalineada y debe confirmarse antes de editarla.
+- La configuración de Netlify apunta al proyecto Supabase activo. El archivo `.env` rastreado en el repositorio público apunta a otro ref (`qyotcdnnuezjkcjfijmm`), que no aparece en la lista de proyectos accesibles. Solo contiene variables publicables; no se detectó una service-role key ahí. Es configuración local obsoleta o desalineada y debe confirmarse antes de editarla.
 - El archivo `.env` es un riesgo de mantenimiento y confusión de entornos aunque la clave ahí sea publicable. La app publicada usa la configuración de Netlify, no se debe asumir que el archivo es la fuente de producción.
 
 ## Hallazgos por prioridad
 
 ### P0 — Integridad y recuperación
 
-1. **No hay evidencia de una copia real recuperable.** El código de respaldo exige `MA2_BACKUP_MODE=live` o `synthetic`; esa variable no está configurada en Netlify. La carpeta de Drive configurada no mostró archivos. Los tests existentes prueban cifrado y recuperación con datos sintéticos, no una restauración del respaldo real de Martgor.
-2. **El alcance del snapshot no incluye todas las tablas.** El snapshot abarca 44 de las 51 tablas. Faltan `ma2_customer_identity_uses` (registro de uso de identidad), además de `push_subscriptions`, `menu_backups`, `admin_sessions`, `app_backups`, `ma2_customer_sessions` y `ma2_customer_limits`. Algunas parecen datos temporales o copias recursivas; la omisión de `ma2_customer_identity_uses` requiere decidir si forma parte del respaldo/auditoría. No se cambiaron ni borraron datos.
-3. **La recuperación en una base aislada aún no se probó.** El código contiene validación de hashes, partes y descifrado; el test cubre round-trip sintético. Falta recuperar una copia real en un destino desechable sin tocar producción.
+1. **Primera copia real pendiente.** La migración y el modo `live` están activos en producción. Netlify invocó la función y la carpeta configurada de Drive permaneció vacía. El PR #77 publicó registros seguros. La función consultaba una variable de compilación para decidir si estaba en producción. Se corrigió para usar el contexto de ejecución y se agregaron registros seguros de la condición de salida.
+2. **El respaldo cubre 48 de 51 tablas operativas.** Se incorporan `push_subscriptions`, `menu_backups`, `app_backups` y `ma2_customer_identity_uses`. Se excluyen intencionalmente las dos tablas de sesión y la ventana temporal de límites de acceso; no se respaldan tokens de sesión ni bloqueos de autenticación obsoletos.
+3. **Recuperación local sintética validada; copia real pendiente.** Con PGlite local se aplicó la migración del snapshot, se verificaron las 48 tablas, se generó un paquete ficticio, se recuperó y se insertaron filas de prueba en una base aislada. Esto comprueba el SQL y el round-trip sintético; aún falta validar la recuperación de la primera copia real cifrada.
 
 ### P1 — Seguridad
 
@@ -39,7 +39,7 @@ Estado: revisión inicial de solo lectura; sin cambios en producción ni datos.
 
 **Conteos agregados de solo lectura (sin exponer identificadores ni datos de clientes):**
 
-- 26 grupos candidatos de filas de perfiles con el mismo servicio, cuenta padre, usuario y nombre de perfil (101 filas adicionales sobre una por grupo; 11 grupos mezclan estados). Todos corresponden a perfiles ligados a una cuenta padre; podrían ser duplicados reales o una representación repetida del mismo acceso. Requieren revisar historial y asignaciones. No se corrigieron.
+- 26 grupos candidatos de perfiles comparten servicio, padre y usuario (101 filas adicionales sobre una por grupo; 11 grupos mezclan estados). Los 26 grupos carecen de nombre de perfil; cada grupo tiene entre 2 y 8 filas. Sin ese dato no se puede distinguir un perfil repetido de perfiles diferentes bajo el mismo acceso. Requieren revisar historial y asignaciones; no se corrigieron.
 - Las 58 referencias de stock que no apuntan a `orders.id` sí quedan vinculadas al ampliar la búsqueda: 20 coinciden con `cyberdocs_orders.cyberdocs_order_id`, 4 con `cyberdocs_orders.id` y 34 con `ma2_ops_records.id`. El primer conteo era parcial; la comprobación ampliada no detectó referencias huérfanas entre esos registros.
 - 0 perfiles con padre inexistente, 0 grupos con `ma2_finance_moves.source_key` repetido y 0 clientes con más de una cuenta por `client_id`.
 - Hay índices únicos de base para `ma2_finance_moves.source_key`, `ma2_recharge_events.source_key`, transferencias acreditadas y referencias de recarga pendientes. Son barreras positivas contra algunos duplicados financieros; falta revisar los flujos que generan cada clave y confirmar idempotencia bajo reintentos.
@@ -55,30 +55,66 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 
 ## Cambios realizados durante esta revisión
 
-- Ninguna modificación a producción, esquema, inventario, finanzas, clientes ni credenciales.
-- Se consultaron metadatos, migraciones, estructura de tablas y revisiones de Supabase; no se leyeron filas de clientes ni contraseñas.
-- Se revisó por código el diseño del respaldo y las pruebas sintéticas existentes.
+- Ninguna modificación a producción, inventario, finanzas, clientes ni credenciales.
+- En la rama `fix/ma2-backup-scope` se amplió el alcance del snapshot a 48 tablas, se agregó la migración idempotente y se agregaron pruebas que comparan el alcance del código con el SQL.
+- Se agregó una prueba PGlite local de la función snapshot y recuperación con tres filas ficticias.
+- No se creó una rama Supabase temporal; la solicitud fue rechazada antes de crear recursos y el listado confirmó que no existe. Costo generado: $0.
 - Este documento registra el estado y el punto de continuación.
 
 ## Evidencia de pruebas disponible
 
-- PR #75: GitHub Actions validó tests y build; preview Netlify quedó `READY`. La navegación autenticada de administrador no se probó porque requería sesión, y no se usaron credenciales de producción.
-- Respaldo: tests unitarios existentes cubren cifrado, integridad por hashes, compresión/partes y round-trip sintético. No hay evidencia de una copia real ni de restauración aislada.
+- PR #75: GitHub Actions validó tests y build; preview Netlify quedó `READY`. La navegación autenticada de administrador no se probó porque requería sesión.
+- Rama de respaldo: 168 tests unitarios y compilación local pasaron; lint dirigido a los dos archivos JS/MJS y `git diff --check` pasaron.
+- Respaldo: tests cubren cifrado, integridad por hashes, compresión/partes y round-trip. PGlite local probó el SQL y la restauración de fixtures; no hay aún una copia real cifrada verificada.
 - Datos reales: no se ejecutaron ventas, cobros, recargas, liberaciones, renovaciones, cancelaciones ni cambios de clientes.
 
 ## Siguiente secuencia de trabajo
 
-1. Acordar y ejecutar la primera copia real cifrada, confirmar el recibo/archivo y probar su recuperación en destino aislado.
-2. Confirmar cobertura de tablas y añadir al respaldo las tablas de auditoría/control que se decida conservar, con sus pruebas; no respaldar tokens de sesión.
-3. Revisar autorización/RLS y secretos de server-side por ruta y función, priorizando clientes, stock, finanzas y sesiones.
-4. Inspeccionar e instrumentar pruebas controladas para ventas, renovaciones, liberar cuenta completa/perfil, reposiciones, pedidos manuales y recargas con fixtures aislados.
-5. Auditar duplicados y vínculos solo con conteos/consultas seguras; entregar candidatos con relaciones antes de corregir cualquier registro.
-6. Completar revisión visual/UX por dispositivo y rol; agrupar correcciones compatibles en un solo PR y deploy.
-7. Actualizar este archivo con evidencias y resultados; publicar solo después de validar el conjunto.
+1. Subir la rama de cobertura de respaldo, validar CI y desplegar únicamente esta mejora de respaldo.
+2. Aplicar la migración en producción, habilitar `MA2_BACKUP_MODE=live` y obtener la primera copia programada; revisar su recibo y tamaño.
+3. Completar la prueba local de recuperación con los datos de la copia real cifrada sin copiar datos al hilo ni a producción.
+4. Revisar autorización/RLS y secretos de server-side por ruta y función, priorizando clientes, stock, finanzas y sesiones.
+5. Probar PR #75 en fixtures aislados: Renovó, liberar completa/perfil, Sin suscripción, reventa e invariantes financieros.
+6. Inspeccionar UI por dispositivo y rol; integrar y publicar PR #75 solo tras validar la copia real y los flujos.
+7. Continuar auditoría de duplicados, catálogo bajo solicitud, ventas externas y finanzas; actualizar este archivo con cada evidencia.
 
 ## Pendientes de autorización o acceso
 
-- Habilitar el proceso `live` para crear copias automáticas cifradas en la carpeta de respaldo configurada y validarlas. La variable de modo está ausente; no se activó durante esta revisión.
+- Verificar la primera ejecución posterior a la corrección del contexto de Netlify. La activación de `MA2_BACKUP_MODE=live` ya se realizó.
+- Verificar la recuperación de la primera copia real cifrada sin crear otra base con cargo.
 - Cambiar la configuración de Supabase Auth para contraseñas filtradas.
-- Modificar alcance o esquema del respaldo, políticas RLS o relaciones financieras.
-- Para probar vistas internas se requiere una sesión administrativa autorizada; no se solicitaron ni utilizaron contraseñas.
+- Modificar políticas RLS o relaciones financieras.
+- Para la prueba visual autenticada de administración se requiere una sesión autorizada; no se solicitaron ni utilizaron contraseñas.
+
+## Validación local adicional
+
+- PGlite comprobó liberación de una cuenta completa y un perfil, conservación del perfil hermano, baja por falta de suscripción, bloqueo de la cuenta padre y conservación del histórico y del monto financiero. Las pruebas integrales autenticadas de renovación, reventa y navegación siguen pendientes.
+
+## Diagnóstico de la copia real
+
+- Tras corregir el contexto de Netlify, la ejecución 1a5f9c86 falló en snapshot. Los registros de Supabase confirmaron cancelación por tiempo límite. La RPC optimizada conserva las 48 tablas en una sola consulta y mantiene acceso para el rol de servicio. En producción devolvió 27.2 MB en 8.7 s, medidos sin extraer filas. Se configuró un límite de 18 s únicamente para la nueva RPC. Falta verificar el envío y la recuperación desde Drive.
+
+- Despliegue `6b0ffe15469ee5d8c7712c6d`: ejecución `7e5760e1` pasó la consulta y llegó a cifrado y envío. Apps Script devolvió un recibo rechazado. La cuenta de Drive conectada recibe 404 al consultar metadatos de la carpeta configurada y no ve archivos cifrados verificables. No se cambió el destino ni sus permisos. Para continuar, revisar el despliegue de Apps Script como propietario, su registro de ejecución y acceso a la carpeta configurada. No tratar carpetas homónimas como equivalentes.
+- PR #75: el conflicto con `main` está en `docs/MARTGOR_AUDIT.md`, que ya contiene las evidencias más recientes. Conservar esa versión al resolverlo. Pendientes: pruebas autenticadas de renovación, reventa y visualización móvil y de escritorio. La condición de publicación sigue pendiente hasta validar una restauración del respaldo real en aislamiento.
+
+## Verificación del receptor de Google
+
+- La cuenta que ejecuta Apps Script abre la carpeta configurada en modo de propietario. La implementación existente se actualizó a versión 3 conservando la URL y los permisos. Los diagnósticos solo guardan el último resultado de una solicitud autenticada. Una escritura válida se compara con el contenido que devuelve Drive antes de emitir un recibo exitoso.
+- La prueba real autenticó la solicitud y abrió la carpeta. El registro confirmó que falló en `escribir_archivo`. Drive mostró la carpeta vacía y la cuenta propietaria con 160.94 GB usados de 15 GB. El respaldo requiere espacio disponible en esa cuenta o un destino privado autorizado con capacidad. No se borraron archivos ni se contrataron servicios. La programación de Netlify sigue a las 03:00 de Monterrey. Pendientes: confirmar una copia guardada, validar su recuperación aislada y completar las pruebas del PR #75 antes de publicar.
+
+## Traslado del destino de respaldo
+
+- La usuaria autorizó la cuenta Marly, con 10.61 GB libres reportados. Se preparó un proyecto privado de Apps Script bajo esa sesión y se seleccionó la carpeta privada `RESPALDOS MARTGOR` visible en la cuenta conectada. El receptor conserva el contrato de autenticación y cifrado, compara el archivo guardado con el contenido enviado y limita la carpeta a 512 MiB con bloqueo de escritura y sin borrado. Ese límite es provisional y evita acumular archivos indefinidamente mientras se prueba el ciclo completo.
+- Pendiente inmediato: copiar la propiedad privada `MA2_BACKUP_AUTH_TOKEN` en el nuevo proyecto mediante la interfaz de Google, autorizar el acceso de Drive requerido y desplegar el receptor. Después cambiar la URL y la carpeta en Netlify, hacer un único despliegue, validar tamaño e integridad en Drive y probar restauración aislada. Con los tamaños medidos, fijar retención de 30 días con al menos dos generaciones completas verificadas antes de retirar respaldos anteriores. No tocar archivos personales ni usar purga permanente.
+
+## Primera copia privada en Marly
+
+- Receptor de Marly publicado y Netlify configurado con su URL, carpeta y token de producción nuevo. La carpeta tiene solo permiso de propietario. La implementación anterior fue archivada después de comprobar la copia nueva. No se eliminaron archivos.
+- El despliegue `6b100b9e322ba9ea6a05e5fb` mantiene el horario de 03:00 de Monterrey. El 2 de diciembre a las 06:16 se verificó en Drive un manifiesto y tres partes privadas cifradas, con 19,053,984 bytes en total. Netlify verificó en memoria la reconstrucción antes de enviar. El receptor verifica por lectura idéntica cada archivo escrito y el manifiesto se escribe al final.
+- El verificador `scripts/verify-drive-backup.mjs` recuperó 48 tablas ficticias y rechazó una clave incorrecta y una parte alterada. Para verificar la copia real desde Drive, coloca el manifiesto y las partes en un directorio privado y ejecuta el script con el manifiesto, suministrando la clave de cifrado desde el entorno seguro de recuperación. Emite solo el número de tablas y partes. La recuperación real aislada sigue pendiente porque el conector enmascara la clave. No transmitir la clave por chat. Mantener el límite de 512 MiB sin borrado hasta definir una retención que conserve al menos dos copias recuperables. Con el tamaño observado, 21 días consumirían aproximadamente 400 MB de archivos activos.
+
+## Restauración de la primera copia real
+
+- El 2 de diciembre a las 06:25 de Monterrey, Netlify ejecutó `fb4ad230` y restauró las tres partes cifradas y el manifiesto de Drive con la clave original de producción, sin extraerla ni cambiarla. Verificación AES-GCM, manifestación de partes y hashes correctos. El resultado restauró y comparó 32,808 registros de 48 tablas en una base SQLite en memoria. No se conectó a la base de producción. Esta prueba valida datos y contenido, no la reconstrucción de PostgreSQL a nivel de esquema ni restricciones.
+- Se retiró el secreto temporal con enlaces privados de solo lectura y el verificador de un solo uso del repositorio. La compilación siguiente retira la función del despliegue activo. Se conserva el verificador sin conexión para recuperación futura.
+- La copia permanece privada en Drive. Para retención, conservar el primer respaldo como referencia, conservar siempre las dos generaciones completas más recientes y aplicar 21 días a copias identificadas por lote de Martgor, únicamente con traslado a papelera recuperable. El límite de 512 MiB sigue vigente mientras se valida y activa la retención.

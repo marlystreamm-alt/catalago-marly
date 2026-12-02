@@ -22,10 +22,17 @@ export async function sendBackup(payload, config, request = fetch) {
     throw new Error('Backup recovery check failed');
   }
   if (backup.ciphertext.length > 10000000) throw new Error('Backup exceeds receiver limit');
+  // Only routing metadata leaves the encrypted envelope. The receiver uses it
+  // to identify complete backup sets for its separate maintenance trigger.
+  const batch = payload?.kind === 'martgor-backup-part'
+    ? { id: payload.batch, total: payload.total, index: payload.index }
+    : payload?.kind === 'martgor-backup-manifest'
+      ? { id: payload.batch, total: payload.total, index: 'manifest' }
+      : undefined;
   const response = await request(config.url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token: config.token, backup }),
+    body: JSON.stringify({ token: config.token, backup, batch }),
     redirect: 'manual',
     signal: AbortSignal.timeout(15000),
   });
