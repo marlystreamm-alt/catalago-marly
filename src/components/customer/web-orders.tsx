@@ -34,7 +34,7 @@ export function WebOrders({ onOpenOrder, onRequestOnly=false,stage="all", render
     finally { setBusy(false); }
   };
   const paidRows:WebOrderRow[] = (data?.paid||[]).map(o => ({id:o.id,createdAt:o.createdAt,platform:o.title,expiresOn:o.expiresOn,search:[o.id,o.title,o.client,o.whatsapp,"Tienda web"].join(" "),content:<article key={o.id} className="rounded-xl border bg-card p-3 space-y-2">
-        <div className="flex flex-wrap justify-between gap-2"><div><h3 className="font-bold">{o.title}</h3><p className="text-xs text-muted-foreground">Página web · {o.client} · {format(o.createdAt)}</p></div><Badge variant="secondary">Pagado · {money(o.total)}</Badge></div>
+        <div className="flex flex-wrap justify-between gap-2"><div className="flex items-start gap-2"><h3 className="font-bold">{o.title}</h3>{!o.whatsapp&&<span aria-label="Falta WhatsApp" title="Falta WhatsApp" className="mt-1 size-2.5 shrink-0 rounded-full bg-amber-400" />}</div><p className="text-xs text-muted-foreground">Página web · {o.client} · {format(o.createdAt)}</p><Badge variant="secondary">Pagado · {money(o.total)}</Badge></div>
         <p className="text-sm">WhatsApp: {o.whatsapp || "Sin dato"} · Vence: {o.expiresOn || "Sin fecha"}</p>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" disabled={busy} onClick={() => void run(async () => { const r = await webPaidDelivery({ data: { code, id: o.id, protected: false } }); await copyText(r.text); toast.success("Credenciales copiadas"); })}>Copiar credenciales</Button>
