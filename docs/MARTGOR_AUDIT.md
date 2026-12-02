@@ -177,3 +177,5 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 - Siguen pendientes la configuración y validación de requisitos por producto, adjuntos PDF e imágenes, observaciones y plazo de entrega, además de la modernización de tiendas contratadas. No se alteraron finanzas ni respaldos.
 
 - Siguiente revisión visual. La ficha compacta ahora comparte el cuerpo funcional de producción. Conserva copia, edición de WhatsApp, documentos protegidos, perfiles, renovación y liberación. Pasaron las seis pruebas dirigidas de orden y operaciones. Pendiente validar la vista autenticada y verificar el despliegue.
+
+- El sitio existente sigue vinculado al repositorio y publica main automáticamente. Las vistas previas están habilitadas y el PR #80 carecía de una ejecución en Netlify y GitHub. Esta actualización en la rama del PR solicita una nueva ejecución mediante el flujo normal de GitHub.
