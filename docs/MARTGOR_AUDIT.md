@@ -39,7 +39,7 @@ Estado: revisión inicial de solo lectura; sin cambios en producción ni datos.
 
 **Conteos agregados de solo lectura (sin exponer identificadores ni datos de clientes):**
 
-- 26 grupos candidatos de filas de perfiles con el mismo servicio, cuenta padre, usuario y nombre de perfil (101 filas adicionales sobre una por grupo; 11 grupos mezclan estados). Todos corresponden a perfiles ligados a una cuenta padre; podrían ser duplicados reales o una representación repetida del mismo acceso. Requieren revisar historial y asignaciones. No se corrigieron.
+- 26 grupos candidatos de perfiles comparten servicio, padre y usuario (101 filas adicionales sobre una por grupo; 11 grupos mezclan estados). Los 26 grupos carecen de nombre de perfil; cada grupo tiene entre 2 y 8 filas. Sin ese dato no se puede distinguir un perfil repetido de perfiles diferentes bajo el mismo acceso. Requieren revisar historial y asignaciones; no se corrigieron.
 - Las 58 referencias de stock que no apuntan a `orders.id` sí quedan vinculadas al ampliar la búsqueda: 20 coinciden con `cyberdocs_orders.cyberdocs_order_id`, 4 con `cyberdocs_orders.id` y 34 con `ma2_ops_records.id`. El primer conteo era parcial; la comprobación ampliada no detectó referencias huérfanas entre esos registros.
 - 0 perfiles con padre inexistente, 0 grupos con `ma2_finance_moves.source_key` repetido y 0 clientes con más de una cuenta por `client_id`.
 - Hay índices únicos de base para `ma2_finance_moves.source_key`, `ma2_recharge_events.source_key`, transferencias acreditadas y referencias de recarga pendientes. Son barreras positivas contra algunos duplicados financieros; falta revisar los flujos que generan cada clave y confirmar idempotencia bajo reintentos.
