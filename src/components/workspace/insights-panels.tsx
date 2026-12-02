@@ -1,3 +1,5 @@
+import type { CyberDocsOrder } from "@/lib/cyberdocs/types";
+import type { WebOrderRow } from "@/components/customer/web-orders";
 import { OrderDocumentButton } from "@/components/catalog/order-document-button";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -13,7 +15,7 @@ import { InventoryFilterMenu } from "./inventory-filter-menu";
 import { Input } from "@/components/ui/input";
 import { stockAdminList, stockAdminRenewal, stockAdminReactivate, stockAdminReview, stockAdminVerifyFamily, stockAdminVerifyUnit, stockAdminReleasedSales } from "@/lib/stock/stock.functions";
 import { businessToday, expiresAfterMonths } from "@/lib/stock/duration";
-import { deliveryDateKey } from "@/lib/stock/delivery-sort";
+import { compareDeliveryDates, deliveryDateKey } from "@/lib/stock/delivery-sort";
 import { daysRemaining, renewalTone, TONE_CLASSES, DEFAULT_RENEWAL_LIMITS, type RenewalLimits } from "@/lib/stock/traffic-light";
 import { getSavedCode } from "@/lib/notify/client";
 import type { StockItem } from "@/lib/stock/types";
@@ -22,8 +24,10 @@ import { EmptyState, errorText, exportRows } from "./resource-panel";
 import { BusinessTools } from "@/components/catalog/business-tools";
 import { menusList } from "@/lib/menus/menus.functions";
 import type { MenuBusiness } from "@/lib/menus/types";
-export function StockInsights({ sales = false, showSummary = true, limits=DEFAULT_RENEWAL_LIMITS, onChanged, scope, comboRecords=[], manualRecords=[], clients=[], onShowClosed }: { sales?: boolean; showSummary?:boolean; limits?:RenewalLimits; onChanged?:()=>void; scope?:"deliveries"|"review"|"closed"|"vigencias"; comboRecords?:OpsRecord[]; manualRecords?:OpsRecord[]; clients?:OpsRecord[]; onShowClosed?:()=>void }) {
+export function StockInsights({ sales = false, showSummary = true, limits=DEFAULT_RENEWAL_LIMITS, onChanged, scope, comboRecords=[], manualRecords=[], clients=[], paidRows=[], manualActions=[], onOpenOrder, onShowClosed }: { sales?: boolean; showSummary?:boolean; limits?:RenewalLimits; onChanged?:()=>void; scope?:"deliveries"|"review"|"closed"|"vigencias"; comboRecords?:OpsRecord[]; manualRecords?:OpsRecord[]; clients?:OpsRecord[]; paidRows?:WebOrderRow[]; manualActions?:WebOrderRow[]; onOpenOrder?:(id:string)=>void; onShowClosed?:()=>void }) {
   const [items, setItems] = useState<StockItem[]>([]);
+  const [completedOrders,setCompletedOrders]=useState<CyberDocsOrder[]>([]);
+  const [descending,setDescending]=useState(false);
   const [pendingOrderIds,setPendingOrderIds]=useState<Set<string>>(new Set());
   const [orderDeliveryDates,setOrderDeliveryDates]=useState<Record<string,string>>({});
   const [error, setError] = useState("");
@@ -41,6 +45,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
     try {
       const data = { code: getSavedCode() };
       const [current,orders] = await Promise.all([stockAdminList({ data }),scope==="deliveries"||scope==="vigencias"?cyberdocsListOrders({data}):Promise.resolve([])]);
+      setCompletedOrders(orders.filter(order=>order.status==="completed"));
       setPendingOrderIds(new Set(orders.filter(order=>!["completed","cancelled","rejected"].includes(order.status)).map(order=>order.id)));
       setOrderDeliveryDates(Object.fromEntries(orders.filter(order=>order.status==="completed").map(order=>[order.id,order.finalizedAt||order.deliveredOn||""])));
       setItems(sales ? [...current, ...await stockAdminReleasedSales({data})] : current);
@@ -96,11 +101,35 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
   for(const row of visibleRows){const id=scope==="vigencias"?(row.parentStockId||row.id):scope==="deliveries"&&row.relatedOrderId&&comboById.has(row.relatedOrderId)?row.relatedOrderId:row.id;const group=groupedRows.get(id)||[];group.push(row);groupedRows.set(id,group);}
   if(scope==="deliveries"&&!query.trim()&&!platform&&kind==="all"&&days==="all")for(const combo of comboRecords)if(!groupedRows.has(combo.id))groupedRows.set(combo.id,[]);
   const representedManual=new Set(items.filter(row=>inScope(row)&&!parents.has(row.id)&&row.accountType!=="split_parent").flatMap(row=>[row.relatedOrderId,row.protectedDeliveryId]).filter(Boolean));
-  const manualRows=scope==="deliveries"&&kind==="all"&&["all","unknown"].includes(days)?manualRecords.filter(record=>!representedManual.has(record.id)&&(!platform||platformFamily(record.data.platform||record.title)===platform)&&`${record.title} ${clientById.get(record.data.clientId)?.title||""} ${clientById.get(record.data.clientId)?.data.whatsapp||""}`.toLowerCase().includes(query.trim().toLowerCase())):[];
+  const external = [
+    ...completedOrders.map(order => ({
+      id:order.id, title:order.serviceName, client:order.clientName, search:order.whatsapp,
+      origin:order.sourceKey==="web_catalog"?"Tienda web":"CyberDocs", expires:order.expiresOn,
+      date:deliveryDateKey(order.deliveredOn || order.finalizedAt || order.createdAt),
+      keys:[order.id,order.notificationOrderId,order.protectedDeliveryId,order.cyberdocsOrderId].filter((v):v is string=>Boolean(v)),
+      action:<Button size="sm" variant="outline" onClick={()=>onOpenOrder?.(order.id)}>Abrir pedido</Button>
+    })),
+    ...paidRows.flatMap(row => row.delivery ? [{
+      id:row.id,...row.delivery,search:row.search,origin:"Tienda web",
+      date:deliveryDateKey(row.createdAt),keys:[row.id],action:row.content
+    }] : [])
+  ];
+  const externalByKey=new Map(external.flatMap(order=>order.keys.map(key=>[key,order] as const)));
+  const manualActionById=new Map(manualActions.map(row=>[row.id,row.content]));
+  const manualRows=scope==="deliveries"&&kind==="all"&&["all","unknown"].includes(days)?manualRecords.filter(record=>!representedManual.has(record.id)&&!externalByKey.has(record.id)&&(!platform||platformFamily(record.data.platform||record.title)===platform)&&`${record.title} ${clientById.get(record.data.clientId)?.title||""} ${clientById.get(record.data.clientId)?.data.whatsapp||""}`.toLowerCase().includes(query.trim().toLowerCase())):[];
   const manualDate=(record:OpsRecord)=>record.data.deliveredOn||record.data.completedAt||(record.data.manualStockId?record.createdAt:record.updatedAt)||record.createdAt;
-  const entries=[...groupedRows].map(([id,group])=>{const combo=comboById.get(id),row=group[0],record=row?manualById.get(row.relatedOrderId)||manualById.get(row.protectedDeliveryId):undefined;const time=record?.createdAt||orderDeliveryDates[row?.relatedOrderId||""];return {id,group,manual:undefined as OpsRecord|undefined,date:combo?deliveryDateKey(combo.createdAt):deliveryDateKey(row?.deliveredOn||time,time)}});
+  const entries: {id:string;group:StockItem[];manual?:OpsRecord;order?:typeof external[number];date:string}[]=[...groupedRows].map(([id,group])=>{const combo=comboById.get(id),row=group[0],record=row?manualById.get(row.relatedOrderId)||manualById.get(row.protectedDeliveryId):undefined;const time=record?.createdAt||orderDeliveryDates[row?.relatedOrderId||""];return {id,group,manual:undefined as OpsRecord|undefined,date:combo?deliveryDateKey(combo.createdAt):deliveryDateKey(row?.deliveredOn||time,time)}});
   for(const manual of manualRows)entries.push({id:manual.id,group:[],manual,date:deliveryDateKey(manualDate(manual))});
-  if(scope==="deliveries")entries.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
+  if(scope==="deliveries"){
+    for(const order of external){
+      if(order.keys.some(key=>representedManual.has(key)))continue;
+      if(kind!=="all" || (platform && platformFamily(order.title)!==platform))continue;
+      if(days!=="all" && renewalTone(daysRemaining(order.expires,today),limits)!==days)continue;
+      if(![order.title,order.client,order.search,order.origin,...order.keys].join(" ").toLowerCase().includes(query.trim().toLowerCase()))continue;
+      entries.push({id:order.id,group:[],order,date:order.date});
+    }
+    entries.sort((a,b)=>compareDeliveryDates(a,b,descending));
+  }
   const verifyFamily = async (root: StockItem, family: StockItem[], active: boolean) => {
     if (active && familyExpiry <= today) return toast.error("Elige una fecha de vigencia futura.");
     if (!window.confirm(active
@@ -149,12 +178,13 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
       <div className="flex items-center gap-1.5">
         <Input className="h-10 min-w-0 flex-1" aria-label="Buscar ventas o vencimientos" value={query}
           onChange={(event) => setQuery(event.target.value)} placeholder="Buscar…" />
-        {!sales&&<InventoryFilterMenu count={Number(Boolean(platform))+Number(kind!=="all")+Number(days!=="all")} onClear={()=>{setPlatform("");setKind("all");setDays("all");}}>
+        {!sales&&<InventoryFilterMenu count={Number(Boolean(platform))+Number(kind!=="all")+Number(days!=="all")+Number(descending)} onClear={()=>{setPlatform("");setKind("all");setDays("all");setDescending(false);}}>
+          {scope==="deliveries" && <label className="grid gap-1.5 text-xs font-medium">Fecha de entrega<select className="h-10 rounded-lg border bg-background px-2 text-sm" value={descending?"desc":"asc"} onChange={e=>setDescending(e.target.value==="desc")}><option value="asc">De la más antigua a la más reciente</option><option value="desc">De la más reciente a la más antigua</option></select></label>}
           {scope&&<>
-            <label className="grid gap-1.5 text-xs font-medium"><span>Plataforma</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={platform} onChange={e=>setPlatform(e.target.value)}><option value="">Todas</option>{[...new Set([...assigned.filter(inScope).map(r=>platformFamily(r.platform)),...(scope==="deliveries"?manualRecords.map(r=>platformFamily(r.data.platform||r.title)):[])])].sort((a,b)=>a.localeCompare(b,"es")).map(name=><option key={name}>{name}</option>)}</select></label>
+            <label className="grid gap-1.5 text-xs font-medium"><span>Plataforma</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={platform} onChange={e=>setPlatform(e.target.value)}><option value="">Todas</option>{[...new Set([...assigned.filter(inScope).map(r=>platformFamily(r.platform)),...(scope==="deliveries"?[...manualRecords.map(r=>platformFamily(r.data.platform||r.title)),...external.map(r=>platformFamily(r.title))]:[])])].sort((a,b)=>a.localeCompare(b,"es")).map(name=><option key={name}>{name}</option>)}</select></label>
             <label className="grid gap-1.5 text-xs font-medium"><span>Tipo de cuenta</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={kind} onChange={e=>setKind(e.target.value)}><option value="all">Todos</option><option value="complete">Completas</option><option value="profile">Perfiles</option></select></label>
           </>}
-          <label className="grid gap-1.5 text-xs font-medium"><span>Vigencia</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={days} onChange={e=>setDays(e.target.value)}>{[["all","Todos"],...(!scope||scope==="vigencias"?[["review","Validar cuenta"]]:[]),...(scope!=="deliveries"?[["expired","⚫ Vencidos"]]:[]),["red",`🔴 0–${limits.red} días`],["yellow",`🟡 ${limits.red+1}–${limits.yellow} días`],["green",`🟢 ${limits.yellow+1}+ días`],["unknown","Sin fecha"]].map(([v,l])=><option key={v} value={v}>{l} ({v==="review"?scoped.filter(scope==="vigencias"?needsValidation:isReview).length:scoped.filter(r=>(scope==="vigencias"||scope==="review"||scope==="closed"||!isReview(r))&&(v==="all"||tone(r)===v)).length})</option>)}</select></label>
+          <label className="grid gap-1.5 text-xs font-medium"><span>Vigencia</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={days} onChange={e=>setDays(e.target.value)}>{[["all","Todos"],...(!scope||scope==="vigencias"?[["review","Validar cuenta"]]:[]),...(scope!=="deliveries"?[["expired","⚫ Vencidos"]]:[]),["red",`🔴 0–${limits.red} días`],["yellow",`🟡 ${limits.red+1}–${limits.yellow} días`],["green",`🟢 ${limits.yellow+1}+ días`],["unknown","Sin fecha"]].map(([v,l])=><option key={v} value={v}>{l}{scope==="deliveries"?"":` (${v==="review"?scoped.filter(scope==="vigencias"?needsValidation:isReview).length:scoped.filter(r=>(scope==="vigencias"||scope==="review"||scope==="closed"||!isReview(r))&&(v==="all"||tone(r)===v)).length})`}</option>)}</select></label>
         </InventoryFilterMenu>}
         <DropdownMenu><DropdownMenuTrigger asChild><Button type="button" variant="outline" size="icon" className="size-10 shrink-0" aria-label="Opciones de inventario" title="Opciones de inventario"><Settings className="size-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-52 rounded-xl">
         <DropdownMenuItem disabled={busy} onSelect={()=>void load()}><RefreshCw/>Actualizar</DropdownMenuItem>
@@ -177,7 +207,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
         </DropdownMenuContent></DropdownMenu>
       </div>
       {error ? <div className="seller-error">{error}</div> : null}
-      {!sales&&scope&&!busy&&<p className="px-1 text-sm text-muted-foreground" role="status"><strong className="text-foreground">{scope==="deliveries"||scope==="vigencias"?entries.length:rows.length}</strong> {scope==="vigencias"?"cuentas · "+scoped.filter(needsValidation).length+" por validar":scope==="review"?"pendientes de validar":scope==="closed"?"bajas confirmadas":"entregas · de la más antigua a la más reciente"}</p>}
+      {!sales&&scope&&!busy&&<p className="px-1 text-sm text-muted-foreground" role="status"><strong className="text-foreground">{scope==="deliveries"||scope==="vigencias"?entries.length:rows.length}</strong> {scope==="vigencias"?"cuentas · "+scoped.filter(needsValidation).length+" por validar":scope==="review"?"pendientes de validar":scope==="closed"?"bajas confirmadas":(descending?"entregas · de la más reciente a la más antigua":"entregas · de la más antigua a la más reciente")}</p>}
       {sales && showSummary ? (
         <div className="seller-grid">
           <article className="seller-card">
@@ -204,8 +234,19 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
         />
       ) : (
         <div className="seller-record-grid items-start">
-          {entries.map(({id,group,manual,date}) => {
-          if(manual){const client=clientById.get(manual.data.clientId);const label=stockPlatform(manual.data.platform||manual.title).label;return <details key={id} className="seller-disclosure"><summary><StockPlatformMark name={label}/><span className="min-w-0 flex-1"><strong className="block text-sm">{manual.title}</strong><small className="block text-muted-foreground">{client?.title||"Cliente"} · Manual</small><small className="block text-muted-foreground">Entrega: {date.startsWith("9999")?"Sin fecha":date.slice(0,10).split("-").reverse().join("/")}{date.includes(" ")?` · ${date.slice(11,16)}`:""}</small></span></summary><div className="seller-disclosure-body space-y-2">{manual.data.reply&&manual.data.reply!=="Entrega manual"&&<Button size="sm" variant="outline" onClick={async()=>{try{await copyText(manual.data.reply);toast.success("Entrega copiada");}catch(e){toast.error(errorText(e));}}}>Copiar entrega</Button>}{manual.data.deliveryUrl&&<Button size="sm" variant="outline" onClick={async()=>{try{await copyText(manual.data.deliveryUrl);toast.success("Enlace copiado");}catch(e){toast.error(errorText(e));}}}>Copiar enlace de entrega</Button>}{!manual.data.reply&&!manual.data.deliveryUrl&&<p className="text-xs text-muted-foreground">Sin información de entrega guardada.</p>}</div></details>;}
+          {entries.map(({id,group,manual,order,date}) => {
+          if(order){
+            const daysLeft=daysRemaining(order.expires,today);
+            return <details key={id} className="seller-disclosure"><summary>
+              <StockPlatformMark name={order.title}/><span className="min-w-0 flex-1">
+                <strong className="block truncate text-sm">{order.title}</strong>
+                <small className="block truncate text-muted-foreground">{order.client} · {order.origin}</small>
+                <small className="block text-muted-foreground">{order.expires?"Vence: "+order.expires.split("-").reverse().join("/"):"Sin fecha de vigencia"}</small>
+                <small className="block text-muted-foreground">Entrega: {date.slice(0,10).split("-").reverse().join("/")}</small>
+              </span><span className={`rounded-full border px-2 py-1 text-xs font-bold ${TONE_CLASSES[renewalTone(daysLeft,limits)]}`}>{daysLeft===null?"Sin fecha":daysLeft<0?"Vencido":daysLeft===0?"Vence hoy":daysLeft+" días"}</span>
+            </summary><div className="seller-disclosure-body">{order.action}{manualActionById.get(id)}</div></details>;
+          }
+          if(manual){const client=clientById.get(manual.data.clientId);const label=stockPlatform(manual.data.platform||manual.title).label;return <details key={id} className="seller-disclosure"><summary><StockPlatformMark name={label}/><span className="min-w-0 flex-1"><strong className="block text-sm">{manual.title}</strong><small className="block text-muted-foreground">{client?.title||"Cliente"} · Manual</small><small className="block text-muted-foreground">Entrega: {date.startsWith("9999")?"Sin fecha":date.slice(0,10).split("-").reverse().join("/")}{date.includes(" ")?` · ${date.slice(11,16)}`:""}</small></span></summary><div className="seller-disclosure-body space-y-2">{manualActionById.get(id)}{manual.data.reply&&manual.data.reply!=="Entrega manual"&&<Button size="sm" variant="outline" onClick={async()=>{try{await copyText(manual.data.reply);toast.success("Entrega copiada");}catch(e){toast.error(errorText(e));}}}>Copiar entrega</Button>}{manual.data.deliveryUrl&&<Button size="sm" variant="outline" onClick={async()=>{try{await copyText(manual.data.deliveryUrl);toast.success("Enlace copiado");}catch(e){toast.error(errorText(e));}}}>Copiar enlace de entrega</Button>}{!manual.data.reply&&!manual.data.deliveryUrl&&<p className="text-xs text-muted-foreground">Sin información de entrega guardada.</p>}</div></details>;}
           const combo=scope==="deliveries"?comboById.get(id):undefined;
           const units=(scope==="vigencias"?[items.find(item=>item.id===id)||group[0]]:group).map((r) => {
             const root = scope&&scope!=="vigencias"?r:items.find(item=>item.id===(r.parentStockId||r.id));
@@ -235,6 +276,8 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               </p>
               {!sales&&<p className={`text-xs ${(r.providerExpiresOn||"9999")<today?"text-red-600 font-semibold":"text-muted-foreground"}`}>Vencimiento del proveedor: {r.providerExpiresOn||"Sin fecha registrada"}</p>}
               {!sales&&r.renewalNotifiedAt&&<p className="mt-1 text-xs text-muted-foreground">✓ Avisado el {r.renewalNotifiedAt.slice(0,10)}</p>}
+              {scope==="deliveries"&&(externalByKey.get(r.relatedOrderId)||externalByKey.get(r.protectedDeliveryId))?.action}
+              {scope==="deliveries"&&(manualActionById.get(r.relatedOrderId)||manualActionById.get(r.protectedDeliveryId))}
               {scope==="deliveries"&&r.protectedDeliveryId&&<OrderDocumentButton id={r.protectedDeliveryId}/>}
               {scope==="deliveries"&&<details className="mt-3 rounded-xl border p-3"><summary className="cursor-pointer font-medium text-sm">Datos de entrega</summary><p className="mt-2 text-xs text-muted-foreground">Entrega {r.deliveredOn||"Sin fecha"} · {money(r.salePrice)}</p><dl className="mt-2 space-y-1 text-sm break-all"><dt className="font-semibold">Usuario</dt><dd>{r.username||"Sin usuario"}</dd><dt className="font-semibold">Contraseña</dt><dd>{r.password||"Sin contraseña"}</dd>{r.profilePin&&<><dt className="font-semibold">Perfil / PIN</dt><dd>{r.profilePin}</dd></>}</dl><Button type="button" className="mt-2" size="sm" variant="outline" onClick={async()=>{try{await copyText([r.platform,r.username,r.password,r.profilePin].filter(Boolean).join("\n"));toast.success("Entrega copiada");}catch(e){toast.error(errorText(e));}}}>Copiar credenciales</Button></details>}
               {checking && root && <div className="mt-3 space-y-3">

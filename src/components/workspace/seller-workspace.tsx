@@ -529,6 +529,23 @@ export function SellerWorkspace() {
     return (tab==="main"||tab==="delivered")?<WebOrders key={tab} stage={tab==="delivered"?"deliveries":"orders"} renderRows={unifiedOrders} onOpenOrder={(id,delivered)=>{setSelectedOrderId(id);setTab(delivered?"delivered":"main");}}/>:unifiedOrders();
   }}/>;
   const renewalConfig=records.find(r=>r.module==="config"&&r.status==="active")?.data;
+  const completed = records.filter(r=>r.module==="requests" && r.status==="completed");
+  const sharedDeliveries = <ResourcePanel module="requests" records={records.filter(r=>r.module!=="requests" || r.status==="completed")} entries={entries} reload={load} renderRows={manualRows =>
+    <WebOrders stage="deliveries" onOpenOrder={setSelectedOrderId} renderRows={(paidRows,refreshWeb,webError)=><>
+      {webError && <p role="alert" className="seller-error">{webError}</p>}
+      <StockInsights scope="deliveries" comboRecords={completed.filter(r=>r.data.comboStockIds)}
+        manualRecords={completed.filter(r=>!r.data.comboStockIds)} clients={records.filter(r=>r.module==="clients")}
+        paidRows={paidRows} manualActions={manualRows} onOpenOrder={setSelectedOrderId}
+        onShowClosed={()=>{navigate("inventory");changeInventoryView("closed");}}
+        limits={renewalLimits(renewalConfig?.renewalRedDays,renewalConfig?.renewalYellowDays)}
+        onChanged={()=>{void load();void refreshWeb();}}/>
+      <Dialog open={Boolean(selectedOrderId)} onOpenChange={open=>{if(!open)setSelectedOrderId(null);}}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto"><DialogTitle>Detalle del pedido</DialogTitle>
+          {selectedOrderId && <CyberDocsOrdersDialog key={selectedOrderId} embedded initialSelectedId={selectedOrderId}/>}
+        </DialogContent>
+      </Dialog>
+    </>}/>
+  }/>;
   let content: ReactNode;
   if (section === "home")
     content = (
@@ -543,7 +560,7 @@ export function SellerWorkspace() {
     )}</div>);
   else if (section === "shop") content = <ProductPricing/>;
   else if (section === "web-shops") content = <MenusDialog embedded />;
-  else if(section==="orders") content=orderPanel;
+  else if(section==="orders") content=tab==="delivered"?<div className="space-y-3">{orderTabs}{sharedDeliveries}</div>:orderPanel;
   else if (section === "inventory") content = <div className="space-y-3"><div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Inventario">{([['stock','Stock'],['deliveries','Entregas'],['vigencias','Vigencias']] as const).map(([key,label])=>{const Icon={stock:Boxes,deliveries:PackageCheck,vigencias:ClipboardCheck,combos:Layers}[key];const active=inventoryView===key||(key==="stock"&&inventoryView==="combos");return <Button type="button" key={key} variant={active?"default":"outline"} className="h-auto min-h-14 min-w-0 flex-col gap-1 rounded-xl px-1 py-2 text-xs font-semibold sm:flex-row sm:text-sm" aria-pressed={active} onClick={()=>changeInventoryView(key)}><Icon className="size-4 shrink-0" aria-hidden="true"/>{label}</Button>;})}</div>
       {inventoryView==="stock"&&<>
       <StockManagerDialog key={assignClient?.id || stockPlatformFilter?.key || String(addStock)} embedded compact initialPlatform={stockPlatformFilter} autoAdd={addStock} initialTab="available" onShowClosed={()=>changeInventoryView("closed")} onDelivered={()=>{changeInventoryView("deliveries");void load();}} initialClient={assignClient ? {id:assignClient.id,name:assignClient.title,whatsapp:assignClient.data.whatsapp || "",email:assignClient.data.email||"",clientReference:assignClient.clientReference} : undefined} />
@@ -552,7 +569,7 @@ export function SellerWorkspace() {
         <Button variant="outline" size="sm" onClick={()=>navigate("shop")}>Productos y precios</Button>
       </div>
       </>}
-      {inventoryView==="combos"?<StockComboPlanner records={records} onDelivered={()=>{changeInventoryView("deliveries");void load();}}/>:inventoryView!=="stock"&&<StockInsights key={inventoryView} scope={inventoryView} comboRecords={records.filter(r=>r.module==="requests"&&r.status==="completed"&&Boolean(r.data.comboStockIds))} manualRecords={records.filter(r=>r.module==="requests"&&r.status==="completed"&&!r.data.comboStockIds)} clients={records.filter(r=>r.module==="clients")} onShowClosed={()=>changeInventoryView("closed")} limits={renewalLimits(renewalConfig?.renewalRedDays,renewalConfig?.renewalYellowDays)} onChanged={()=>void load()}/>}
+      {inventoryView==="deliveries"?sharedDeliveries:inventoryView==="combos"?<StockComboPlanner records={records} onDelivered={()=>{changeInventoryView("deliveries");void load();}}/>:inventoryView!=="stock"&&<StockInsights key={inventoryView} scope={inventoryView} comboRecords={records.filter(r=>r.module==="requests"&&r.status==="completed"&&Boolean(r.data.comboStockIds))} manualRecords={records.filter(r=>r.module==="requests"&&r.status==="completed"&&!r.data.comboStockIds)} clients={records.filter(r=>r.module==="clients")} onShowClosed={()=>changeInventoryView("closed")} limits={renewalLimits(renewalConfig?.renewalRedDays,renewalConfig?.renewalYellowDays)} onChanged={()=>void load()}/>}
     </div>;
   else if (section === "finance") content = <FinancePanel summaryContent={<>{summary&&<SalesMetrics summary={summary} clients={records.filter(r=>r.module==="clients").length} onNavigate={navigate}/>}<details className="seller-disclosure"><summary>Consultar ventas registradas</summary><div className="seller-disclosure-body"><StockInsights sales showSummary={false}/></div></details></>} />;
   else if (section === "wallet")

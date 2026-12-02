@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {deliveryDateKey} from "../src/lib/stock/delivery-sort.ts";
+import {compareDeliveryDates,deliveryDateKey} from "../src/lib/stock/delivery-sort.ts";
 import {readFile} from "node:fs/promises";
 
 test("deliveries use Monterrey dates, oldest first, with unknown dates last",()=>{
@@ -23,5 +23,13 @@ test("inventory combines manual entries and stock without a separate history and
   assert.match(workspace,/onClick=\{\(\)=>changeInventoryView\("combos"\)\}/);
   assert.match(workspace,/inventoryView==="combos"\?<StockComboPlanner/);
   assert.match(insights,/!representedManual.has\(record.id\)/);
-  assert.match(insights,/entries.sort\(\(a,b\)=>a.date.localeCompare\(b.date\)/);
+  assert.match(workspace,/inventoryView==="deliveries"\?sharedDeliveries/);
+  assert.match(workspace,/orderTabs\}\{sharedDeliveries/);
+  assert.match(insights,/order.keys.some\(key=>representedManual.has\(key\)\)/);
+});
+
+test("both date directions keep undated deliveries last",()=>{
+  const rows=["2026-12-01",null,"2026-11-01"].map((d,i)=>({date:deliveryDateKey(d),id:String(i)}));
+  assert.deepEqual(rows.toSorted((a,b)=>compareDeliveryDates(a,b,false)).map(r=>r.id),["2","0","1"]);
+  assert.deepEqual(rows.toSorted((a,b)=>compareDeliveryDates(a,b,true)).map(r=>r.id),["0","2","1"]);
 });
