@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { InventoryFilterMenu } from "./inventory-filter-menu";
 import { Input } from "@/components/ui/input";
-import { stockAdminList, stockAdminCorrectDeliveryExpiry, stockAdminRenewal, stockAdminReactivate, stockAdminReview, stockAdminVerifyFamily, stockAdminVerifyUnit, stockAdminReleasedSales } from "@/lib/stock/stock.functions";
+import { stockAdminList, stockAdminCorrectDeliveryExpiry, stockAdminRenewal, stockAdminReactivate, stockAdminReview, stockAdminVerifyFamily, stockAdminVerifyUnit, stockAdminReleasedSales, stockAdminNoRenewal } from "@/lib/stock/stock.functions";
 import { businessToday, expiresAfterMonths } from "@/lib/stock/duration";
 import { deliveryDateKey } from "@/lib/stock/delivery-sort";
 import { daysRemaining, renewalTone, TONE_CLASSES, DEFAULT_RENEWAL_LIMITS, type RenewalLimits } from "@/lib/stock/traffic-light";
@@ -176,6 +176,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
     try{await stockAdminVerifyUnit({data:{code:getSavedCode(),id:item.id,version:item.updatedAt,active,expiresOn:active?expiresOn:undefined}});setUnitExpiries(current=>({...current,[item.id]:""}));await load();onChanged?.();toast.success(active?"Cuenta disponible":"Baja confirmada");}
     catch(e){toast.error(errorText(e));}finally{setBusy(false);}
   };
+  const markNoRenewal=async(item:StockItem)=>{setBusy(true);try{const result=await stockAdminNoRenewal({data:{code:getSavedCode(),id:item.id,version:item.updatedAt}});await load();onChanged?.();toast.success(result.released?"No renovó · perfil liberado; venta guardada en historial":"No renovó · falta verificar la vigencia del proveedor");}catch(e){toast.error(errorText(e));}finally{setBusy(false);}};
   const saveRenewal=async(r:StockItem,date?:string)=>{
     setBusy(true);
     try{
@@ -306,20 +307,21 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
           const combo=scope==="deliveries"?comboById.get(id):undefined;
           const units=(scope==="vigencias"?[trackingItems.find(item=>item.id===id)||group[0]]:group).map((r) => {
             const linkedOrder=ordersByAlias.get(r.relatedOrderId)||ordersByAlias.get(r.protectedDeliveryId)||ordersByStock.get(r.id);
-            const root = scope&&scope!=="vigencias"?r:trackingItems.find(item=>item.id===(r.parentStockId||r.id));
+            const root = trackingItems.find(item=>item.id===(r.parentStockId||r.id));
             const profiles = root ? items.filter(item=>item.parentStockId===root.id).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id)) : [];
             const checking = (scope==="vigencias"||requiresCheck(r)) && Boolean(root);
             const family = root ? [root,...profiles] : [];
             const withoutSubscription = checking && family.every(item=>item.renewalStatus==="Sin suscripción");
             const panel = root?.panelUrl?.trim();
             const panelLink = panel && /^https?:\/\//i.test(panel) ? panel : null;
+            const clientWhatsapp = r.clientWhatsapp || linkedOrder?.whatsapp || root?.clientWhatsapp || "";
             const delta = daysRemaining(scope==="vigencias"&&profiles.length?(group[0]?.expiresOn||null):r.expiresOn, today);
             const color = scope==="vigencias"&&profiles.length ? tone(group[0]||r) : tone(r);
             const { label } = stockPlatform(r.platform);
             return <details className="seller-disclosure" key={r.id}>
               <summary>
                 <StockPlatformMark name={label} />
-                {scope==="deliveries"&&!r.clientWhatsapp&&!linkedOrder?.whatsapp&&<span aria-label="Falta WhatsApp" title="Falta WhatsApp" className="size-2.5 shrink-0 rounded-full bg-amber-400" />}
+                {scope==="deliveries"&&!clientWhatsapp&&<span aria-label="Falta WhatsApp" title="Falta WhatsApp" className="size-2.5 shrink-0 rounded-full bg-amber-400" />}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{label}</span>
                   <span className="block truncate text-xs text-muted-foreground">{checking && profiles.length ? `${profiles.length} perfiles vinculados` : `${r.clientName || "Sin cliente"} · ${r.stockKind === "profile" ? "Perfil" : "Completa"}`}</span>
@@ -331,22 +333,26 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                   <OrderDocumentButton id={r.protectedDeliveryId || r.relatedOrderId} compact />}
               </summary>
               <div className="seller-disclosure-body">
-              {scope === "deliveries" && <Button type="button" size="sm" variant="outline" disabled={busy}
-                onClick={() => {
-                  const date = window.prompt("Vencimiento del cliente (AAAA-MM-DD)", r.expiresOn || "");
-                  if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) void correctDeliveryExpiry(r, date);
-                  else if (date) toast.error("Escribe la fecha en formato AAAA-MM-DD");
-                }}>✏️ Editar entrega</Button>}
+              {scope === "deliveries" && <div className="seller-actions">
+                <Button type="button" size="sm" variant="outline" disabled={busy}
+                  onClick={() => {
+                    const date = window.prompt("Vencimiento del cliente (AAAA-MM-DD)", r.expiresOn || "");
+                    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) void correctDeliveryExpiry(r, date);
+                    else if (date) toast.error("Escribe la fecha en formato AAAA-MM-DD");
+                  }}>✏️ Editar entrega</Button>
+                <Button type="button" size="sm" variant="outline" disabled={busy} onClick={async()=>{try{await copyText([r.platform,r.profileName ? "Perfil: "+r.profileName : "",root?.username ? "Correo o usuario: "+root.username : "",root?.password ? "Contraseña: "+root.password : "",r.profilePin ? "Perfil / PIN: "+r.profilePin : "",root?.panelUrl ? "Link del panel: "+root.panelUrl : "",root?.panelUsername ? "Usuario del panel: "+root.panelUsername : "",root?.panelPassword ? "Contraseña del panel: "+root.panelPassword : ""].filter(Boolean).join("\n"));toast.success("Credenciales copiadas");}catch(e){toast.error(errorText(e));}}}>Copiar credenciales</Button>
+              </div>}
               {linkedOrder&&<Button type="button" size="sm" variant="outline" disabled={busy} onClick={()=>{const value=window.prompt("WhatsApp del cliente",r.clientWhatsapp||linkedOrder.whatsapp);if(value===null)return;setBusy(true);void cyberdocsUpdateWhatsApp({data:{code:getSavedCode(),orderId:linkedOrder.id,whatsapp:value}}).then(async()=>{await load();onChanged?.();toast.success("WhatsApp actualizado");}).catch(e=>toast.error(errorText(e))).finally(()=>setBusy(false));}}>Editar WhatsApp</Button>}
               <p className="text-xs text-muted-foreground">
                 {sales ? `Entrega: ${r.deliveredOn} · ${money(r.salePrice)}` : `Vencimiento del cliente / base: ${r.expiresOn || "Sin asignar"}`}
               </p>
               {!sales&&<p className={`text-xs ${(r.providerExpiresOn||"9999")<today?"text-red-600 font-semibold":"text-muted-foreground"}`}>Vencimiento del proveedor: {r.providerExpiresOn||"Sin fecha registrada"}</p>}
               {!sales&&r.renewalNotifiedAt&&<p className="mt-1 text-xs text-muted-foreground">✓ Avisado el {r.renewalNotifiedAt.slice(0,10)}</p>}
-              {scope==="deliveries"&&<details className="mt-3 rounded-xl border p-3"><summary className="cursor-pointer font-medium text-sm">Datos de entrega</summary><p className="mt-2 text-xs text-muted-foreground">Entrega {r.deliveredOn||"Sin fecha"} · {money(r.salePrice)}</p><dl className="mt-2 space-y-1 text-sm break-all"><dt className="font-semibold">Usuario</dt><dd>{r.username||"Sin usuario"}</dd><dt className="font-semibold">Contraseña</dt><dd>{r.password||"Sin contraseña"}</dd>{r.profilePin&&<><dt className="font-semibold">Perfil / PIN</dt><dd>{r.profilePin}</dd></>}</dl><Button type="button" className="mt-2" size="sm" variant="outline" onClick={async()=>{try{await copyText([r.platform,r.username,r.password,r.profilePin].filter(Boolean).join("\n"));toast.success("Entrega copiada");}catch(e){toast.error(errorText(e));}}}>Copiar credenciales</Button></details>}
-              {checking && root && <div className="mt-3 space-y-3">
+
+              {(checking || scope==="deliveries") && root && <div className="mt-3 space-y-3">
                 <details className="rounded-xl border p-3">
-                  <summary className="cursor-pointer font-semibold">Datos de acceso y perfiles</summary>
+                  <summary className="cursor-pointer font-semibold">Datos de entrega, acceso y perfiles</summary>
+                  {scope==="deliveries"&&<p className="mt-2 text-xs text-muted-foreground">Entrega {r.deliveredOn||"Sin fecha"} · {money(r.salePrice)}</p>}
                   <dl className="mt-2 space-y-1 break-all text-sm">
                     {([["Correo o usuario",root.username],["Contraseña",root.password],["Perfil / PIN",root.profilePin],
                       ["Link del panel",root.panelUrl],["Usuario del panel",root.panelUsername],["Contraseña del panel",root.panelPassword],
@@ -359,36 +365,37 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                     {profiles.map((profile,index)=><li key={profile.id} className="py-2 text-sm">
                       <b>{profile.profileName||`Perfil ${index+1}`}</b> · {profile.clientName || "Sin cliente"} · {profile.expiresOn || "Sin fecha"} · {profile.status}
                       {profile.profilePin && <p>PIN registrado</p>}
+                      {profile.clientWhatsapp&&<p>WhatsApp: {profile.clientWhatsapp}</p>}
                       <p className={(profile.providerExpiresOn||root.providerExpiresOn||"9999")<today?"text-red-600 font-semibold":"text-muted-foreground"}>Proveedor: {profile.providerExpiresOn||root.providerExpiresOn||"Sin fecha"} · Cliente: {profile.expiresOn||"Sin fecha"}</p>
-                      {scope==="vigencias"&&!isClosed(profile)&&<div className="mt-2 flex flex-wrap items-center gap-2">
-                        {needsValidation(profile)&&<><Input className="w-40" aria-label={`Vigencia perfil ${index+1}`} type="date" value={unitExpiries[profile.id]||""} onChange={e=>setUnitExpiries(current=>({...current,[profile.id]:e.target.value}))}/><Button size="sm" disabled={busy||!unitExpiries[profile.id]} onClick={()=>void verifyUnit(profile,true)}>Funciona · Liberar</Button></>}
-                        <Button size="sm" variant="outline" disabled={busy} onClick={()=>void verifyUnit(profile,false)}>Dar de baja perfil {index+1}</Button>
+                      {(scope==="deliveries"||scope==="vigencias")&&<div className="mt-2 flex flex-wrap items-center gap-2">
+                        {(profile.status==="expired"||profile.status==="review")&&<><Input className="w-40" aria-label={`Vigencia perfil ${index+1}`} type="date" value={unitExpiries[profile.id]||profile.providerExpiresOn||root.providerExpiresOn||""} onChange={e=>setUnitExpiries(current=>({...current,[profile.id]:e.target.value}))}/><Button size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700" disabled={busy||!(unitExpiries[profile.id]||profile.providerExpiresOn)} onClick={()=>void verifyUnit(profile,true)}>Funciona · Liberar</Button></>}
+                        {!isClosed(profile)&&["assigned","expiring","expired","review"].includes(profile.status)&&<Button size="sm" variant="destructive" disabled={busy} onClick={()=>void markNoRenewal(profile)}>Sin suscripción</Button>}
                       </div>}
                     </li>)}
                   </ul>}
                 </details>
-                <div className="seller-actions">
+                {(!profiles.length || r.id!==root.id) && <div className="seller-actions">
                   {!(scope==="vigencias"&&profiles.length)&&<><label className="seller-field"><span>Vigencia verificada</span><Input type="date"
                     value={scope?unitExpiries[r.id]||"":familyExpiry} onChange={e=>scope?setUnitExpiries(current=>({...current,[r.id]:e.target.value})):setFamilyExpiry(e.target.value)} /></label>
-                  <Button size="sm" disabled={busy||!(scope?unitExpiries[r.id]:familyExpiry)} onClick={()=>void (scope?verifyUnit(r,true):verifyFamily(root,family,true))}>Funciona · Liberar</Button></>}
-                  {!withoutSubscription && <Button size="sm" variant="outline" disabled={busy}
-                    onClick={()=>void (scope&&(scope!=="vigencias"||!profiles.length)?verifyUnit(r,false):verifyFamily(root,family,false))}>{profiles.length?"Dar de baja toda la cuenta":"Sin suscripción · Baja anticipada"}</Button>}
-                </div>
+                  <Button size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700" disabled={busy||!(scope?unitExpiries[r.id]:familyExpiry)} onClick={()=>void (scope?verifyUnit(r,true):verifyFamily(root,family,true))}>Funciona · Liberar</Button></>}
+                  {!withoutSubscription && <Button size="sm" variant="destructive" disabled={busy}
+                    onClick={()=>void (scope&&(scope!=="vigencias"||!profiles.length)?markNoRenewal(r):verifyFamily(root,family,false))}>Sin suscripción</Button>}
+                </div>}
               </div>}
-              {(!checking || Boolean(r.clientName || r.deliveredOn)) && <details className="mt-3">
+              {(sales || clientWhatsapp) && (!checking || Boolean(r.clientName || r.deliveredOn)) && <details className="mt-3">
               <summary className="cursor-pointer text-sm font-medium">{sales?"Contacto":"Opciones de renovación"}</summary>
               <div className="seller-actions mt-2">
-                {r.clientWhatsapp && !isReview(r) ? (
+                {clientWhatsapp && !isReview(r) ? (
                   <Button asChild size="sm">
                     <a
-                      href={`https://wa.me/${phoneNumber(r.clientWhatsapp)}?text=${encodeURIComponent(`Hola ${r.clientName}, tu servicio de ${r.platform} vence el ${r.expiresOn || "día indicado"}. ¿Deseas renovar?`)}`}
+                      href={`https://wa.me/${phoneNumber(clientWhatsapp)}?text=${encodeURIComponent(`Hola ${r.clientName}, tu servicio de ${r.platform} vence el ${r.expiresOn || "día indicado"}. ¿Deseas renovar?`)}`}
                       target="_blank"
                       rel="noopener noreferrer"
                     >
                       WhatsApp
                     </a>
                   </Button>
-                ) : !sales?<span className="text-xs text-muted-foreground">Sin WhatsApp registrado</span>:null}
+                ) : null}
                 {!sales && Boolean(r.clientName || r.deliveredOn) && r.status!=="available" && r.status!=="review" ? (
                   <Button
                     size="sm"
@@ -400,7 +407,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                   </Button>
                 ) : null}
                 {!sales&&Boolean(r.clientName || r.deliveredOn)&&["assigned","expired","expiring"].includes(r.status)&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>{setReactivating(false);setRenewing(r);setNewDate(expiresAfterMonths(r.expiresOn&&r.expiresOn>today?r.expiresOn:today,r.durationMonths||1));}}>Renovar</Button>}
-                {!sales&&Boolean(r.clientName||r.deliveredOn)&&["assigned","expired","expiring"].includes(r.status)&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>void review(r,"nonrenewal")}>No renovó</Button>}
+                {!checking&&!sales&&Boolean(r.clientName||r.deliveredOn)&&["assigned","expired","expiring"].includes(r.status)&&<Button size="sm" variant="destructive" disabled={busy} onClick={()=>void markNoRenewal(r)}>Sin suscripción</Button>}
                 {!checking&&!sales&&r.status==="review"&&<>{isReview(r)&&<Button size="sm" disabled={busy} onClick={()=>void review(r,"release")}>Funciona · Liberar</Button>}<Button size="sm" variant="outline" disabled={busy} onClick={()=>void review(r,"expire")}>Caducada</Button></>}
                 {!checking&&!sales&&!r.clientName&&!r.deliveredOn&&!r.relatedOrderId&&!r.protectedDeliveryId&&!parents.has(r.id)&&r.accountType!=="split_parent"&&["available","expired"].includes(r.status)&&(r.status==="expired"||Boolean(r.expiresOn&&r.expiresOn<=today))&&<Button size="sm" disabled={busy} onClick={()=>{setReactivating(true);setRenewing(r);setNewDate(expiresAfterMonths(today,r.durationMonths||1));}}>Verifiqué acceso · Reactivar</Button>}
               </div></details>}
