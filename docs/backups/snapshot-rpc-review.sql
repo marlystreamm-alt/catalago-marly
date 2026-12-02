@@ -1,11 +1,14 @@
--- Review and apply separately before enabling real backups. No data mutations.
+-- Review copy of the deployed snapshot RPC. No data mutations.
 begin;
-create function public.ma2_backup_snapshot_v1()
+-- Capture all recoverable business and user state in one consistent snapshot.
+-- Authentication sessions and rate-limit windows are intentionally excluded.
+create or replace function public.ma2_backup_snapshot_v1()
 returns jsonb
 language sql stable security invoker
 set search_path = ''
 as $$
 select jsonb_build_object(
+  'app_backups', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.app_backups t),
   'catalog_app_state', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.catalog_app_state t),
   'contract_renewals', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.contract_renewals t),
   'cyberdocs_integration_state', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.cyberdocs_integration_state t),
@@ -15,6 +18,7 @@ select jsonb_build_object(
   'directory_menu_requests', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.directory_menu_requests t),
   'entity_versions', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.entity_versions t),
   'ma2_customer_accounts', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.ma2_customer_accounts t),
+  'ma2_customer_identity_uses', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.ma2_customer_identity_uses t),
   'ma2_customer_orders', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.ma2_customer_orders t),
   'ma2_cyberdocs_contact_names', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.ma2_cyberdocs_contact_names t),
   'ma2_finance_accounts', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.ma2_finance_accounts t),
@@ -35,6 +39,7 @@ select jsonb_build_object(
   'ma2_wallet_entries', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.ma2_wallet_entries t),
   'menu_admins', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.menu_admins t),
   'menu_audit', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.menu_audit t),
+  'menu_backups', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.menu_backups t),
   'menu_businesses', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.menu_businesses t),
   'menu_categories', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.menu_categories t),
   'menu_items', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.menu_items t),
@@ -45,6 +50,7 @@ select jsonb_build_object(
   'orders', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.orders t),
   'protected_deliveries', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.protected_deliveries t),
   'protected_delivery_events', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.protected_delivery_events t),
+  'push_subscriptions', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.push_subscriptions t),
   'stock_alert_settings', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.stock_alert_settings t),
   'stock_history', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.stock_history t),
   'stock_items', (select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.stock_items t),
