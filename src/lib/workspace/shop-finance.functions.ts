@@ -24,6 +24,8 @@ const action = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("settle"), id: uuid }),
 ]);
 
+export type ShopFinanceAction = z.infer<typeof action>;
+
 type Cut = { id: string; account_id: string; cut_on: string; expected_cents: number; counted_cents: number };
 type Debt = FinanceDebt & { settled_at: string | null };
 type ShopFinance = { accounts: FinanceAccount[]; moves: FinanceMove[]; cuts: Cut[]; debts: Debt[] };

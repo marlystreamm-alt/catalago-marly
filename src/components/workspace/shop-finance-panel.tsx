@@ -3,12 +3,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cashBalance, chronologicalMoves, financeToday } from "@/lib/workspace/finance";
 import { money } from "@/lib/workspace/model";
-import { shopFinanceLoad, shopFinanceSave } from "@/lib/workspace/shop-finance.functions";
+import { shopFinanceLoad, shopFinanceSave, type ShopFinanceAction } from "@/lib/workspace/shop-finance.functions";
 
 const formatMoney = (cents: number) => money(cents / 100);
 const labels = { income: "Ingreso", expense: "Gasto", transfer: "Transferencia", receivable: "Por cobrar", payable: "Por pagar" };
 type Data = Awaited<ReturnType<typeof shopFinanceLoad>>;
-type Action = Parameters<typeof shopFinanceSave>[0]["data"]["action"];
 type View = "account" | "move" | "cut" | "debt";
 const tabs: [View, string][] = [["account", "Cuentas"], ["move", "Movimientos"], ["cut", "Cortes"], ["debt", "Por cobrar y pagar"]];
 
@@ -32,7 +31,7 @@ export function ShopFinancePanel({ token }: { token: string }) {
   }
   useEffect(() => { void load(); }, [token]);
 
-  async function save(action: Action) {
+  async function save(action: ShopFinanceAction) {
     if (busy) return false;
     setBusy(true);
     setError("");
@@ -58,7 +57,7 @@ export function ShopFinancePanel({ token }: { token: string }) {
     const key = JSON.stringify([view, ...fields.entries()]);
     if (submission.current?.key !== key) submission.current = { key, id: crypto.randomUUID() };
     const { id } = submission.current;
-    const actions: Record<View, () => Action> = {
+    const actions: Record<View, () => ShopFinanceAction> = {
       account: () => ({ kind: "account", id, name: get("name"), opening: cents("amount") }),
       move: () => ({ kind: "move", id, type: get("type") as "income" | "expense" | "transfer", account: get("account"),
         destination: get("destination") || null, amount: cents("amount"), day: get("date"),

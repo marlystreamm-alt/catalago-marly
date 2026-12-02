@@ -61,10 +61,11 @@ export function requestGuide(name: string) {
   return match ? { delivery: match[1] ?? "Por confirmar", requirements: match[2] } : null;
 }
 
-export function serviceDelivery(product: { name: string; kind: string; available: number }) {
+export function serviceDelivery(product: { name: string; kind: string; available: number; requestRequirements?: {eta: string} | null }) {
   if (product.kind === "profile" || product.kind === "complete") {
-    return product.available > 0 ? "Entrega inmediata" : "20–30 min";
+    return product.available > 0 ? "Entrega inmediata" : product.requestRequirements?.eta || "20–30 min";
   }
+  if (product.requestRequirements?.eta) return product.requestRequirements.eta;
   return requestGuide(product.name)?.delivery ?? "Por confirmar";
 }
 

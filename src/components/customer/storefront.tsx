@@ -1,3 +1,5 @@
+import { allowedRequestAttachmentTypes } from "@/lib/customer/product-requirements";
+import { fileToAttachment } from "@/lib/deliveries/read-attachment";
 import { compareCatalogProducts, platformFamily } from "@/lib/stock/master-products";
 import { useEffect,useState } from "react";
 import { Search,ShoppingBag,ShieldCheck,ArrowLeft,X,LayoutGrid,User,Users,FileText,Receipt,HeartPulse,Home,ClipboardList,Link2 } from "lucide-react";
@@ -64,14 +66,15 @@ export function Storefront({embedded=false,onSelect,onPurchase,preview=false}:{e
     if (onSelect) onSelect(p.key,p.name);
     else location.assign(mainStoreLink("tienda",p.name,p.key));
   };
-  const selectedGuide = selected ? requestGuide(selected.name) : null;
+  const configured = selected?.requestRequirements;
+  const selectedGuide = selected && !configured ? requestGuide(selected.name) : null;
   const streamingRequest = selected?.kind==="profile" || selected?.kind==="complete";
   const isProcedure = selected?.kind==="catalog-request-tramites";
   const selectedSection = selected ? serviceSection(selected.name, selected.kind) : "";
   const actaRequest = isProcedure && selectedSection==="actas";
   const methods = isProcedure && selected ? procedureMethods(selected.name) : [];
   const method = requestMethod || methods[0]?.key || "";
-  const requestFields = isProcedure && selected ? procedureFields(selected.name,method) : [];
+  const requestFields = !configured && isProcedure && selected ? procedureFields(selected.name,method) : [];
   const structuredFields = requestFields.length>0;
   const inputStyle="mt-1 block w-full min-w-0 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-base font-normal text-foreground focus:outline-none focus:ring-1 focus:ring-primary";
   const canRequest = Boolean(data && selected && data.balanceCents >= selected.priceCents);
@@ -105,18 +108,38 @@ export function Storefront({embedded=false,onSelect,onPurchase,preview=false}:{e
         {done?<p className="p-4 text-sm">Pedido pagado con tu saldo. Puedes darle seguimiento en Mis compras.</p>:<form className="flex min-h-0 flex-col" key={selected.key} onSubmit={async e=>{
           e.preventDefault();if(busy)return;if(!canRequest){insufficientBalance();return;}
           const f=new FormData(e.currentTarget);
-          if(selectedSection==="infonavit"&&!String(f.get("curp")??"").trim()&&!String(f.get("nss")??"").trim()){toast.error("Escribe el NSS o la CURP del titular.");return;}
+          if(!configured&&selectedSection==="infonavit"&&!String(f.get("curp")??"").trim()&&!String(f.get("nss")??"").trim()){toast.error("Escribe el NSS o la CURP del titular.");return;}
           const details=structuredFields?requestFields.map(field=>({label:field.label,value:field.uppercase?String(f.get(field.key)??"").trim().toUpperCase():String(f.get(field.key)??"").trim()})).filter(field=>field.value).map(field=>`${field.label}: ${field.value}`).join("\n"):String(f.get("details")??"");
           setBusy(true);
-          try{await storefrontRequest({data:{key:selected.key,name:typeof f.get("name")==="string"?String(f.get("name")):undefined,email:typeof f.get("email")==="string"?String(f.get("email")):undefined,phone:typeof f.get("phone")==="string"?String(f.get("phone")):undefined,details,requestId}});setDone(true);load();onPurchase?.();}
+          try{
+            const values = Object.fromEntries(await Promise.all((configured?.fields ?? []).map(async field => {
+              const value = f.get(field.id);
+              if (value instanceof File && value.size > 1_000_000) throw new Error("Cada archivo debe pesar hasta 1 MB.");
+              return [field.id, value instanceof File && value.size ? await fileToAttachment(value) : String(typeof value === "string" ? value : "")];
+            })));
+            await storefrontRequest({data:{key:selected.key,name:typeof f.get("name")==="string"?String(f.get("name")):undefined,email:typeof f.get("email")==="string"?String(f.get("email")):undefined,phone:typeof f.get("phone")==="string"?String(f.get("phone")):undefined,details,requestId,values:configured?values:undefined}});setDone(true);load();onPurchase?.();}
           catch(err){const message=err instanceof Error?err.message:"No se pudo pedir";if(/saldo insuficiente/i.test(message)){insufficientBalance();load();}else toast.error(message);}finally{setBusy(false);}
         }}>
           <div className="min-h-0 space-y-3 overflow-y-auto px-4 py-3">
             <ProductSpecs kind={selected.kind} months={selected.months} warrantyDays={selected.warrantyDays}/>
-            {(!actaRequest||!data?.hasContact)&&<div className="space-y-2">
+            {!configured&&(!actaRequest||!data?.hasContact)&&<div className="space-y-2">
               <h3 className="text-xs font-bold text-primary">Contacto</h3>
               {[...(streamingRequest||actaRequest?[]:[["name","Nombre","text"]]),...(isProcedure||streamingRequest?[]:[["email","Correo para activar el servicio","email"]]),["phone","WhatsApp de contacto","tel"]].map(([key,label,type])=><label key={key} className="block text-xs font-semibold">{label}<input name={key} type={type} required className={inputStyle}/></label>)}
             </div>}
+            {configured?.fields.map(field => {
+              const accept = allowedRequestAttachmentTypes(field.type)?.join(",");
+              return <label key={field.id} className="block text-xs font-semibold">
+              {field.label}{!field.required && <span className="font-normal text-muted-foreground"> (opcional)</span>}
+              {field.type === "observations" ?
+                <textarea name={field.id} required={field.required} maxLength={400} rows={3} className={inputStyle}/> :
+                <input name={field.id} required={field.required} className={inputStyle}
+                  type={accept ? "file" : field.type === "email" ? "email" : "text"}
+                  maxLength={field.type === "curp" ? 18 : field.type === "rfc" ? 13 : field.type === "nss" ? 11 : 400}
+                  inputMode={field.type === "nss" ? "numeric" : undefined}
+                  autoComplete={field.type === "email" ? "email" : "off"}
+                  accept={accept}/>}
+            </label>;
+            })}
             {structuredFields&&<fieldset className="space-y-2">
               <legend className="mb-1 text-xs font-bold text-primary">Datos del trámite</legend>
               {fiscalVariant(selected.name)&&<p className="rounded-lg bg-primary/10 px-2.5 py-2 text-xs text-foreground">{fiscalVariant(selected.name)==="Con constancia previa"?"Ten a mano una constancia de situación fiscal anterior para consultar el IDCIF.":"No necesitas una constancia anterior. Ingresa el RFC y la CURP del titular."}</p>}

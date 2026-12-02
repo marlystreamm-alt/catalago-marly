@@ -15,7 +15,7 @@ export const webOrderList = createServerFn({ method: "POST" }).validator((v: unk
   const db = ops.opsDB();
   const [paid, requests, imported, clients] = await Promise.all([
     db.from("ma2_customer_orders").select("id,client_id,title,amount_cents,expires_on,created_at").is("business_id", null).order("created_at", { ascending: false }).limit(250),
-    db.from("orders").select("*").not("catalog_id", "like", "telegram-%").not("catalog_id", "like", "renewal-%").not("catalog_id","like","stock-review-%").neq("catalog_id", "wallet-main").neq("catalog_id","customer-request").neq("catalog_id","customer-report").order("created_at", { ascending: false }).limit(250),
+    db.from("orders").select("id,created_at,catalog_id,catalog_name,service_name,total,items,message,link,recipient,status,notified_at,notify_attempts,attended_at").not("catalog_id", "like", "telegram-%").not("catalog_id", "like", "renewal-%").not("catalog_id","like","stock-review-%").neq("catalog_id", "wallet-main").neq("catalog_id","customer-request").neq("catalog_id","customer-report").order("created_at", { ascending: false }).limit(250),
     db.from("cyberdocs_orders").select("id,notification_order_id,status").eq("source_key", "web_catalog"),
     ops.readRecords("clients"),
   ]);
@@ -89,19 +89,20 @@ export const webAcknowledgePaid = createServerFn({ method: "POST" }).validator((
 export const webPrepareCatalog = createServerFn({ method: "POST" }).validator((v: unknown) => auth.extend({ id: z.string().uuid(), name: z.string().trim().min(2).max(160), whatsapp: z.string().max(40), confirmedPayment: z.literal(true), protected: z.boolean() }).parse(v)).handler(async ({ data }) => {
   const { ops, notify } = await context(data.code);
   const db = ops.opsDB();
-  const { data: raw, error } = await db.from("orders").select("*").eq("id", data.id).maybeSingle();
+  const { data: raw, error } = await db.from("orders").select("id,created_at,catalog_id,catalog_name,service_name,total,items,message,link,recipient,status,notified_at,notify_attempts,attended_at").eq("id", data.id).maybeSingle();
   if (error || !raw || /^(telegram-|renewal-|wallet-main$)/.test(raw.catalog_id)) throw new Error("Solicitud de catálogo no disponible");
   const order = notify.rowToOrder(raw);
   if (order.status !== "nuevo") throw new Error("Esta solicitud ya fue atendida");
   const { normalizedClientPhone, rememberOrderClient } = await import("./remember-client.server");
   const phone = normalizedClientPhone(data.whatsapp);
-  if (!phone) throw new Error("Escribe el WhatsApp del comprador, no el de la tienda");
+
   // Cart orders with several units need explicit item-level handling, not a single stock assignment.
   const units = order.items.length === 1 ? /^\s*(\d+)\s*[x×]/i.exec(order.items[0].name) : null;
   if (order.items.length !== 1 || (units && Number(units[1]) !== 1)) throw new Error("Este pedido contiene varios productos. Atiéndelos individualmente desde Inventario.");
   const service = order.items[0].name.replace(/^\s*1\s*[x×]\s*/i, "").trim();
   const { isOnRequestOrder, requestEmail } = await import("@/lib/catalog/on-request");
   const onRequest = isOnRequestOrder(order);
+  if (!phone && (!onRequest || data.whatsapp.trim())) throw new Error("Escribe el WhatsApp del comprador, no el de la tienda");
   const email = requestEmail(order.message);
   const external = `web:${order.id}`;
   const { error: insertError } = await db.from("cyberdocs_orders").upsert({ cyberdocs_order_id: external, source: "manual_fallback", source_event_key: external, source_key: "web_catalog", source_label: onRequest ? "Por encargo" : "Página web", raw_message: order.message, parsed_payload: { servicio: service, ...(onRequest? {modalidad:"Por encargo"}:{}), ...(email? {correo:email}:{}) }, client_name: data.name, service_name: service, contact_label: "WhatsApp", contact_value: phone, whatsapp: phone, notification_order_id: order.id, status: "new" }, { onConflict: "source_event_key", ignoreDuplicates: true });
@@ -122,3 +123,16 @@ export const webPrepareCatalog = createServerFn({ method: "POST" }).validator((v
   const after=await db.from("cyberdocs_orders").select("status").eq("id",linked.id).maybeSingle();
   return { id: String(linked.id), automatic: !result.completionError, delivered:after.data?.status==="completed",onRequest };
 });
+
+export const webRequestAttachments = createServerFn({ method: "POST" })
+  .validator((value: unknown) => auth.extend({ id: z.string().uuid() }).parse(value))
+  .handler(async ({ data }) => {
+    const { ops } = await context(data.code);
+    const { data: row, error } = await ops.opsDB().from("orders")
+      .select("request_attachments_cipher").eq("id", data.id).eq("catalog_id", "store-ma2").maybeSingle();
+    if (error) throw new Error("No se pudieron consultar los archivos.");
+    if (!row?.request_attachments_cipher) return [];
+    const { decryptPayload } = await import("@/lib/deliveries/deliveries.server");
+    const { requestAttachmentSchema } = await import("./product-requirements");
+    return z.array(requestAttachmentSchema).max(2).parse(await decryptPayload(row.request_attachments_cipher));
+  });
