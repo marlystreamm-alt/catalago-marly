@@ -116,6 +116,7 @@ export function ResourcePanel({
   const [clientSections,setClientSections]=useState<Record<string,string>>({});
   const def = DEFINITIONS[module];
   const [query, setQuery] = useState("");
+  const [clientSearch, setClientSearch] = useState("");
   const [filter, setFilter] = useState(module === "reports" ? "pending" : "all");
   const [origin,setOrigin]=useState("all");
   const [editing, setEditing] = useState<OpsRecord | null>(null);
@@ -141,6 +142,7 @@ export function ResourcePanel({
     [records, module, query, filter,origin,clientOrigin,clientMatch,clientActivity],
   );
   const fresh = () => {
+    setClientSearch("");
     setEditing(null);
     setTitle("");
     setStatus(def.statuses[0]);
@@ -148,6 +150,7 @@ export function ResourcePanel({
     setOpened(true);
   };
   const edit = async (r: OpsRecord) => {
+    setClientSearch("");
     setBusy(true);
     try {
       const full = await opsGet({ data: { code: getSavedCode(), id: r.id } });
@@ -467,20 +470,22 @@ export function ResourcePanel({
                     required={f.required}
                     onChange={(e) => setPayload((p) => ({ ...p, [f.key]: e.target.value }))}
                   />
-                ) : f.type === "client" || f.type === "select" ? (
+                ) : f.type === "client" ? (
+                  <div className="space-y-2">
+                    <Input aria-label="Buscar cliente existente" placeholder="Nombre, correo, WhatsApp o referencia" value={clientSearch} onChange={e => setClientSearch(e.target.value)} />
+                    <select value={payload[f.key] || ""} required={f.required} onChange={e => setPayload(p => ({...p, [f.key]: e.target.value}))}>
+                      <option value="">Seleccionar cliente existente</option>
+                      {clients.filter(c => c.id === payload[f.key] || [c.title,c.clientReference,c.data.email,c.data.whatsapp,c.id].filter(Boolean).join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().includes(clientSearch.normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase())).map(c => <option key={c.id} value={c.id}>{c.title}{c.data.whatsapp ? ` · ${c.data.whatsapp}` : c.data.email ? ` · ${c.data.email}` : ""}</option>)}
+                    </select>
+                  </div>
+                ) : f.type === "select" ? (
                   <select
                     value={payload[f.key] || ""}
                     required={f.required}
                     onChange={(e) => setPayload((p) => ({ ...p, [f.key]: e.target.value }))}
                   >
                     <option value="">Seleccionar</option>
-                    {f.type === "client"
-                      ? clients.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.title}
-                          </option>
-                        ))
-                      : f.options?.map((o) => <option key={o}>{o}</option>)}
+                    {f.options?.map((o) => <option key={o}>{o}</option>)}
                   </select>
                 ) : (
                   <Input
