@@ -7,13 +7,13 @@ test("backup function logs a safe code and stage for invalid configuration", asy
   const logs = [];
   const oldError = console.error;
   try {
-    process.env.CONTEXT = "production";
+    delete process.env.CONTEXT;
     process.env.MA2_BACKUP_MODE = "live";
     delete process.env.MA2_BACKUP_ENCRYPTION_KEY;
     delete process.env.MA2_BACKUP_AUTH_TOKEN;
     delete process.env.MA2_BACKUP_WEBHOOK_URL;
     console.error = (...args) => logs.push(args.join(" "));
-    const response = await backup();
+    const response = await backup(undefined, { deploy: { context: "production" } });
     const body = await response.json();
     assert.equal(response.status, 500);
     assert.deepEqual(body, {
@@ -37,9 +37,9 @@ test("backup function returns disabled outside enabled production mode", async (
   const oldContext = process.env.CONTEXT;
   const oldMode = process.env.MA2_BACKUP_MODE;
   try {
-    process.env.CONTEXT = "deploy-preview";
+    process.env.CONTEXT = "production";
     process.env.MA2_BACKUP_MODE = "live";
-    const response = await backup();
+    const response = await backup(undefined, { deploy: { context: "deploy-preview" } });
     assert.deepEqual(await response.json(), { ok: true, disabled: true });
   } finally {
     if (oldContext === undefined) delete process.env.CONTEXT;

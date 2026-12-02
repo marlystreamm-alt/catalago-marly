@@ -1,12 +1,12 @@
 # Auditoría integral de Martgor
 
 Última actualización: 2026-12-02  
-Estado: revisión inicial de solo lectura; sin cambios en producción ni datos.
+Estado: ampliación del respaldo aplicada en producción. Primera copia real y restauración pendientes.
 
 ## Continuidad
 
 - Proyecto: repositorio `marlystreamm-alt/catalago-marly`; sitio `martgor.shop`.
-- Producción observada: deploy `6b0fe4328ae047f8dbf55b97`.
+- Diagnóstico publicado: deploy `6b0ffcae1f22217d7654e05c`.
 - Base activa observada: Supabase `MA2-Connect` (`dqynxsayqpwhjtfuonyd`).
 - Rama de trabajo relacionada: `fix/delivery-copy-customer-credentials-only` (PR #75, pendiente).
 - Punto exacto para retomar: verificar/habilitar una copia real recuperable en un entorno aislado; después continuar la auditoría funcional módulo por módulo. No fusionar ni publicar cambios funcionales hasta completar las pruebas controladas.
@@ -24,7 +24,7 @@ Estado: revisión inicial de solo lectura; sin cambios en producción ni datos.
 
 ### P0 — Integridad y recuperación
 
-1. **La copia real aún no existe.** El modo `MA2_BACKUP_MODE` sigue ausente en Netlify y la carpeta de Drive no tenía copias. El código de esta rama incorpora la cobertura ampliada; falta publicar ese cambio y validar la primera copia real.
+1. **Primera copia real pendiente.** La migración y el modo `live` están activos en producción. Netlify invocó la función y la carpeta configurada de Drive permaneció vacía. El PR #77 publicó registros seguros. La función consultaba una variable de compilación para decidir si estaba en producción. Se corrigió para usar el contexto de ejecución y se agregaron registros seguros de la condición de salida.
 2. **El respaldo cubre 48 de 51 tablas operativas.** Se incorporan `push_subscriptions`, `menu_backups`, `app_backups` y `ma2_customer_identity_uses`. Se excluyen intencionalmente las dos tablas de sesión y la ventana temporal de límites de acceso; no se respaldan tokens de sesión ni bloqueos de autenticación obsoletos.
 3. **Recuperación local sintética validada; copia real pendiente.** Con PGlite local se aplicó la migración del snapshot, se verificaron las 48 tablas, se generó un paquete ficticio, se recuperó y se insertaron filas de prueba en una base aislada. Esto comprueba el SQL y el round-trip sintético; aún falta validar la recuperación de la primera copia real cifrada.
 
@@ -80,8 +80,12 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 
 ## Pendientes de autorización o acceso
 
-- Activar `MA2_BACKUP_MODE=live` en Netlify y publicar la función para generar copias diarias; el usuario autorizó esta acción.
+- Verificar la primera ejecución posterior a la corrección del contexto de Netlify. La activación de `MA2_BACKUP_MODE=live` ya se realizó.
 - Verificar la recuperación de la primera copia real cifrada sin crear otra base con cargo.
 - Cambiar la configuración de Supabase Auth para contraseñas filtradas.
 - Modificar políticas RLS o relaciones financieras.
 - Para la prueba visual autenticada de administración se requiere una sesión autorizada; no se solicitaron ni utilizaron contraseñas.
+
+## Validación local adicional
+
+- PGlite comprobó liberación de una cuenta completa y un perfil, conservación del perfil hermano, baja por falta de suscripción, bloqueo de la cuenta padre y conservación del histórico y del monto financiero. Las pruebas integrales autenticadas de renovación, reventa y navegación siguen pendientes.

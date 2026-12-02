@@ -3,10 +3,13 @@ import { sendMultipartBackup } from "../../src/lib/backups/backup-multipart.serv
 import { readSnapshot } from "../../src/lib/backups/backup-snapshot.server.mjs";
 import { supabaseAdmin } from "../../src/integrations/supabase/client.server.ts";
 
-export default async function () {
+export default async function (_request, context) {
   // Production only; absent mode disables all operations.
   const mode = process.env.MA2_BACKUP_MODE;
-  if (process.env.CONTEXT !== "production" || !["synthetic", "live"].includes(mode)) {
+  const isProduction = context?.deploy?.context === "production";
+  const enabled = ["synthetic", "live"].includes(mode);
+  if (!isProduction || !enabled) {
+    console.info("martgor_backup_disabled", JSON.stringify({ isProduction, enabled }));
     return Response.json({ ok: true, disabled: true });
   }
   let stage = "configuration";
