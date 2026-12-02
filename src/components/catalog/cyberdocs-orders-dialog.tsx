@@ -245,7 +245,7 @@ export function CyberDocsOrdersDialog({
       return;
     }
     const query = message ? `?text=${encodeURIComponent(message)}` : "";
-    window.location.assign(`https://wa.me/${digits}${query}`);
+    window.open(`https://wa.me/${digits}${query}`, "_blank", "noopener,noreferrer");
   };
   const sortedStock = useMemo(() => {
     const needle = (selected?.serviceName || "").toLowerCase();
