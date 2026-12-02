@@ -11,8 +11,8 @@ const DEFAULT: SalesConfig = {
   demoMinutes: 60,
   paymentInstructions: "",
   plans: [
-    { id: "business", name: "MA² Business", monthly: 110, description: "Tienda, stock, clientes, recargas manuales y Alexa." },
-    { id: "pro", name: "MA² Business PRO", monthly: 160, description: "Incluye recargas automáticas y ayudantes con permisos." },
+    { id: "business", name: "MA² Business", monthly: 0, description: "Tienda, stock, clientes, recargas manuales y Alexa." },
+    { id: "pro", name: "MA² Business PRO", monthly: 0, description: "Incluye recargas automáticas y ayudantes con permisos." },
   ],
   updatedAt: new Date(0).toISOString(),
 };
@@ -103,8 +103,8 @@ export const salesSaveConfig = createServerFn({ method: "POST" })
 export const salesGetPublicConfig = createServerFn({ method: "GET" }).handler(async () => {
   const c = await loadConfig();
   return {
-    enabled: c.enabled,
-    plans: c.plans.map(({ id, name, monthly, description }) => ({ id, name, monthly, description })),
+    enabled: c.enabled && c.plans.some(p => p.monthly > 0),
+    plans: c.enabled ? c.plans.filter(p => p.monthly > 0).map(({ id, name, monthly, description }) => ({ id, name, monthly, description })) : [],
     paymentInstructions: c.enabled ? c.paymentInstructions : "",
   };
 });
@@ -147,7 +147,7 @@ export const salesCreateRequest = createServerFn({ method: "POST" })
       await import("@/lib/customer/customer.server")
     ).customerThrottle("sales", whatsapp, 5);
     const plan = c.plans.find((p) => p.id === data.planId);
-    if (!plan) throw new Error("Plan no disponible");
+    if (!plan || plan.monthly <= 0) throw new Error("Plan no disponible");
     const d = await db();
     const now = new Date().toISOString();
     const draft: SaleRequest = {
