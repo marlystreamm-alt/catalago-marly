@@ -458,7 +458,7 @@ function OwnerPanel() {
       <div className="mx-auto max-w-5xl space-y-4">
         <header className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-semibold text-primary">MA² CONNECT</p>
+            <p className="text-xs font-semibold text-primary">Administración de tienda</p>
             <h1 className="truncate text-xl font-bold">{data.business.name}</h1>
           </div>
           <Button
@@ -571,9 +571,9 @@ function OwnerPanel() {
         <section className="rounded-3xl border bg-card p-4">
           <div className="flex flex-wrap items-center gap-2">
             <div className="mr-auto">
-              <h2 className="font-semibold">Pestañas principales del catálogo</h2>
+              <h2 className="font-semibold">Secciones de la tienda</h2>
               <p className="text-xs text-muted-foreground">
-                Funcionan igual que Perfiles, Completas, IA y Trámites en el catálogo MA².
+                Organiza los productos o servicios que ofrece tu negocio.
               </p>
             </div>
             <Button
@@ -582,7 +582,7 @@ function OwnerPanel() {
               disabled={!!requestedSpace || data.spaces.length >= data.business.allowedSpaces}
             >
               <Plus className="mr-1 size-4" />
-              Agregar pestaña
+              Agregar sección
             </Button>
           </div>
           <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
@@ -598,7 +598,9 @@ function OwnerPanel() {
             ))}
           </div>
           {space ? (
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <details className="mt-4 rounded-xl border p-3">
+              <summary className="cursor-pointer font-medium">Configurar esta sección</summary>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <div>
                 <Label>Tipo</Label>
                 <Select
@@ -739,7 +741,8 @@ function OwnerPanel() {
                   ) : null}
                 </div>
               </div>
-            </div>
+              </div>
+            </details>
           ) : null}
         </section>
         {space && can("edit_categories") ? (
@@ -896,11 +899,12 @@ function OwnerPanel() {
                     />
                   </>
                 )}
-                <Input
-                  value={it.imageUrl}
-                  onChange={(e) => updateItem(it.id, { imageUrl: e.target.value })}
-                  placeholder="URL imagen"
-                />
+                <details className="text-sm">
+                  <summary className="cursor-pointer">Usar una imagen externa</summary>
+                  <Input className="mt-2" aria-label="Enlace de la imagen" value={it.imageUrl}
+                    onChange={(e) => updateItem(it.id, { imageUrl: e.target.value })}
+                    placeholder="Enlace de la imagen"/>
+                </details>
                 <ImageLibraryPicker
                   current={it.imageUrl}
                   onSelect={(url) => {
