@@ -1,3 +1,4 @@
+import { RequestAttachments } from "@/components/customer/request-attachments";
 import { OrderDocumentButton } from "@/components/catalog/order-document-button";
 import { ToolFrame } from '@/components/workspace/tool-frame';
 import { transferReferenceMessage, validFullName, validClientEmail, validWhatsApp, phoneNumber } from "@/lib/workspace/model";
@@ -1137,6 +1138,7 @@ export function CyberDocsOrdersDialog({
                         </div>
                       )}
 
+                      {selected.sourceLabel === "Por encargo" && selected.notificationOrderId && <RequestAttachments key={selected.notificationOrderId} id={selected.notificationOrderId}/>}
                       {!terminal(selected) && !selected.protectedDeliveryId && !selected.stockItemId ? (
                         <div className="rounded-xl border p-3">
                           <p className="text-sm font-semibold">Entregar este pedido</p>
