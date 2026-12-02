@@ -6,8 +6,8 @@ test("the three order stages share navigation and hide the duplicate filters",as
  const [workspace,cyber,web,notices]=await Promise.all(["src/components/workspace/seller-workspace.tsx","src/components/catalog/cyberdocs-orders-dialog.tsx","src/components/customer/web-orders.tsx","src/components/catalog/notifications-dialog.tsx"].map(read));
  assert.match(workspace,/\["main","Pendientes",ClipboardList\],\["delivered","Entregados",PackageCheck\],\["closed","Cancelados",ArchiveX\]/);
  assert.match(workspace,/main:"orders",children:\[\]/);
- assert.match(workspace,/grid grid-cols-3 gap-1\.5/);
- assert.match(workspace,/\['stock','Stock'\],\['deliveries','Entregas'\],\['vigencias','Vigencias'\]/);
+ assert.match(workspace,/grid grid-cols-2 gap-1\.5/);
+ assert.match(workspace,/\['stock','Stock'\],\['deliveries','Entregas y vigencias'\]/);
  assert.doesNotMatch(workspace,/\['stock','Stock'\][^\n]*\['combos','Combos'\]/);
  assert.match(workspace,/onClick=\{\(\)=>changeInventoryView\("combos"\)\}/);
  assert.match(cyber,/Copiar enlace protegido/);
