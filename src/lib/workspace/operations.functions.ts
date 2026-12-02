@@ -296,19 +296,26 @@ export const opsImportClients = createServerFn({ method: "POST" })
   .validator((v: unknown) => auth.parse(v))
   .handler(async ({ data }) => {
     const s = await gate(data.code);
-    const { phoneNumber } = await import("./model");
-    const stock = await (await import("@/lib/stock/stock.server")).listStock(null);
-    const existing = new Set(
-      (await s.readRecords("clients")).map((r) => phoneNumber(r.data.whatsapp || "")),
-    );
+    const { normalizedClientPhone, rememberOrderClient } = await import("@/lib/customer/remember-client.server");
+    const [stock, orders, clientRecords] = await Promise.all([
+      (await import("@/lib/stock/stock.server")).listStock(null),
+      (await import("@/lib/cyberdocs/cyberdocs.server")).listCyberDocsOrders(),
+      s.readRecords("clients"),
+    ]);
+    const existing = new Set(clientRecords.map((r) => normalizedClientPhone(r.data.whatsapp || "")).filter(Boolean));
+    const contacts = [
+      ...orders.filter(order => order.status === "completed" && order.whatsapp).map(order => ({
+        name: order.clientName || order.whatsapp, whatsapp: order.whatsapp, source: "Cyberdoc" as const,
+      })),
+      ...stock.filter(item => item.deliveredOn && item.clientWhatsapp && item.clientName.trim()).map(item => ({
+        name: item.clientName, whatsapp: item.clientWhatsapp, source: undefined,
+      })),
+    ];
     let count = 0;
-    for (const item of stock) {
-      const phone = phoneNumber(item.clientWhatsapp);
-      if (phone.length < 10 || existing.has(phone) || !item.clientName.trim()) continue;
-      await s.createRecord("clients", item.clientName.slice(0, 160), "active", {
-        whatsapp: phone,
-        notes: "Importado de una entrega registrada en el stock",
-      });
+    for (const contact of contacts) {
+      const phone = normalizedClientPhone(contact.whatsapp);
+      if (!phone || !contact.name.trim() || existing.has(phone)) continue;
+      await rememberOrderClient(contact.name, phone, undefined, contact.source);
       existing.add(phone);
       count++;
     }
