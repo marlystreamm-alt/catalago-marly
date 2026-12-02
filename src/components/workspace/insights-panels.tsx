@@ -317,15 +317,22 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
             const delta = daysRemaining(scope==="vigencias"&&profiles.length?(group[0]?.expiresOn||null):r.expiresOn, today);
             const color = scope==="vigencias"&&profiles.length ? tone(group[0]||r) : tone(r);
             const { label } = stockPlatform(r.platform);
-            const manualSale = manualById.get(r.relatedOrderId) || manualById.get(r.protectedDeliveryId);
-            const externalSale = Boolean(combo || manualSale?.data.manualStockId === r.id);
-            return <details className="seller-disclosure" key={r.id}>
-              <summary>
+            const verified = Boolean(verifiedUntil && verifiedUntil >= today && !isClosed(r) && !withoutSubscription);
+            return <details className={scope === "deliveries" ? "seller-disclosure delivery-reference-card" : "seller-disclosure"} key={r.id}>
+              {scope === "deliveries" ? (
+                <summary><StockPlatformMark name={label}/><span className="min-w-0 flex-1">
+                  <strong className="block truncate">{label} · {r.stockKind === "profile" ? "Perfil" : "Completa"}</strong>
+                  <small className="block truncate text-muted-foreground">{r.clientName || "Sin cliente"} · Vence {r.expiresOn ? r.expiresOn.split("-").reverse().join("/") : "sin fecha"}</small>
+                  {!clientWhatsapp && <span className="mr-1 inline-block size-2 rounded-full bg-amber-400" aria-label="Falta WhatsApp" title="Falta WhatsApp"/>}
+                  {verified && <small className="block font-semibold text-emerald-700">✓ Vigencia verificada</small>}
+                </span><strong className="shrink-0 tabular-nums">{money(r.salePrice)}</strong></summary>
+              ) : (
+<summary>
                 <StockPlatformMark name={label} />
                 {scope==="deliveries"&&!clientWhatsapp&&<span aria-label="Falta WhatsApp" title="Falta WhatsApp" className="size-2.5 shrink-0 rounded-full bg-amber-400" />}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{label}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{checking && profiles.length ? `${profiles.length} perfiles vinculados` : `${r.clientName || "Sin cliente"} · ${r.stockKind === "profile" ? "Perfil" : "Completa"}`}{scope==="deliveries"&&` · ${externalSale?"Venta externa":"Inventario"} · ${money(r.salePrice)}`}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{checking && profiles.length ? `${profiles.length} perfiles vinculados` : `${r.clientName || "Sin cliente"} · ${r.stockKind === "profile" ? "Perfil" : "Completa"}`}</span>
                   {!sales&&scope!=="deliveries"&&<span className="block text-xs text-muted-foreground">{r.expiresOn?`Vence: ${r.expiresOn.split("-").reverse().join("/")}`:"Sin fecha de vigencia"}</span>}
                   {scope==="deliveries"&&<span className="block text-xs text-muted-foreground">Entrega: {r.deliveredOn?r.deliveredOn.split("-").reverse().join("/"):"Sin fecha"}</span>}
                 </span>
@@ -333,8 +340,13 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                 {scope==="deliveries" && (r.protectedDeliveryId || r.relatedOrderId && manualById.has(r.relatedOrderId)) &&
                   <OrderDocumentButton id={r.protectedDeliveryId || r.relatedOrderId} compact />}
               </summary>
+              )}
+
               <div className="seller-disclosure-body">
               {scope === "deliveries" && <div className="seller-actions">
+                {(r.protectedDeliveryId || r.relatedOrderId && manualById.has(r.relatedOrderId)) &&
+                  <OrderDocumentButton id={r.protectedDeliveryId || r.relatedOrderId} compact />}
+
                 <Button type="button" size="sm" variant="outline" disabled={busy}
                   onClick={() => {
                     const date = window.prompt("Vencimiento del cliente (AAAA-MM-DD)", r.expiresOn || "");
