@@ -120,7 +120,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
     for (const web of webRows) {
       if (representedManual.has(web.id) || externalAliases.has(web.id) || kind !== "all" ||
           (platform && platformFamily(web.platform || "") !== platform) ||
-          (days !== "all" && renewalTone(daysRemaining(web.expiresOn, today), limits) !== days) ||
+          (days !== "all" && renewalTone(daysRemaining(web.expiresOn ?? null, today), limits) !== days) ||
           !web.search.toLowerCase().includes(query.trim().toLowerCase())) continue;
       entries.push({ id: web.id, group: [], web, date: deliveryDateKey(web.createdAt) });
     }
