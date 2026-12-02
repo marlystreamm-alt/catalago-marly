@@ -1,3 +1,4 @@
+import { OrderDocumentButton } from "@/components/catalog/order-document-button";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Download, RefreshCw, Settings } from "lucide-react";
@@ -234,6 +235,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               </p>
               {!sales&&<p className={`text-xs ${(r.providerExpiresOn||"9999")<today?"text-red-600 font-semibold":"text-muted-foreground"}`}>Vencimiento del proveedor: {r.providerExpiresOn||"Sin fecha registrada"}</p>}
               {!sales&&r.renewalNotifiedAt&&<p className="mt-1 text-xs text-muted-foreground">✓ Avisado el {r.renewalNotifiedAt.slice(0,10)}</p>}
+              {scope==="deliveries"&&r.protectedDeliveryId&&<OrderDocumentButton id={r.protectedDeliveryId}/>}
               {scope==="deliveries"&&<details className="mt-3 rounded-xl border p-3"><summary className="cursor-pointer font-medium text-sm">Datos de entrega</summary><p className="mt-2 text-xs text-muted-foreground">Entrega {r.deliveredOn||"Sin fecha"} · {money(r.salePrice)}</p><dl className="mt-2 space-y-1 text-sm break-all"><dt className="font-semibold">Usuario</dt><dd>{r.username||"Sin usuario"}</dd><dt className="font-semibold">Contraseña</dt><dd>{r.password||"Sin contraseña"}</dd>{r.profilePin&&<><dt className="font-semibold">Perfil / PIN</dt><dd>{r.profilePin}</dd></>}</dl><Button type="button" className="mt-2" size="sm" variant="outline" onClick={async()=>{try{await copyText([r.platform,r.username,r.password,r.profilePin].filter(Boolean).join("\n"));toast.success("Entrega copiada");}catch(e){toast.error(errorText(e));}}}>Copiar credenciales</Button></details>}
               {checking && root && <div className="mt-3 space-y-3">
                 <details className="rounded-xl border p-3">

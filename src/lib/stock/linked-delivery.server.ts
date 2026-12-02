@@ -1,6 +1,7 @@
 import type { DeliveryAttachment, ProtectedDeliveryPrivate } from "@/lib/deliveries/types";
 
 export interface LinkedStockDelivery {
+  deferDocument?: boolean;
   itemId: string;
   relatedOrderId: string;
   accessPassword: string;
@@ -48,12 +49,13 @@ export async function deliverLinkedOrder(input: LinkedStockDelivery) {
     const row = await deliveries.getDeliveryRow(deliveryId);
     if (!row) throw new Error("No se encontró el documento del pedido");
     const payload = await deliveries.decryptPayload<ProtectedDeliveryPrivate>(String(row["detail"] || ""));
-    if (payload.status !== "active") throw new Error("El documento del pedido no está activo");
+    if (payload.status !== "active" && !(input.deferDocument && payload.pendingSetup)) throw new Error("El documento del pedido no está activo");
     // Retry a completed/partially completed delivery without creating a second link.
     token = payload.token;
   } else {
     if (order.status === "completed") throw new Error("Este pedido ya fue entregado");
     const assigned = await orders.assignStockToOrder({
+      deferDocument: input.deferDocument,
       orderId: order.id,
       stockItemId: input.itemId,
       accessPassword: input.accessPassword,
@@ -72,7 +74,7 @@ export async function deliverLinkedOrder(input: LinkedStockDelivery) {
   }
   if (!deliveryId) throw new Error("No se pudo enlazar el documento al pedido");
 
-  if (order.protectedDeliveryId && order.status !== "completed") {
+  if (!input.deferDocument && order.protectedDeliveryId && order.status !== "completed") {
     const { completeSavedDelivery } = await import("@/lib/cyberdocs/completion");
     const result = await completeSavedDelivery(order, () => orders.retrySavedDeliveryCompletion(order.id));
     completionError = result.completionError;

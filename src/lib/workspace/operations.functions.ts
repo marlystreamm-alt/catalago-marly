@@ -120,6 +120,10 @@ export const opsSave = createServerFn({ method: "POST" })
       const old = await s.readRecord(data.id);
       if (old.module !== data.module || old.version !== data.version)
         throw new Error("El registro cambió. Actualiza antes de guardar.");
+      if (old.module === "requests" && old.data.orderDocumentId) {
+        clean.orderDocumentId = old.data.orderDocumentId;
+        clean.deliveryUrl = old.data.deliveryUrl;
+      }
       if (old.data.portalHash) clean.portalHash = old.data.portalHash;
       if(old.module==="clients" && old.data.shopId)clean.shopId=old.data.shopId;
       if (old.module === "reports") {

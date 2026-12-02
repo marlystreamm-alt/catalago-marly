@@ -45,6 +45,7 @@ export interface ProtectedDeliveryPrivate extends ProtectedDelivery {
   platformMessage?: string;
   /** Mensaje que se manda por WhatsApp con la contraseña de protección. */
   passwordMessage?: string;
+  pendingSetup?: boolean;
   token: string;
 }
 

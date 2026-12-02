@@ -208,6 +208,7 @@ export const deliveriesGetLinkToken = createServerFn({ method: "POST" })
     const row = await s.getDeliveryRow(data.id);
     if (!row) throw new Error("Entrega no encontrada");
     const d = await s.decryptPayload<ProtectedDeliveryPrivate>(String(row["detail"] ?? ""));
+    if (d.pendingSetup) throw new Error("Primero crea el documento desde 📝 en el pedido");
     if (data.markWhatsapp) {
       const now = new Date().toISOString();
       d.history = [...d.history, { at: now, kind: "whatsapp" as const, detail: "Enlace preparado para WhatsApp" }].slice(-100);
@@ -226,6 +227,7 @@ export const deliveriesOpen = createServerFn({ method: "POST" })
     if (row.status !== "active") throw new Error("Esta entrega ya no está disponible");
     const raw = await s.decryptPayload<ProtectedDeliveryPrivate>(String(row["detail"] ?? ""));
     const d: ProtectedDeliveryPrivate = { ...raw, images: Array.isArray(raw.images) ? raw.images.slice(0, 2) : [], attachment: raw.attachment ?? null, imageCount: Array.isArray(raw.images) ? raw.images.length : 0 };
+    if (d.pendingSetup) throw new Error("El documento aún no está disponible");
     if (d.token !== data.token) throw new Error("Enlace no válido");
     const requiredPassword = d.accessPassword ?? "";
     if (requiredPassword && data.accessPassword !== requiredPassword) throw new Error("Contraseña de acceso incorrecta");
@@ -266,6 +268,7 @@ export const deliveriesReveal = createServerFn({ method: "POST" })
     if (!row) throw new Error("Entrega no encontrada");
     if (row.status !== "active") throw new Error("Esta entrega ya no está disponible");
     const d = await s.decryptPayload<ProtectedDeliveryPrivate>(String(row["detail"] ?? ""));
+    if (d.pendingSetup) throw new Error("El documento aún no está disponible");
     if (d.token !== data.token) throw new Error("Enlace no válido");
     const requiredPassword = d.accessPassword ?? "";
     if (requiredPassword && data.accessPassword !== requiredPassword) throw new Error("Contraseña de acceso incorrecta");

@@ -1,3 +1,4 @@
+import { OrderDocumentButton } from "@/components/catalog/order-document-button";
 import { ToolFrame } from '@/components/workspace/tool-frame';
 import { transferReferenceMessage, validFullName, validClientEmail, validWhatsApp, phoneNumber } from "@/lib/workspace/model";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
@@ -1076,6 +1077,7 @@ export function CyberDocsOrdersDialog({
                           <X className="size-4" />
                         </Button>
                       </div>
+                      {selected.protectedDeliveryId && <OrderDocumentButton id={selected.protectedDeliveryId} />}
                       {selected.protectedDeliveryId&&<div className="rounded-xl border border-primary/30 bg-primary/5 p-3 space-y-2"><p className="text-sm font-semibold">{selected.status==="completed"?"Entrega registrada":"Entrega preparada"}</p><div className="flex flex-wrap gap-2"><Button size="sm" onClick={()=>void copyDelivery()}><Link2 className="mr-1 size-4"/>Copiar enlace protegido</Button><Button size="sm" variant="outline" onClick={()=>void shareDeliveryMessage(selected.sourceKey==="web_catalog"?"combined":"password",true)}><MessageCircle className="mr-1 size-4"/>{selected.sourceKey==="web_catalog"?"Enviar entrega por WhatsApp":"Enviar contraseña por WhatsApp"}</Button><Button size="sm" variant="outline" onClick={async()=>{try{await copyAndComplete(await cyberdocsCopyCredentials({data:{code,orderId:selected.id}}),selected);}catch(e){toast.error(errorText(e));}}}><Copy className="mr-1 size-4"/>Copiar credenciales</Button></div></div>}
                       <div className="grid gap-2 rounded-xl bg-muted/30 p-3 text-xs sm:grid-cols-2">
                         {selected.contactValue && selected.contactLabel !== "WhatsApp" && !extraOrderDetails(selected.parsedPayload || {}).some(([,v]) => v === selected.contactValue) ? <p><b>{selected.contactLabel || "Contacto"}:</b> {selected.contactValue}</p> : null}

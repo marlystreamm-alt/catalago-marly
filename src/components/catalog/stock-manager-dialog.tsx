@@ -1,3 +1,4 @@
+import { fileToAttachment } from "@/lib/deliveries/read-attachment";
 import { opsLoad } from "@/lib/workspace/operations.functions";
 import { ContactPhoneInput } from "@/components/workspace/contact-phone-input";
 import { phoneNumber, validWhatsApp, validFullName, validClientEmail, transferReferenceMessage } from "@/lib/workspace/model";
@@ -12,7 +13,6 @@ import { expiresAfterMonths, businessToday } from '@/lib/stock/duration';
 import { daysRemaining } from '@/lib/stock/traffic-light';
 import { ToolFrame } from '@/components/workspace/tool-frame';
 import { StockPlatformMark } from "@/components/workspace/stock-platform-mark";
-import { GalleryDeliveryImages } from "./platform-gallery-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -169,19 +169,6 @@ const download = (name: string, body: string, type = "application/json") => {
   URL.revokeObjectURL(url);
 };
 
-
-async function fileToAttachment(file: File): Promise<DeliveryAttachment> {
-  if (file.size > 5_000_000) throw new Error("El documento debe pesar máximo 5 MB");
-  const allowed = ["application/pdf", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "image/jpeg", "image/png", "image/webp"];
-  if (file.type && !allowed.includes(file.type)) throw new Error("Puedes adjuntar PDF, Word o una imagen");
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(new Error("No se pudo leer el documento"));
-    reader.readAsDataURL(file);
-  });
-  return { name: file.name, type: file.type || "application/octet-stream", dataUrl };
-}
 
 export function StockManagerDialog({
   embedded = false,
@@ -728,20 +715,27 @@ export function StockManagerDialog({
     if (!can("stock_assign")) return toast.error("No tienes permiso para entregar stock");
     if (!validWhatsApp(deliverWhatsapp)) return toast.error("Escribe un número de WhatsApp válido con lada");
     if(admin&&!deliverOrderRef&&deliverEmail.trim()&&!validClientEmail(deliverEmail))return toast.error("Revisa el correo electrónico.");
-    if (protect && (accessPassword.length < 4 || accessPassword !== confirmPassword)) return toast.error("Revisa la contraseña de protección");
+    if (!admin && protect && (accessPassword.length < 4 || accessPassword !== confirmPassword)) return toast.error("Revisa la contraseña de protección");
     const incomplete = !validFullName(deliverClient) || (admin && !deliverEmail.trim());
     if (incomplete && !confirm("Faltan datos del cliente (nombre completo o correo). ¿Confirmas que deseas guardar la asignación con los datos disponibles?")) return;
     if(admin&&!deliverOrderRef){const price=Number(deliverSalePrice);if(!Number.isFinite(price)||price<0)return toast.error("Escribe un precio de venta válido.");if(!confirm(`¿Asignar esta cuenta por $${price.toFixed(2)}? El saldo de la tienda no se modificará.`))return;}
     setBusy(true);
     try {
       const payload = {
-        itemId: deliver.id, clientId: admin && clientChoice !== "manual" && !deliverOrderRef ? clientChoice : undefined, clientName: deliverClient.trim() || (admin ? "" : phoneNumber(deliverWhatsapp)), clientWhatsapp: phoneNumber(deliverWhatsapp), clientEmail:deliverEmail.trim(), acceptIncomplete: incomplete,
+        itemId: deliver.id, deferDocument: admin, clientId: admin && clientChoice !== "manual" && !deliverOrderRef ? clientChoice : undefined, clientName: deliverClient.trim() || (admin ? "" : phoneNumber(deliverWhatsapp)), clientWhatsapp: phoneNumber(deliverWhatsapp), clientEmail:deliverEmail.trim(), acceptIncomplete: incomplete,
         stockExpiresOn: deliverStockExpires || null, salePrice: Number(deliverSalePrice) || 0,
         relatedOrderId: deliverOrderRef.trim(), accessPassword: protect ? accessPassword : "",
         expiresAt: iso(Math.max(1, days)), maxViews: Number(views) > 0 ? Number(views) : null, notes: deliver.notes, attachment: deliveryAttachment, images: deliveryImages,
       };
       const res = ownerToken ? await stockOwnerDeliver({ data: { token: ownerToken, ...payload } }) : await stockAdminDeliver({ data: { code, ...payload, requestId:deliveryRequestId.current } });
       if ("completionError" in res && res.completionError) toast.warning(String(res.completionError));
+      if (admin) {
+        setDeliver(null);
+        toast.success("Pedido guardado. Puedes crear el documento desde 📝.");
+        await load();
+        onDelivered?.();
+        return;
+      }
       const link = `${window.location.origin}/e/${res.id}?t=${encodeURIComponent(res.token)}`;
       const ficha = renderDeliveryFicha(getPrimaryFichaTemplate(), { platform: deliver.platform, username: isMicrosoftInvitation(deliver)?"":deliver.username, password: deliver.password, profilePin: deliver.profilePin, panelUrl: isMicrosoftInvitation(deliver)?deliver.username:deliver.panelUrl, panelUsername: deliver.panelUsername, panelPassword: deliver.panelPassword });
       if (ficha) { toast.success("Ficha de entrega preparada"); }
@@ -1095,7 +1089,7 @@ export function StockManagerDialog({
                 }} onName={name=>{if(!deliverOrderRef&&!deliverClient.trim())setDeliverClient(name);}}/></div>
                 <div><Label>Fecha de vencimiento</Label><Input type="date" value={deliverStockExpires} onChange={(e) => setDeliverStockExpires(e.target.value)} /></div>
                 <div><Label>Precio de venta</Label><Input type="number" min={0} step="0.01" value={deliverSalePrice} onChange={(e) => setDeliverSalePrice(e.target.value)} />{admin&&<p className="mt-1 text-xs text-muted-foreground">Se registra la venta sin modificar el saldo de la tienda.</p>}</div>
-                {admin ? <div className="sm:col-span-2 space-y-1"><Label>Vincular pedido web o Cyberdoc (opcional)</Label>
+                {admin ? <div className="sm:col-span-2 space-y-1"><Label>Vincular a pedido</Label>
                   <Select value={deliverOrderRef || "manual"} onValueChange={(value) => {
                     const selected = cyberdocOrders.find((order) => order.id === value);
                     setClientChoice("manual");
@@ -1110,14 +1104,15 @@ export function StockManagerDialog({
                       <SelectItem key={order.id} value={order.id}>{order.sourceLabel || "Pedido"} · {order.cyberdocsOrderId} · {order.clientName} · {order.serviceName}</SelectItem>
                     )}
                   </SelectContent></Select>
-                  {deliverOrderRef ? <p className="text-xs text-muted-foreground">Al entregar, el pedido quedará finalizado con este documento, cuenta y vencimiento. Puedes corregir el contacto desde Cyberdoc.</p> : null}
+                  {deliverOrderRef ? <p className="text-xs text-muted-foreground">La cuenta quedará vinculada al pedido seleccionado.</p> : null}
                 </div> : null}
 
-                {admin ? <div className="sm:col-span-2"><GalleryDeliveryImages platform={deliver.platform} images={deliveryImages} onChange={setDeliveryImages} /></div> : null}
+                {!admin && <>
                 <div className="sm:col-span-2 space-y-2"><Label>Agregar documento desde tu celular (opcional)</Label><Input type="file" accept=".pdf,.doc,.docx,image/*" onChange={async (e) => { const file = e.target.files?.[0]; e.currentTarget.value = ""; if (!file) return; try { setDeliveryAttachment(await fileToAttachment(file)); } catch (error) { toast.error(err(error)); } }} />{deliveryAttachment ? <div className="flex items-center gap-2 rounded-xl border p-2 text-sm"><FileUp className="size-4" /><span className="min-w-0 flex-1 truncate">{deliveryAttachment.name}</span><Button type="button" size="sm" variant="ghost" onClick={() => setDeliveryAttachment(null)}>Quitar</Button></div> : <p className="text-[11px] text-muted-foreground">PDF, Word o imagen · máximo 5 MB.</p>}</div>
                 <div className="sm:col-span-2"><p className="mb-2 text-sm font-semibold">Documento protegido</p><div className="grid gap-2 sm:grid-cols-2"><Button type="button" variant={protect ? "default" : "outline"} onClick={() => setProtect(true)}>Con contraseña</Button><Button type="button" variant={!protect ? "default" : "outline"} onClick={() => { setProtect(false); setAccessPassword(""); setConfirmPassword(""); }}>Sin contraseña</Button></div></div>
                 {protect ? <><div><Label>Contraseña del documento</Label><Input type="password" value={accessPassword} onChange={(e) => setAccessPassword(e.target.value)} /></div><div><Label>Confirmar contraseña</Label><Input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} /></div></> : null}
                 <div><Label>Vigencia del documento (días)</Label><Input type="number" min={1} value={days} onChange={(e) => setDays(Number(e.target.value) || 1)} /></div><div><Label>Límite de accesos</Label><Input type="number" min={0} value={views} onChange={(e) => setViews(e.target.value)} /></div>
+                </>}
               </div>
               <div className="flex gap-2"><Button onClick={() => void send()} disabled={busy || (clientsLoading && !deliverOrderRef)}><MessageCircle className="mr-1 size-4" />Entregar</Button><Button variant="outline" onClick={() => setDeliver(null)}>Cancelar</Button></div>
             </> : null}

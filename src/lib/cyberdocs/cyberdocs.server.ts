@@ -475,6 +475,7 @@ export async function assignStockToOrder(input: {
   images?: string[];
   stockExpiresOn?: string | null;
   salePrice?: number;
+  deferDocument?: boolean;
   prepareOnly?: boolean;
 }) {
   const actor = input.actor || "Administradora";
@@ -526,7 +527,8 @@ export async function assignStockToOrder(input: {
     maxViews: input.maxViews,
     viewCount: 0,
     lastViewedAt: null,
-    status: "active",
+    pendingSetup: input.deferDocument,
+    status: input.deferDocument ? "suspended" : "active",
     token,
     history: [
       { at: now, kind: "created", detail: "Documento protegido creado desde un pedido CyberDocs" },
@@ -535,12 +537,13 @@ export async function assignStockToOrder(input: {
     insertedDelivery = await deliveryServer.insertDelivery(deliveryDraft);
     deliveryDraft.id = insertedDelivery.id;
     deliveryDraft.createdAt = insertedDelivery.createdAt;
-    await deliveryServer.saveDeliveryRow(insertedDelivery.id, deliveryDraft);
+    await deliveryServer.saveDeliveryRow(insertedDelivery.id, deliveryDraft, input.deferDocument ? "active" : deliveryDraft.status);
   }
 
   if (!insertedDelivery) throw new Error("No se guardó el documento protegido");
   const linked = await linkSavedDelivery(order.id, insertedDelivery.id, item.id, actor,
     `Stock asignado al pedido y documento protegido creado`, input.stockExpiresOn ?? order.expiresOn ?? item.expiresOn ?? expiresAfterMonths(businessToday(), item.durationMonths || 1), input.salePrice ?? null);
+  if (input.deferDocument) return {order:linked,token:"",completionError:null,platformMessage:"",passwordMessage:""};
   return savedDeliveryResult(linked, actor, input.prepareOnly);
 
 }

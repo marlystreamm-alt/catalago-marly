@@ -1,3 +1,4 @@
+import { OrderDocumentButton } from "@/components/catalog/order-document-button";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import type {WebOrderRow} from "@/components/customer/web-orders";
 import { toast } from "sonner";
@@ -304,6 +305,7 @@ export function ResourcePanel({
                 {module==="clients"&&clientActivity?<span className="flex shrink-0 items-center gap-1.5 text-xs" title={clientActivity(r)?"Asignación reciente":"Más de un mes sin asignación"}><span className={`size-2.5 rounded-full ${clientActivity(r)?"bg-emerald-500":"bg-red-500"}`}/>{clientActivity(r)?"Activo":"Inactivo"}</span>:<span className={`seller-badge status-${r.status}`}>{STATUS[r.status] || r.status}</span>}
               </summary>
               <div className="seller-disclosure-body">
+              {module === "requests" && r.status !== "cancelled" && (r.data.manualStockId || r.data.orderDocumentId || !r.data.deliveryUrl) && <OrderDocumentButton id={r.id} />}
               {names.get(r.data.clientId) && <p className="text-sm text-muted-foreground">{names.get(r.data.clientId)}</p>}
               {module === "reports" && <p className="mt-2 text-xs text-muted-foreground">{new Date(r.createdAt).toLocaleString("es-MX")}{r.data.orderId ? ` · Folio de compra ${r.data.orderId.slice(0,8)}` : ""}</p>}
               {module === "clients" ? (
