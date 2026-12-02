@@ -62,11 +62,11 @@ export const opsSave = createServerFn({ method: "POST" })
       Date.parse(data.payload.expiresAt) <= Date.now()
     )
       throw new Error("El código activo debe tener una vigencia futura");
-    if (data.module === "clients") {
+    if (data.module === "clients" && !data.id) {
       if(!validFullName(data.title))throw new Error("Escribe nombre completo y apellido");
       const normalizeName=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().replace(/\s+/g," ").toLowerCase();
       const clients = await s.readRecords("clients");
-      if (clients.some(r => r.id !== data.id && (!r.data.shopId || r.data.shopId === "main") && (
+      if (clients.some(r => (!r.data.shopId || r.data.shopId === "main") && (
         phoneNumber(r.data.whatsapp || "") === phoneNumber(data.payload.whatsapp) ||
         normalizeName(r.title) === normalizeName(data.title)
       ))) throw new Error("Ya existe una ficha para este cliente. Busca y vincula el registro existente.");
@@ -86,7 +86,7 @@ export const opsSave = createServerFn({ method: "POST" })
     ]);
     const clean: Payload = {};
     for (const [key, v] of Object.entries(data.payload)) if (fields.has(key)) clean[key] = v;
-    if (data.module === "clients") {
+    if (data.module === "clients" && !data.id) {
       const phone = phoneNumber(clean.whatsapp || "");
       if (!/^\\d{11,15}$/.test(phone)) throw new Error("Escribe un WhatsApp válido; se agrega la lada +52 a los números de 10 dígitos");
       clean.whatsapp = phone;
@@ -123,6 +123,18 @@ export const opsSave = createServerFn({ method: "POST" })
       const old = await s.readRecord(data.id);
       if (old.module !== data.module || old.version !== data.version)
         throw new Error("El registro cambió. Actualiza antes de guardar.");
+      if (old.module === "clients") {
+        if(!validFullName(data.title))throw new Error("Escribe nombre completo y apellido");
+        const normalizeName=(value:string)=>value.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").trim().replace(/\\s+/g," ").toLowerCase();
+        const clients = await s.readRecords("clients");
+        if (clients.some(r => r.id !== data.id && (!r.data.shopId || r.data.shopId === "main") && (
+          phoneNumber(r.data.whatsapp || "") === phoneNumber(data.payload.whatsapp) ||
+          normalizeName(r.title) === normalizeName(data.title)
+        ))) throw new Error("Ya existe una ficha para este cliente. Busca y vincula el registro existente.");
+        const phone = phoneNumber(clean.whatsapp || "");
+        if (!/^\\d{11,15}$/.test(phone)) throw new Error("Escribe un WhatsApp válido; se agrega la lada +52 a los números de 10 dígitos");
+        clean.whatsapp = phone;
+      }
       if (old.module === "requests" && old.data.orderDocumentId) {
         clean.orderDocumentId = old.data.orderDocumentId;
         clean.deliveryUrl = old.data.deliveryUrl;
