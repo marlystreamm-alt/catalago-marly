@@ -282,14 +282,14 @@ export function ResourcePanel({
               try {
                 const result = await opsImportClients({ data: { code: getSavedCode() } });
                 await reload();
-                toast.success(`${result.count} clientes importados del stock`);
+                toast.success(`${result.count} clientes nuevos vinculados desde entregas`);
               } catch (e) {
                 toast.error(errorText(e));
               } finally {
                 setBusy(false);
               }
             }}>
-            <Upload/>Importar clientes de entregas
+            <Upload/>Sincronizar clientes desde entregas
           </DropdownMenuItem>
         ) : null}
         <DropdownMenuItem onSelect={() =>
