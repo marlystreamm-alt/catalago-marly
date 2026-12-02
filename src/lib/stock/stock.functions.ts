@@ -32,6 +32,15 @@ export const stockAdminRenewal=createServerFn({method:"POST"}).validator((d:unkn
   await adminGate(data.code);
   return (await import("./stock.server")).updateMainRenewal(data.id,data.version,data.expiresOn);
 });
+export const stockAdminCorrectDeliveryExpiry = createServerFn({ method: "POST" })
+  .validator((data: unknown) => z.object({
+    code, id: z.string().uuid(), version: z.string().min(1).max(100),
+    expiresOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  }).parse(data))
+  .handler(async ({ data }) => {
+    await adminGate(data.code);
+    return (await import("./stock.server")).correctDeliveryExpiry(data.id, data.version, data.expiresOn);
+  });
 export const stockAdminReactivate=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code,id:z.string().uuid(),version:z.string().min(1).max(100),expiresOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/)}).parse(d)).handler(async({data})=>{
   await adminGate(data.code);
   return (await import("./stock.server")).reactivateUnsoldStock(data.id,data.version,data.expiresOn);

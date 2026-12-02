@@ -1,7 +1,7 @@
 import { fileToAttachment } from "@/lib/deliveries/read-attachment";
 import { opsLoad } from "@/lib/workspace/operations.functions";
 import { ContactPhoneInput } from "@/components/workspace/contact-phone-input";
-import { phoneNumber, validWhatsApp, validFullName, validClientEmail, transferReferenceMessage } from "@/lib/workspace/model";
+import { phoneNumber, validWhatsApp, validFullName, transferReferenceMessage } from "@/lib/workspace/model";
 import { pricingLoad } from "@/lib/customer/pricing.functions";
 import { pricingKey, type PriceRow } from "@/lib/customer/pricing";
 import { MASTER_PLANS, stockPlatform, groupPlatforms, platformFamily } from "@/lib/stock/master-products";
@@ -234,7 +234,6 @@ export function StockManagerDialog({
   const [deliveryResult, setDeliveryResult] = useState<{link:string; text:string; phone:string; item:StockItem; password:string; ficha:string} | null>(null);
   const [deliverClient, setDeliverClient] = useState("");
   const [registeredClients, setRegisteredClients] = useState<{id:string; name:string; whatsapp:string;email?:string;clientReference?:string;priceTier?:"retail"|"reseller"}[]>([]);
-  const [deliverEmail,setDeliverEmail]=useState("");
   const [clientSearch,setClientSearch]=useState("");
   const [prices,setPrices]=useState<PriceRow[]>([]);
   const [clientChoice, setClientChoice] = useState("manual");
@@ -288,7 +287,6 @@ export function StockManagerDialog({
     const client = registeredClients.find(candidate => candidate.id === id);
     setDeliverClient(client?.name || "");
     setDeliverWhatsapp(client?.whatsapp || "");
-    setDeliverEmail(client?.email || "");
   }
 
   const deliveryPrice=deliver && prices.find(row=>row.key===pricingKey(deliver.platform,deliver.stockKind,deliver.durationMonths));
@@ -698,7 +696,6 @@ export function StockManagerDialog({
     setDeliveryAttachment(null);
     setDeliverClient(initialClient?.name || "");
     setDeliverWhatsapp(initialClient?.whatsapp || "");
-    setDeliverEmail(initialClient?.email||"");
     setClientChoice(initialClient?.id || "manual");
     setRegisteredClients(initialClient ? [initialClient] : []);
     setClientSearch("");
@@ -714,22 +711,37 @@ export function StockManagerDialog({
     if (!deliver) return;
     if (!can("stock_assign")) return toast.error("No tienes permiso para entregar stock");
     if (!validWhatsApp(deliverWhatsapp)) return toast.error("Escribe un número de WhatsApp válido con lada");
-    if(admin&&!deliverOrderRef&&deliverEmail.trim()&&!validClientEmail(deliverEmail))return toast.error("Revisa el correo electrónico.");
     if (!admin && protect && (accessPassword.length < 4 || accessPassword !== confirmPassword)) return toast.error("Revisa la contraseña de protección");
-    const incomplete = !validFullName(deliverClient) || (admin && !deliverEmail.trim());
-    if (incomplete && !confirm("Faltan datos del cliente (nombre completo o correo). ¿Confirmas que deseas guardar la asignación con los datos disponibles?")) return;
+    const incomplete = !validFullName(deliverClient);
+    if (incomplete && !confirm("Faltan datos del cliente (nombre completo). ¿Confirmas que deseas guardar la asignación con los datos disponibles?")) return;
     if(admin&&!deliverOrderRef){const price=Number(deliverSalePrice);if(!Number.isFinite(price)||price<0)return toast.error("Escribe un precio de venta válido.");if(!confirm(`¿Asignar esta cuenta por $${price.toFixed(2)}? El saldo de la tienda no se modificará.`))return;}
+    const whatsapp = admin ? window.open("", "_blank") : null;
+    if (whatsapp) whatsapp.opener = null;
     setBusy(true);
     try {
       const payload = {
-        itemId: deliver.id, deferDocument: admin, clientId: admin && clientChoice !== "manual" && !deliverOrderRef ? clientChoice : undefined, clientName: deliverClient.trim() || (admin ? "" : phoneNumber(deliverWhatsapp)), clientWhatsapp: phoneNumber(deliverWhatsapp), clientEmail:deliverEmail.trim(), acceptIncomplete: incomplete,
+        itemId: deliver.id, deferDocument: admin, clientId: admin && clientChoice !== "manual" && !deliverOrderRef ? clientChoice : undefined, clientName: deliverClient.trim() || (admin ? "" : phoneNumber(deliverWhatsapp)), clientWhatsapp: phoneNumber(deliverWhatsapp), acceptIncomplete: incomplete,
         stockExpiresOn: deliverStockExpires || null, salePrice: Number(deliverSalePrice) || 0,
         relatedOrderId: deliverOrderRef.trim(), accessPassword: protect ? accessPassword : "",
         expiresAt: iso(Math.max(1, days)), maxViews: Number(views) > 0 ? Number(views) : null, notes: deliver.notes, attachment: deliveryAttachment, images: deliveryImages,
       };
       const res = ownerToken ? await stockOwnerDeliver({ data: { token: ownerToken, ...payload } }) : await stockAdminDeliver({ data: { code, ...payload, requestId:deliveryRequestId.current } });
-      if ("completionError" in res && res.completionError) toast.warning(String(res.completionError));
+      if ("completionError" in res && res.completionError) {
+        whatsapp?.close();
+        toast.warning(String(res.completionError));
+        return;
+      }
       if (admin) {
+        const text = [
+          `📺 ${deliver.platform}`,
+          isMicrosoftInvitation(deliver) ? `🔗 ${deliver.username}` : `✉️ ${deliver.username}`,
+          isMicrosoftInvitation(deliver) ? "" : `🔑 ${deliver.password}`,
+        ].filter(Boolean).join("\n");
+        const url = `https://wa.me/${phoneNumber(res.whatsapp || deliverWhatsapp)}?text=${encodeURIComponent(text)}`;
+        if (whatsapp && !whatsapp.closed) whatsapp.location.replace(url);
+        else toast.info("Pedido guardado. Abre WhatsApp para preparar el mensaje.", {
+          action: { label: "Abrir WhatsApp", onClick: () => window.open(url, "_blank", "noopener,noreferrer") },
+        });
         setDeliver(null);
         toast.success("Pedido guardado. Puedes crear el documento desde 📝.");
         await load();
@@ -747,7 +759,7 @@ export function StockManagerDialog({
       toast.success("Entrega registrada");
       setDeliver(null); setAccessPassword(""); setConfirmPassword(""); setDeliverSalePrice(""); setDeliverOrderRef(""); setDeliveryAttachment(null); setProtect(true);
       await load();
-    } catch (e) { toast.error(err(e)); } finally { setBusy(false); }
+    } catch (e) { whatsapp?.close(); toast.error(err(e)); } finally { setBusy(false); }
   }
 
   const statusDot = (x: StockItem) => {
@@ -822,7 +834,7 @@ export function StockManagerDialog({
           </div>
           <div className="flex flex-wrap gap-2">
             {duplicateCandidates.map(item=><Button key={item.id} type="button" size="sm" variant="outline" disabled={busy} onClick={()=>{
-              setStockTab("all"); setKindFilter("complete"); setDataGap("all"); setPlatformFilter(null); setFamilyFilter(""); setProviderFilter(""); setAvailability("all"); setQ(item.platform);
+              setToolsItem(item);
             }}>Revisar {stockPlatform(item.platform).label} · {STOCK_STATUS_LABELS[item.status]}</Button>)}
           </div>
         </section>}
@@ -1072,7 +1084,6 @@ export function StockManagerDialog({
                   </div>
                 )}
                 <div><Label>Nombre (opcional)</Label><Input value={deliverClient} disabled={admin && Boolean(deliverOrderRef)} onChange={(e) => { setDeliverClient(e.target.value); }} /></div>
-                {admin&&!deliverOrderRef&&<div className="sm:col-span-2"><Label>Correo electrónico (opcional)</Label><Input type="email" autoComplete="email" value={deliverEmail} onChange={e=>setDeliverEmail(e.target.value)} placeholder="cliente@correo.com"/>{selectedClient?.clientReference&&<p className="text-xs text-muted-foreground">Referencia: {selectedClient.clientReference}</p>}</div>}
                 <div><Label>WhatsApp (obligatorio)</Label><ContactPhoneInput value={deliverWhatsapp} disabled={clientsLoading && !deliverOrderRef} onChange={value=>{
                   setDeliverWhatsapp(value);
                   if (deliverOrderRef) return;
@@ -1081,9 +1092,9 @@ export function StockManagerDialog({
                     : [];
                   const match = matches.find(c => c.id === clientChoice) || (matches.length === 1 ? matches[0] : undefined);
                   if (match) {
-                    setClientChoice(match.id); setDeliverClient(match.name); setDeliverEmail(match.email || "");
+                    setClientChoice(match.id); setDeliverClient(match.name);
                   } else {
-                    if (clientChoice !== "manual") { setDeliverClient(""); setDeliverEmail(""); }
+                    if (clientChoice !== "manual") { setDeliverClient(""); }
                     setClientChoice("manual");
                   }
                 }} onName={name=>{if(!deliverOrderRef&&!deliverClient.trim())setDeliverClient(name);}}/></div>
@@ -1094,7 +1105,6 @@ export function StockManagerDialog({
                     const selected = cyberdocOrders.find((order) => order.id === value);
                     setClientChoice("manual");
                     setDeliverOrderRef(selected?.id || "");
-                    setDeliverEmail("");
                     setDeliverClient(selected?.clientName || "");
                     setDeliverWhatsapp(selected ? selected.whatsapp || (selected.contactLabel === "WhatsApp" ? selected.contactValue : "") : "");
                     setDeliverStockExpires(selected?.expiresOn || "");
