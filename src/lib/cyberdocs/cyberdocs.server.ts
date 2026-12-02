@@ -692,6 +692,15 @@ export async function finalizeCyberDocsOrder(
   if (error || !data?.order) throw new Error(error?.message || "No se pudo finalizar el pedido");
   const completed = rowToCyberDocsOrder(data.order as Row);
   if (completed.status !== "completed") return completed;
+  if (completed.whatsapp) {
+    try {
+      await (await import("@/lib/customer/remember-client.server")).rememberOrderClient(
+        completed.clientName || completed.whatsapp, completed.whatsapp, undefined, "Cyberdoc",
+      );
+    } catch (contactError) {
+      console.error("Delivered order could not be linked to its customer record", contactError);
+    }
+  }
   // Preserve dates previously saved by the administrator and make retries idempotent.
   const deliveredOn = completed.finalizedAt ? new Intl.DateTimeFormat("en-CA", { timeZone: "America/Monterrey", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(completed.finalizedAt)) : businessToday();
   if (!completed.deliveredOn || (!before.deliveredOn && before.status !== "completed" && completed.deliveredOn !== deliveredOn)) {
