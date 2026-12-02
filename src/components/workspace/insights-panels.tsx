@@ -111,8 +111,8 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
   const externalAliases = new Set(completedOrders.flatMap(order => [order.id, order.notificationOrderId, order.protectedDeliveryId]).filter(Boolean));
   const representedStock = new Set(trackingItems.filter(row => inScope(row) && !parents.has(row.id) && row.accountType !== "split_parent").map(row => row.id));
   const externalVigenciaOrders=scope==="vigencias"&&kind==="all"?completedOrders.filter(order=>
-    !representedManual.has(order.id)&&!representedStock.has(order.stockItemId||"")&&
-    !(order.protectedDeliveryId&&representedManual.has(order.protectedDeliveryId))&&
+    ![order.id,order.notificationOrderId,order.protectedDeliveryId].some(alias=>alias&&representedManual.has(alias))&&
+    !representedStock.has(order.stockItemId||"")&&
     (!platform||platformFamily(order.serviceName)===platform)&&
     `${order.serviceName} ${order.clientName} ${order.whatsapp} ${order.cyberdocsOrderId}`.toLowerCase().includes(query.trim().toLowerCase())
   ):[];
@@ -122,9 +122,8 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
   for(const manual of manualRows)entries.push({id:manual.id,group:[],manual,date:deliveryDateKey(manualDate(manual))});
   if (scope === "deliveries") {
     if (kind === "all") for (const order of completedOrders) {
-      if (representedManual.has(order.id) ||
-          (order.stockItemId && representedStock.has(order.stockItemId)) ||
-          (order.protectedDeliveryId && representedManual.has(order.protectedDeliveryId))) continue;
+      if ([order.id,order.notificationOrderId,order.protectedDeliveryId].some(alias=>alias&&representedManual.has(alias)) ||
+          (order.stockItemId && representedStock.has(order.stockItemId))) continue;
       if (platform && platformFamily(order.serviceName) !== platform) continue;
       if (days !== "all" && renewalTone(daysRemaining(order.expiresOn, today), limits) !== days) continue;
       if (!`${order.serviceName} ${order.clientName} ${order.whatsapp} ${order.cyberdocsOrderId}`.toLowerCase().includes(query.trim().toLowerCase())) continue;
@@ -257,7 +256,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
         </select>
       </label>}
       {error ? <div className="seller-error">{error}</div> : null}
-      {!sales&&scope&&!busy&&<p className="px-1 text-sm text-muted-foreground" role="status"><strong className="text-foreground">{scope==="deliveries"||scope==="vigencias"?entries.length:rows.length}</strong> {scope==="vigencias"?"cuentas · "+scoped.filter(needsValidation).length+" por validar":scope==="review"?"pendientes de validar":scope==="closed"?"bajas confirmadas":"entregas"}</p>}
+      {!sales&&scope&&!busy&&<p className="px-1 text-sm text-muted-foreground" role="status"><strong className="text-foreground">{scope==="deliveries"||scope==="vigencias"?entries.length:rows.length}</strong> {scope==="vigencias"?"servicios · "+scoped.filter(needsValidation).length+" cuentas por validar":scope==="review"?"pendientes de validar":scope==="closed"?"bajas confirmadas":"entregas"}</p>}
       {sales && showSummary ? (
         <div className="seller-grid">
           <article className="seller-card">
