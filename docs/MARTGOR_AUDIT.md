@@ -1,0 +1,87 @@
+# Auditoría integral de Martgor
+
+Última actualización: 2026-12-02  
+Estado: revisión inicial de solo lectura; sin cambios en producción ni datos.
+
+## Continuidad
+
+- Proyecto: repositorio `marlystreamm-alt/catalago-marly`; sitio `martgor.shop`.
+- Producción observada: deploy `6b0fe4328ae047f8dbf55b97`.
+- Base activa observada: Supabase `MA2-Connect` (`dqynxsayqpwhjtfuonyd`).
+- Rama de trabajo relacionada: `fix/delivery-copy-customer-credentials-only` (PR #75, pendiente).
+- Punto exacto para retomar: verificar/habilitar una copia real recuperable en un entorno aislado; después continuar la auditoría funcional módulo por módulo. No fusionar ni publicar cambios funcionales hasta completar las pruebas controladas.
+- Decisiones vigentes: no crear ventas, cargos ni movimientos ficticios en datos reales; conservar ventas e historiales; no borrar registros sin analizar sus relaciones; pedir autorización antes de cambios de esquema, finanzas o acciones de impacto.
+
+## Resumen verificado
+
+- La base activa reporta 51 tablas públicas, 80 migraciones aplicadas y 253 filas en `stock_items`, 163 en `orders`, 997 en `stock_history` y 122 en `ma2_finance_moves`. Son conteos, no se inspeccionaron datos personales ni credenciales.
+- En la base activa, las migraciones llegan a `20261202032229 ma2_publish_order_document`.
+- Las revisiones automatizadas de Supabase reportan los chequeos de seguridad, rendimiento y salud como completos. Esto no equivale a probar todos los flujos de la aplicación.
+- La configuración de Netlify apunta al proyecto Supabase activo. El archivo `.env` rastreado en el repositorio público apunta a otro ref (`qyotcdnnuezjkcjfijmm`), que no aparece en la lista de proyectos accesibles. Solo contiene variables publicables; no se detectó una service-role key ahí. Es configuración local obsoleta o desalineada y debe confirmarse antes de editarla.
+- El archivo `.env` es un riesgo de mantenimiento y confusión de entornos aunque la clave ahí sea publicable. La app publicada usa la configuración de Netlify, no se debe asumir que el archivo es la fuente de producción.
+
+## Hallazgos por prioridad
+
+### P0 — Integridad y recuperación
+
+1. **La copia real aún no existe.** El modo `MA2_BACKUP_MODE` sigue ausente en Netlify y la carpeta de Drive no tenía copias. El código de esta rama incorpora la cobertura ampliada; falta publicar ese cambio y validar la primera copia real.
+2. **El respaldo cubre 48 de 51 tablas operativas.** Se incorporan `push_subscriptions`, `menu_backups`, `app_backups` y `ma2_customer_identity_uses`. Se excluyen intencionalmente las dos tablas de sesión y la ventana temporal de límites de acceso; no se respaldan tokens de sesión ni bloqueos de autenticación obsoletos.
+3. **Recuperación local sintética validada; copia real pendiente.** Con PGlite local se aplicó la migración del snapshot, se verificaron las 48 tablas, se generó un paquete ficticio, se recuperó y se insertaron filas de prueba en una base aislada. Esto comprueba el SQL y el round-trip sintético; aún falta validar la recuperación de la primera copia real cifrada.
+
+### P1 — Seguridad
+
+1. **Protección de contraseñas filtradas desactivada en Supabase Auth.** Supabase recomienda activar la comprobación contra contraseñas comprometidas. Esto afecta altas y cambios de contraseña débiles; no se cambió la configuración.
+2. **RLS sin políticas en tablas de backend.** Supabase informa 23 hallazgos de “RLS enabled, no policy” (el listado muestra hasta 20 tablas). Las tablas listadas incluyen clientes, sesiones, stock y finanzas. Puede ser correcto si solo acceden funciones de servidor con service role, pero debe revisarse endpoint por endpoint para confirmar que ninguna operación de cliente depende de acceso directo. No se añadieron políticas porque podría exponer datos o romper flujos.
+3. **El repositorio es público y contiene `.env` desalineado.** El archivo observado solo contiene valores publicables, no una clave de servicio. Aun así, conviene retirarlo del seguimiento y dejar un `.env.example` sin valores reales, después de comprobar el flujo local y CI.
+4. **Credenciales sensibles almacenadas cifradas en stock.** El esquema usa `password_cipher` y `panel_password_cipher`; no se leyeron valores. Falta completar revisión de claves, permisos de descifrado, logs y respuestas de API.
+
+### P2 — Datos y consistencia
+
+**Conteos agregados de solo lectura (sin exponer identificadores ni datos de clientes):**
+
+- 26 grupos candidatos de perfiles comparten servicio, padre y usuario (101 filas adicionales sobre una por grupo; 11 grupos mezclan estados). Los 26 grupos carecen de nombre de perfil; cada grupo tiene entre 2 y 8 filas. Sin ese dato no se puede distinguir un perfil repetido de perfiles diferentes bajo el mismo acceso. Requieren revisar historial y asignaciones; no se corrigieron.
+- Las 58 referencias de stock que no apuntan a `orders.id` sí quedan vinculadas al ampliar la búsqueda: 20 coinciden con `cyberdocs_orders.cyberdocs_order_id`, 4 con `cyberdocs_orders.id` y 34 con `ma2_ops_records.id`. El primer conteo era parcial; la comprobación ampliada no detectó referencias huérfanas entre esos registros.
+- 0 perfiles con padre inexistente, 0 grupos con `ma2_finance_moves.source_key` repetido y 0 clientes con más de una cuenta por `client_id`.
+- Hay índices únicos de base para `ma2_finance_moves.source_key`, `ma2_recharge_events.source_key`, transferencias acreditadas y referencias de recarga pendientes. Son barreras positivas contra algunos duplicados financieros; falta revisar los flujos que generan cada clave y confirmar idempotencia bajo reintentos.
+
+
+1. **Relaciones de stock parcialmente explícitas.** Existen claves foráneas para `parent_stock_id`, asignaciones de pedidos de Cyberdocs, reposiciones y algunos vínculos de cliente a stock. Otros vínculos operativos se guardan como texto/JSON (`related_order_id`, `orders.items`) o no tienen constraint; requieren revisar cada ruta de creación, renovación, liberación y reposición antes de proponer migraciones.
+2. **Entregas y vigencias.** PR #75 reúne la vista y conserva acciones sobre la asignación existente; CI (tests y build) pasó y el preview está listo. No se completó aún un recorrido autenticado de extremo a extremo. No fusionar mientras esa prueba siga pendiente.
+3. **Finanzas y liberación.** Las migraciones existentes registran la venta liberada en `ma2_released_stock_sales` y el evento en `stock_history`; la liberación debe seguir sin modificar movimientos ni cortes. Aún falta una prueba integral con fixture aislado y sin movimientos reales.
+
+### P3 — Experiencia y compatibilidad
+
+Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de administrador, cliente, revendedor, cliente externo y propietario de tienda; formularios, navegación, accesibilidad, exportaciones, mensajes, errores de consola, enlaces y rendimiento. No se declara auditado lo que aún no se verificó.
+
+## Cambios realizados durante esta revisión
+
+- Ninguna modificación a producción, inventario, finanzas, clientes ni credenciales.
+- En la rama `fix/ma2-backup-scope` se amplió el alcance del snapshot a 48 tablas, se agregó la migración idempotente y se agregaron pruebas que comparan el alcance del código con el SQL.
+- Se agregó una prueba PGlite local de la función snapshot y recuperación con tres filas ficticias.
+- No se creó una rama Supabase temporal; la solicitud fue rechazada antes de crear recursos y el listado confirmó que no existe. Costo generado: $0.
+- Este documento registra el estado y el punto de continuación.
+
+## Evidencia de pruebas disponible
+
+- PR #75: GitHub Actions validó tests y build; preview Netlify quedó `READY`. La navegación autenticada de administrador no se probó porque requería sesión.
+- Rama de respaldo: 168 tests unitarios y compilación local pasaron; lint dirigido a los dos archivos JS/MJS y `git diff --check` pasaron.
+- Respaldo: tests cubren cifrado, integridad por hashes, compresión/partes y round-trip. PGlite local probó el SQL y la restauración de fixtures; no hay aún una copia real cifrada verificada.
+- Datos reales: no se ejecutaron ventas, cobros, recargas, liberaciones, renovaciones, cancelaciones ni cambios de clientes.
+
+## Siguiente secuencia de trabajo
+
+1. Subir la rama de cobertura de respaldo, validar CI y desplegar únicamente esta mejora de respaldo.
+2. Aplicar la migración en producción, habilitar `MA2_BACKUP_MODE=live` y obtener la primera copia programada; revisar su recibo y tamaño.
+3. Completar la prueba local de recuperación con los datos de la copia real cifrada sin copiar datos al hilo ni a producción.
+4. Revisar autorización/RLS y secretos de server-side por ruta y función, priorizando clientes, stock, finanzas y sesiones.
+5. Probar PR #75 en fixtures aislados: Renovó, liberar completa/perfil, Sin suscripción, reventa e invariantes financieros.
+6. Inspeccionar UI por dispositivo y rol; integrar y publicar PR #75 solo tras validar la copia real y los flujos.
+7. Continuar auditoría de duplicados, catálogo bajo solicitud, ventas externas y finanzas; actualizar este archivo con cada evidencia.
+
+## Pendientes de autorización o acceso
+
+- Activar `MA2_BACKUP_MODE=live` en Netlify y publicar la función para generar copias diarias; el usuario autorizó esta acción.
+- Verificar la recuperación de la primera copia real cifrada sin crear otra base con cargo.
+- Cambiar la configuración de Supabase Auth para contraseñas filtradas.
+- Modificar políticas RLS o relaciones financieras.
+- Para la prueba visual autenticada de administración se requiere una sesión autorizada; no se solicitaron ni utilizaron contraseñas.
