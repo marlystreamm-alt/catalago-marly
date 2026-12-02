@@ -1,3 +1,4 @@
+import { canShareStockPanel, isMicrosoftInvitation, stockDeliveryAccess } from "@/lib/stock/delivery-panel";
 import { completeSavedDelivery } from "./completion";
 import type { ProtectedDeliveryPrivate } from "@/lib/deliveries/types";
 import type {
@@ -502,6 +503,18 @@ export async function assignStockToOrder(input: {
   const deliveryServer = await import("@/lib/deliveries/deliveries.server");
   const now = new Date().toISOString();
   const token = deliveryServer.randomToken();
+  let priceTier: string | undefined;
+  if (!isMicrosoftInvitation(item) && canShareStockPanel(item, "reseller") && (item.panelUrl || item.panelUsername || item.panelPassword)) {
+    const { normalizedClientPhone } = await import("@/lib/customer/remember-client.server");
+    const phone = normalizedClientPhone(order.whatsapp || (order.contactLabel === "WhatsApp" ? order.contactValue : ""));
+    if (phone) {
+      const { readRecords } = await import("@/lib/workspace/operations.server");
+      const matches = (await readRecords("clients")).filter(client =>
+        client.status === "active" && (!client.data.shopId || client.data.shopId === "main") &&
+        normalizedClientPhone(client.data.whatsapp || "") === phone);
+      if (matches.length === 1) priceTier = matches[0].priceTier;
+    }
+  }
   let insertedDelivery: {id:string;createdAt:string} | null = null;
   {
     const deliveryDraft: ProtectedDeliveryPrivate = {
@@ -511,11 +524,7 @@ export async function assignStockToOrder(input: {
     platform: item.platform || order.serviceName || "CyberDocs",
     client: order.clientName,
     whatsapp: order.whatsapp || (order.contactLabel === "WhatsApp" ? order.contactValue : ""),
-    username: item.username,
-    password: item.password,
-    link: item.panelUrl,
-    panelUsername: item.panelUsername,
-    panelPassword: item.panelPassword,
+    ...stockDeliveryAccess(item, priceTier),
     accessPassword: input.withPassword ? input.accessPassword.trim() : "",
     platformMessage: "",
     passwordMessage: input.withPassword ? `Hola ${order.clientName || ""} 😊\nContraseña de tu documento protegido: ${input.accessPassword.trim()}` : "",

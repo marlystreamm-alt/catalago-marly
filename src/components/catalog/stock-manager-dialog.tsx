@@ -1,3 +1,4 @@
+import { isMicrosoftInvitation } from "@/lib/stock/delivery-panel";
 import { fileToAttachment } from "@/lib/deliveries/read-attachment";
 import { opsLoad } from "@/lib/workspace/operations.functions";
 import { ContactPhoneInput } from "@/components/workspace/contact-phone-input";
@@ -75,7 +76,6 @@ import type { DeliveryAttachment } from "@/lib/deliveries/types";
 import { getPrimaryFichaTemplate, renderDeliveryFicha } from "@/lib/delivery-fichas";
 
 const isMicrosoftProduct=(platform:string)=>["microsoft","microsoft 365"].includes(platform.trim().toLowerCase());
-const isMicrosoftInvitation=(item:Pick<StockItem,"platform"|"username">)=>isMicrosoftProduct(item.platform)&&/^https:\/\/aka\.ms\/\S+$/i.test(item.username.trim());
 type FeatureMap = Record<string, boolean>;
 type HistoryRow = { id: string; action: string; detail: string; createdAt: string };
 type StockTab = "all" | "available" | "sold" | "expiring" | "review" | "expired";
@@ -585,9 +585,6 @@ export function StockManagerDialog({
       x.password ? `🔑 Contraseña: ${x.password}` : "",
       x.profileName ? `👤 Perfil: ${x.profileName}` : "",
        x.profilePin ? `🔑 PIN: ${x.profilePin}` : "",
-      x.panelUrl ? `🔗 Link: ${x.panelUrl}` : "",
-      x.panelUsername ? `👤 Usuario: ${x.panelUsername}` : "",
-      x.panelPassword ? `🔑 Contraseña: ${x.panelPassword}` : "",
     ].filter(Boolean).join("\n");
     const reference=whatsapp&&admin?await stockAdminClientReference({data:{code,id:x.id}}).catch(()=>""):"";
     await copyText(whatsapp ? `Hola ${x.clientName || ""}, aquí tienes tu acceso:\n\n${body}${x.expiresOn ? "\n📅 Vence: " + x.expiresOn : ""}`+transferReferenceMessage(reference) : body);
@@ -755,7 +752,7 @@ export function StockManagerDialog({
         return;
       }
       const link = `${window.location.origin}/e/${res.id}?t=${encodeURIComponent(res.token)}`;
-      const ficha = renderDeliveryFicha(getPrimaryFichaTemplate(), { platform: deliver.platform, username: isMicrosoftInvitation(deliver)?"":deliver.username, password: deliver.password, profilePin: deliver.profilePin, panelUrl: isMicrosoftInvitation(deliver)?deliver.username:deliver.panelUrl, panelUsername: deliver.panelUsername, panelPassword: deliver.panelPassword });
+      const ficha = renderDeliveryFicha(getPrimaryFichaTemplate(), { platform: deliver.platform, username: isMicrosoftInvitation(deliver)?"":deliver.username, password: deliver.password, profilePin: deliver.profilePin, panelUrl: isMicrosoftInvitation(deliver)?deliver.username:"" });
       if (ficha) { toast.success("Ficha de entrega preparada"); }
       const reference="clientReference" in res?String(res.clientReference||""):"";
       const platformText = (message || whatsappTemplate)
