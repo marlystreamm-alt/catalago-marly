@@ -13,7 +13,7 @@ import { isOnRequestMessage } from "@/lib/catalog/on-request";
 const format = (date: string) => new Date(date).toLocaleString("es-MX");
 const err = (e: unknown) => e instanceof Error ? e.message : "Ocurrió un error";
 
-export type WebOrderRow = { id:string; createdAt:string; platform?:string; expiresOn?:string|null; search:string; content:ReactNode };
+export type WebOrderRow = { id:string; createdAt:string; platform?:string; client:string; whatsapp:string; amount:number; expiresOn?:string|null; search:string; content:ReactNode };
 export function WebOrders({ onOpenOrder, onRequestOnly=false,stage="all", renderRows }: { onOpenOrder: (id: string, delivered?: boolean, processing?: boolean) => void; onRequestOnly?:boolean;stage?:"all"|"orders"|"deliveries"; renderRows?:(rows:WebOrderRow[],refresh:()=>Promise<void>,error:string)=>ReactNode }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof webOrderList>> | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
@@ -33,7 +33,7 @@ export function WebOrders({ onOpenOrder, onRequestOnly=false,stage="all", render
     catch (e) { setError(err(e)); toast.error(err(e)); }
     finally { setBusy(false); }
   };
-  const paidRows:WebOrderRow[] = (data?.paid||[]).map(o => ({id:o.id,createdAt:o.createdAt,platform:o.title,expiresOn:o.expiresOn,search:[o.id,o.title,o.client,o.whatsapp,"Tienda web"].join(" "),content:<article key={o.id} className="rounded-xl border bg-card p-3 space-y-2">
+  const paidRows:WebOrderRow[] = (data?.paid||[]).map(o => ({id:o.id,createdAt:o.createdAt,platform:o.title,client:o.client,whatsapp:o.whatsapp,amount:o.total,expiresOn:o.expiresOn,search:[o.id,o.title,o.client,o.whatsapp,"Tienda web"].join(" "),content:<article key={o.id} className="rounded-xl border bg-card p-3 space-y-2">
         <div className="flex flex-wrap justify-between gap-2"><div className="flex items-start gap-2"><h3 className="font-bold">{o.title}</h3>{!o.whatsapp&&<span aria-label="Falta WhatsApp" title="Falta WhatsApp" className="mt-1 size-2.5 shrink-0 rounded-full bg-amber-400" />}</div><p className="text-xs text-muted-foreground">Página web · {o.client} · {format(o.createdAt)}</p><Badge variant="secondary">Pagado · {money(o.total)}</Badge></div>
         <p className="text-sm">WhatsApp: {o.whatsapp || "Sin dato"} · Vence: {o.expiresOn || "Sin fecha"}</p>
         <div className="flex flex-wrap gap-2">
