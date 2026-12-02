@@ -33,6 +33,7 @@ import {
   money,
   youtubeId,
   phoneNumber,
+  validWhatsApp,
   type Module,
   type OpsRecord,
   type Payload,
@@ -88,6 +89,51 @@ export function exportRows(rows: Record<string, unknown>[], name: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+function OrderClientField({
+  clients, value, onChange,
+}: {
+  clients: OpsRecord[];
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const phoneQuery = validWhatsApp(query) ? phoneNumber(query)
+    : /^[+()\d\s-]+$/.test(query) ? query.replace(/\D/g, "") : "";
+  const matches = clients.filter(client =>
+    !query ||
+    client.title.toLowerCase().includes(query) ||
+    Boolean(phoneQuery && phoneNumber(client.data.whatsapp || "").includes(phoneQuery)),
+  );
+
+  const selected = clients.find(client => client.id === value);
+  const choices = selected && !matches.includes(selected) ? [selected, ...matches] : matches;
+
+  return (
+    <div className="seller-field">
+      <Label htmlFor="order-client-search">Cliente</Label>
+      <Input id="order-client-search" type="search" value={search}
+        placeholder="Nombre o WhatsApp" onChange={e => setSearch(e.target.value)} />
+      <select aria-label="Elegir cliente del pedido" value={value} onChange={e => onChange(e.target.value)}>
+        <option value="">Seleccionar cliente</option>
+        {value && !selected && (
+          <option value={value}>Cliente vinculado</option>
+        )}
+        {choices.map(client => (
+          <option key={client.id} value={client.id}>
+            {client.title}{client.data.whatsapp ? ` · ${client.data.whatsapp}` : ""}
+          </option>
+        ))}
+      </select>
+      {query && !matches.length && (
+        <p role="status" className="text-sm text-muted-foreground">
+          No se encontraron clientes.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function ResourcePanel({
   module,
   records,
@@ -452,7 +498,10 @@ export function ResourcePanel({
                 <option>Ya revisamos el acceso. Intenta ingresar nuevamente y avísanos si la falla continúa.</option>
               </select>
             </label>}
-            {def.fields.map((f) => (
+            {def.fields.map((f) => module === "requests" && f.key === "clientId" ? (
+              <OrderClientField key={f.key} clients={clients} value={payload.clientId || ""}
+                onChange={clientId => setPayload(p => ({ ...p, clientId }))} />
+            ) : (
               <label className="seller-field" key={f.key}>
                 <span>
                   {f.label}
