@@ -18,7 +18,7 @@ export async function rememberOrderClient(name: string, whatsapp: string, email?
   const existing = clients.find(c => {
     if (c.data.shopId && c.data.shopId !== "main") return false;
     const existingPhone = normalizedClientPhone(c.data.whatsapp || "");
-    const existingName = normalizeName(c.title);
+    const existingName = normalizeName(c.title || "");
     return (phone && existingPhone === phone) || (!isPlaceholder(nameKey) && existingName === nameKey);
   });
   if (existing) return existing.id;
