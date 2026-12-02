@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { StockItem } from "./types";
 import { duplicateComplete } from "./duplicate";
+import { businessToday } from "./duration";
 const code=z.string().min(4); const token=z.string().min(10);
 const itemSchema=z.object({ durationMonths:z.number().int().min(1).max(36).default(1), startsOnSale:z.boolean().default(false),  id:z.string().default(""), platform:z.string().min(1).max(100), accountType:z.string().max(100).default(""), stockKind:z.enum(["complete","profile"]).default("complete"), parentStockId:z.string().uuid().nullable().default(null), username:z.string().max(250).default(""), password:z.string().max(1000).default(""), profilePin:z.string().max(100).default(""), profileName:z.string().trim().max(100).optional(), providerExpiresOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), panelUrl:z.string().max(2000).default(""), panelUsername:z.string().max(250).default(""), panelPassword:z.string().max(1000).default(""), provider:z.string().max(160).default(""), catalogRef:z.string().max(160).default(""), clientName:z.string().max(160).default(""), clientWhatsapp:z.string().max(40).default(""), status:z.enum(["available","assigned","expiring","expired","client_replacement","provider_replacement","review"]).default("available"), acquiredOn:z.string().nullable().default(null), deliveredOn:z.string().nullable().default(null), expiresOn:z.string().nullable().default(null), notes:z.string().max(3000).default(""), cost:z.number().min(0).default(0), salePrice:z.number().min(0).default(0), relatedOrderId:z.string().max(200).default(""), renewalStatus:z.string().max(60).default(""), renewalNotifiedAt:z.string().nullable().default(null), protectedDeliveryId:z.string().default("") });
 async function adminGate(v:string){ const {requireAdminCode}=await import("@/lib/notify/notify.server"); await requireAdminCode(v); }
@@ -110,6 +111,23 @@ export const stockAdminVerifyUnit=createServerFn({method:"POST"}).validator((d:u
   await adminGate(data.code);
   return (await import("./stock.server")).verifyStockUnit(data.id,data.version,data.active,data.expiresOn);
 });
+
+export const stockAdminNoRenewal=createServerFn({method:"POST"})
+  .validator((d:unknown)=>z.object({code,id:z.string().uuid(),version:z.string().min(1).max(100)}).parse(d))
+  .handler(async({data})=>{
+    await adminGate(data.code);
+    const srv=await import("./stock.server");
+    const current=(await srv.listStock(null)).find(item=>item.id===data.id);
+    if(!current||current.updatedAt!==data.version)throw new Error("La cuenta cambió. Actualiza la lista.");
+    if(!["assigned","expiring","expired","review"].includes(current.status))throw new Error("La cuenta ya no está asignada. Actualiza la lista.");
+    await srv.reviewStock(data.id,null,data.version,"nonrenewal");
+    const reviewed=(await srv.listStock(null)).find(item=>item.id===data.id);
+    if(reviewed?.providerExpiresOn&&reviewed.providerExpiresOn>businessToday()&&["expired","review"].includes(reviewed.status)){
+      await srv.verifyStockUnit(data.id,reviewed.updatedAt,true,reviewed.providerExpiresOn);
+      return {released:true as const};
+    }
+    return {released:false as const};
+  });
 
 export const stockAdminMarkProviderSupport = createServerFn({ method: "POST" })
   .validator((data: unknown) => z.object({ code, id: z.string().uuid(), version: z.string().min(1).max(100) }).parse(data))
