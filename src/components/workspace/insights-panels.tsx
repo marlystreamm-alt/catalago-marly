@@ -340,7 +340,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                     if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) void correctDeliveryExpiry(r, date);
                     else if (date) toast.error("Escribe la fecha en formato AAAA-MM-DD");
                   }}>✏️ Editar entrega</Button>
-                <Button type="button" size="sm" variant="outline" disabled={busy} onClick={async()=>{try{await copyText([r.platform,r.profileName ? "Perfil: "+r.profileName : "",root?.username ? "Correo o usuario: "+root.username : "",root?.password ? "Contraseña: "+root.password : "",r.profilePin ? "Perfil / PIN: "+r.profilePin : "",root?.panelUrl ? "Link del panel: "+root.panelUrl : "",root?.panelUsername ? "Usuario del panel: "+root.panelUsername : "",root?.panelPassword ? "Contraseña del panel: "+root.panelPassword : ""].filter(Boolean).join("\n"));toast.success("Credenciales copiadas");}catch(e){toast.error(errorText(e));}}}>Copiar credenciales</Button>
+                <Button type="button" size="sm" variant="outline" disabled={busy} onClick={async()=>{try{await copyText([r.platform,r.profileName ? "Perfil: "+r.profileName : "",root?.username ? "Correo o usuario: "+root.username : "",root?.password ? "Contraseña: "+root.password : "",r.profilePin ? "Perfil / PIN: "+r.profilePin : ""].filter(Boolean).join("\n"));toast.success("Credenciales copiadas");}catch(e){toast.error(errorText(e));}}}>Copiar credenciales</Button>
               </div>}
               {linkedOrder&&<Button type="button" size="sm" variant="outline" disabled={busy} onClick={()=>{const value=window.prompt("WhatsApp del cliente",r.clientWhatsapp||linkedOrder.whatsapp);if(value===null)return;setBusy(true);void cyberdocsUpdateWhatsApp({data:{code:getSavedCode(),orderId:linkedOrder.id,whatsapp:value}}).then(async()=>{await load();onChanged?.();toast.success("WhatsApp actualizado");}).catch(e=>toast.error(errorText(e))).finally(()=>setBusy(false));}}>Editar WhatsApp</Button>}
               <p className="text-xs text-muted-foreground">
@@ -354,7 +354,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                   <summary className="cursor-pointer font-semibold">Datos de entrega, acceso y perfiles</summary>
                   {scope==="deliveries"&&<p className="mt-2 text-xs text-muted-foreground">Entrega {r.deliveredOn||"Sin fecha"} · {money(r.salePrice)}</p>}
                   <dl className="mt-2 space-y-1 break-all text-sm">
-                    {([["Correo o usuario",root.username],["Contraseña",root.password],["Perfil / PIN",root.profilePin],
+                    {([["Correo o usuario",root.username],["Contraseña",root.password],["Perfil / PIN",profiles.length?"":root.profilePin],
                       ["Link del panel",root.panelUrl],["Usuario del panel",root.panelUsername],["Contraseña del panel",root.panelPassword],
                       ["Proveedor",root.provider],["Notas",root.notes]] as const).filter(([,value])=>value).map(([name,value])=>
                         <div key={name}><dt className="inline font-semibold">{name} </dt><dd className="inline">{value}</dd></div>)}
@@ -364,7 +364,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                   {profiles.length>0 && <ul className="mt-3 divide-y">
                     {profiles.map((profile,index)=><li key={profile.id} className="py-2 text-sm">
                       <b>{profile.profileName||`Perfil ${index+1}`}</b> · {profile.clientName || "Sin cliente"} · {profile.expiresOn || "Sin fecha"} · {profile.status}
-                      {profile.profilePin && <p>PIN registrado</p>}
+                      {profile.profilePin && <p>Perfil / PIN: {profile.profilePin}</p>}
                       {profile.clientWhatsapp&&<p>WhatsApp: {profile.clientWhatsapp}</p>}
                       <p className={(profile.providerExpiresOn||root.providerExpiresOn||"9999")<today?"text-red-600 font-semibold":"text-muted-foreground"}>Proveedor: {profile.providerExpiresOn||root.providerExpiresOn||"Sin fecha"} · Cliente: {profile.expiresOn||"Sin fecha"}</p>
                       {(scope==="deliveries"||scope==="vigencias")&&<div className="mt-2 flex flex-wrap items-center gap-2">
