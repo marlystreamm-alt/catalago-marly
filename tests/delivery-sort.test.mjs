@@ -25,6 +25,9 @@ test("inventory combines manual entries and stock without a separate history and
   assert.match(insights,/!representedManual.has\(record.id\)/);
   assert.match(insights,/deliveryOrder === "oldest" \? 1 : -1/);
   assert.match(insights,/countdownText\(r\.expiresOn\)/);
+  assert.equal((insights.match(/countdownText\(r\.expiresOn\)/g)||[]).length,1);
+  assert.match(insights,/phoneMatches\.length===1/);
+  assert.match(insights,/!r\.parentStockId \? root\?\.clientWhatsapp : ""/);
   assert.match(insights,/resellerComplete=client\?\.priceTier==="reseller"/);
   assert.doesNotMatch(insights,/Datos de entrega, acceso y perfiles/);
 });
