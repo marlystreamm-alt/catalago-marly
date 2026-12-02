@@ -343,7 +343,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               </div>}
               {linkedOrder&&<Button type="button" size="sm" variant="outline" disabled={busy} onClick={()=>{const value=window.prompt("WhatsApp del cliente",r.clientWhatsapp||linkedOrder.whatsapp);if(value===null)return;setBusy(true);void cyberdocsUpdateWhatsApp({data:{code:getSavedCode(),orderId:linkedOrder.id,whatsapp:value}}).then(async()=>{await load();onChanged?.();toast.success("WhatsApp actualizado");}).catch(e=>toast.error(errorText(e))).finally(()=>setBusy(false));}}>Editar WhatsApp</Button>}
               <p className="text-xs text-muted-foreground">
-                {sales ? `Entrega: ${r.deliveredOn} · ${money(r.salePrice)}` : `Vencimiento del cliente / base: ${r.expiresOn || "Sin asignar"}`}
+                {sales ? `Entrega: ${r.deliveredOn} · ${money(r.salePrice)}${r.renewalStatus==="Liberada"?` · Liberada: ${r.createdAt.slice(0,10)}`:""}` : `Vencimiento del cliente / base: ${r.expiresOn || "Sin asignar"}`}
               </p>
 
               {!sales&&r.renewalNotifiedAt&&<p className="mt-1 text-xs text-muted-foreground">✓ Avisado el {r.renewalNotifiedAt.slice(0,10)}</p>}
