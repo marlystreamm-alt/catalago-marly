@@ -295,7 +295,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
           {shop.logoUrl ? (
             <span className="seller-logo"><img className="h-full w-full object-contain" src={shop.logoUrl} alt="" /></span>
           ) : (
-            <span className="seller-logo">MA²</span>
+            <span className="seller-logo">{shop.id ? <ShoppingBag className="size-5" aria-hidden="true" /> : "MA²"}</span>
           )}
           <div className="min-w-0">
             <p className="buyer-header-label text-xs text-muted-foreground">{data ? data.priceTier === "reseller" ? "MI CUENTA · REVENDEDOR" : "MI CUENTA" : "BIENVENIDO"}</p>

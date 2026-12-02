@@ -1,3 +1,4 @@
+import { OwnerPurchases } from "@/components/customer/owner-purchases";
 import { CustomerManager } from "@/components/customer/customer-manager";
 import { BusinessAppearanceEditor } from "@/components/catalog/appearance-editor";
 import { ImageLibraryPicker } from "@/components/catalog/image-library-picker";
@@ -43,7 +44,7 @@ import {
 export const Route = createFileRoute("/mi-catalogo")({
   ssr: false,
   head: () => ({
-    meta: [{ title: "Mi espacio — MA² Connect" }, { name: "robots", content: "noindex" }],
+    meta: [{ title: "Administración de tienda · Martgor" }, { name: "robots", content: "noindex" }],
   }),
   component: OwnerPanel,
 });
@@ -60,7 +61,7 @@ const shareCatalog = async (slug: string, name: string) => {
   const url = `${window.location.origin}/${encodeURIComponent(slug)}`;
   try {
     if (navigator.share) {
-      await navigator.share({ title: name || "MA² Connect", url });
+      await navigator.share({ title: name || "Martgor", url });
       return;
     }
   } catch (e) {
@@ -1011,7 +1012,10 @@ function OwnerPanel() {
           </div>
         </section>
         {can("stock_manager") ? (
-          <CustomerManager ownerToken={token} slug={data.business.slug} />
+          <>
+            <OwnerPurchases ownerToken={token} />
+            <CustomerManager ownerToken={token} slug={data.business.slug} />
+          </>
         ) : null}
         {can("stock_manager") ? (
           <section className="rounded-3xl border bg-card p-4">
@@ -1023,9 +1027,6 @@ function OwnerPanel() {
             />
           </section>
         ) : null}
-        <p className="pb-8 text-center text-xs text-muted-foreground">
-          Tu información está separada de los demás clientes de MA².
-        </p>
       </div>
     </main>
   );

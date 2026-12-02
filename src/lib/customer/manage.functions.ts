@@ -84,6 +84,26 @@ export const customerManageLoad = createServerFn({ method: "POST" })
         })),
     };
   });
+export const customerOwnerPurchases = createServerFn({ method: "POST" })
+  .validator((value: unknown) => z.object({ ownerToken: z.string().min(10).max(500) }).parse(value))
+  .handler(async ({ data }) => {
+    const { business } = await (await import("./customer.server")).customerOwner(data.ownerToken);
+    const { opsDB } = await import("@/lib/workspace/operations.server");
+    const result = await opsDB().from("ma2_customer_orders")
+      .select("id,title,amount_cents,created_at")
+      .eq("business_id", business.id)
+      .order("created_at", { ascending: false })
+      .order("id")
+      .limit(100);
+    if (result.error) throw new Error("No se pudieron cargar las compras de la tienda");
+    return (result.data ?? []) as {
+      id: string;
+      title: string;
+      amount_cents: number;
+      created_at: string;
+    }[];
+  });
+
 /** Main-shop customer history: metadata only, never passwords or delivery tokens. */
 export const mainClientHistory = createServerFn({method:"POST"})
   .validator((v:unknown)=>z.object({code:z.string().min(4).max(200)}).parse(v))
