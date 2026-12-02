@@ -1,3 +1,4 @@
+import { ShopFinancePanel } from "@/components/workspace/shop-finance-panel";
 import { OwnerPurchases } from "@/components/customer/owner-purchases";
 import { CustomerManager } from "@/components/customer/customer-manager";
 import { BusinessAppearanceEditor } from "@/components/catalog/appearance-editor";
@@ -179,6 +180,7 @@ function SubcategoryCoverEditor({
 
 function OwnerPanel() {
   const nav = useNavigate();
+  const [financeOpen, setFinanceOpen] = useState(false);
   const [data, setData] = useState<OwnerData | null>(null),
     [busy, setBusy] = useState(true),
     [spaceId, setSpaceId] = useState(""),
@@ -1011,6 +1013,12 @@ function OwnerPanel() {
             ))}
           </div>
         </section>
+        {data.actorKind === "dueno" && !data.mustChangePassword && data.business.slug !== "ma2" && (
+          <details onToggle={event => setFinanceOpen(event.currentTarget.open)} className="rounded-3xl border bg-card p-4">
+            <summary className="cursor-pointer font-semibold">Finanzas</summary>
+            {financeOpen && <div className="mt-3"><ShopFinancePanel token={token} /></div>}
+          </details>
+        )}
         {can("stock_manager") ? (
           <>
             <OwnerPurchases ownerToken={token} />

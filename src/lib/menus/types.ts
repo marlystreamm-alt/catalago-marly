@@ -252,6 +252,7 @@ export type OwnerData = MenuData & {
   mustChangePassword: boolean;
   /** Nombre de quien entró (dueño o administrador adicional). */
   actorName: string;
+  actorKind: "dueno" | "equipo";
 };
 
 export const emptyBusiness = (): Omit<MenuBusiness, "id"> => ({

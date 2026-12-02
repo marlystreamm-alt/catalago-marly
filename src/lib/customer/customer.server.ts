@@ -42,7 +42,7 @@ export async function customerShop(slug: string) {
     id: b.id as string | null,
     slug: b.slug,
     name: b.name,
-    whatsapp: b.whatsapp,
+    whatsapp: b.features.show_whatsapp ? b.whatsapp : "",
     logoUrl: b.logoUrl,
     appearance: b.appearance || {},
   };

@@ -48,7 +48,7 @@ import { copyText } from "@/lib/browser/clipboard";
 import { mainStoreLink, type MainStoreView } from "@/lib/catalog/links";
 import { pricingKey } from "@/lib/customer/pricing";
 import { groupProducts } from "@/lib/customer/group-products";
-import { money, phoneNumber, STATUS } from "@/lib/workspace/model";
+import { money, phoneNumber, STATUS, validWhatsApp } from "@/lib/workspace/model";
 import {customerIdentityOptions,customerRequestRecovery} from "@/lib/customer/identity.functions";
 import {isCyberdocLogin} from "@/lib/customer/identity-policy";
 import {
@@ -188,7 +188,8 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
     }
     return () => { active = false; };
   }, [slug]);
-  const support = `https://wa.me/${phoneNumber(shop?.whatsapp || "")}?text=${encodeURIComponent(`Hola, necesito ayuda con mi cuenta de ${shop?.name || "la tienda"}.`)}`;
+  const supportNumber = shop?.whatsapp && validWhatsApp(shop.whatsapp) ? phoneNumber(shop.whatsapp) : "";
+  const support = supportNumber ? `https://wa.me/${supportNumber}?text=${encodeURIComponent(`Hola, necesito ayuda con mi cuenta de ${shop?.name}.`)}` : "";
   function openRecovery(message = "") {
     setRecoveryEmail("");
     setRecoverySent(false);
@@ -273,7 +274,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
       </main>
     );
   if (loading || !shop) return <AccessLoading/>;
-  const renderClientMenu=()=>data?<nav className="ma2-client-menu space-y-1" aria-label="Panel de cliente"><div className="rounded-2xl bg-card border p-3 mb-4"><div className="flex items-center gap-2"><span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/15 font-bold text-primary">{data.name.slice(0,1).toUpperCase()}</span><div className="min-w-0"><strong className="block truncate">{data.name}</strong><span className="block truncate text-xs text-muted-foreground">{data.email}</span></div></div><p className="mt-3 text-xs text-muted-foreground">Saldo disponible</p><strong className="text-xl text-primary">{money(data.balance)}</strong></div><p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Mi cuenta</p>{tabs.map(([key,label,Icon])=><button key={key} className={tab===key?"active":""} aria-current={tab===key?"page":undefined} disabled={data.mustChange&&key!=="cuenta"} onClick={()=>{setTab(key);if(key==="tienda"){setSku("");setQuery("");setKind("all");}if(key==="reportes")setReportKind("reports");if(key==="ayuda")setReportKind("questions");setMenu(false);setError("");window.scrollTo({top:0,behavior:"instant"});}}><Icon className="size-4"/>{label}</button>)}<a href={support} target="_blank" rel="noopener noreferrer"><LifeBuoy className="size-4"/> Ayuda por WhatsApp</a><a href="/plataforma"><ShoppingBag className="size-4"/>Quiero mi propia tienda</a></nav>:null;
+  const renderClientMenu=()=>data?<nav className="ma2-client-menu space-y-1" aria-label="Panel de cliente"><div className="rounded-2xl bg-card border p-3 mb-4"><div className="flex items-center gap-2"><span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/15 font-bold text-primary">{data.name.slice(0,1).toUpperCase()}</span><div className="min-w-0"><strong className="block truncate">{data.name}</strong><span className="block truncate text-xs text-muted-foreground">{data.email}</span></div></div><p className="mt-3 text-xs text-muted-foreground">Saldo disponible</p><strong className="text-xl text-primary">{money(data.balance)}</strong></div><p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Mi cuenta</p>{tabs.map(([key,label,Icon])=><button key={key} className={tab===key?"active":""} aria-current={tab===key?"page":undefined} disabled={data.mustChange&&key!=="cuenta"} onClick={()=>{setTab(key);if(key==="tienda"){setSku("");setQuery("");setKind("all");}if(key==="reportes")setReportKind("reports");if(key==="ayuda")setReportKind("questions");setMenu(false);setError("");window.scrollTo({top:0,behavior:"instant"});}}><Icon className="size-4"/>{label}</button>)}{support && <a href={support} target="_blank" rel="noopener noreferrer"><LifeBuoy className="size-4"/> Ayuda por WhatsApp</a>}<a href="/plataforma"><ShoppingBag className="size-4"/>Quiero mi propia tienda</a></nav>:null;
   return (
     <main
       className="buyer-app seller-app ma2-unified"
@@ -489,14 +490,14 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
             )}
             {!shop.id&&mode==="login"&&!isCyberdocLogin(email)&&identityOptions.google&&<Button type="button" variant="outline" className="w-full" disabled={busy} onClick={()=>void action(async()=>{await (await import("@/lib/customer/identity-client")).startCustomerGoogle();})}>Continuar con Google</Button>}
             {!shop.id&&isCyberdocLogin(email)&&<p className="text-xs text-muted-foreground">Acceso Cyberdoc. Conserva tu correo y contraseña; no está habilitada la recuperación automática.</p>}
-            <a
+            {support && <a
               className="block text-sm text-primary underline"
               href={support}
               target="_blank"
               rel="noopener noreferrer"
             >
               ¿Necesitas ayuda? Contactar soporte
-            </a>
+            </a>}
             {!shop.id && (
               <Button className="w-full" variant="outline" asChild>
                 <a href="/plataforma">Quiero mi propia tienda</a>
@@ -582,8 +583,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                   productGrid(products, 4)
                 ) : (
                   <p className="seller-card text-muted-foreground">
-                    Todavía no hay productos listos para compra con saldo. Consulta la tienda o
-                    pide ayuda por WhatsApp.
+                    Todavía no hay productos listos para compra con saldo.
                   </p>
                 )}
               </>
@@ -639,7 +639,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
             {tab === "saldo" ? (
               <>
                 <CustomerRecharge id="" token="" shopSlug={slug} onBalanceChange={load} />
-                <div className="seller-card mt-4">
+                {support && <div className="seller-card mt-4">
                   <h3 className="font-bold">Recargar con el negocio</h3>
                   <p className="text-sm text-muted-foreground my-3">
                     Solicita los datos de pago a soporte. El negocio verifica el pago y abona a tu
@@ -650,7 +650,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                       Abrir WhatsApp
                     </a>
                   </Button>
-                </div>
+                </div>}
               </>
             ) : null}
             {tab === "compras" ? (
@@ -1138,11 +1138,11 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                 setTab("reportes");
                 window.scrollTo({top:0});
               }}>Reportar falla</Button>
-              <Button asChild variant="outline">
+              {support && <Button asChild variant="outline">
                 <a href={support} target="_blank" rel="noopener noreferrer">
                   Soporte por WhatsApp
                 </a>
-              </Button>
+              </Button>}
             </div>
           ) : null}
         </DialogContent>

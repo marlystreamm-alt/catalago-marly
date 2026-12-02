@@ -26,6 +26,7 @@ export const ownerLoad = createServerFn({ method: "POST" })
       features: business.features,
       mustChangePassword: kind === "dueno" ? business.accessTemp : false,
       actorName: actor,
+      actorKind: kind,
     };
   });
 
