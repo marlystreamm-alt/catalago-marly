@@ -37,6 +37,14 @@ Estado: revisión inicial de solo lectura; sin cambios en producción ni datos.
 
 ### P2 — Datos y consistencia
 
+**Conteos agregados de solo lectura (sin exponer identificadores ni datos de clientes):**
+
+- 26 grupos candidatos de filas de perfiles con el mismo servicio, cuenta padre, usuario y nombre de perfil. Todos corresponden a perfiles ligados a una cuenta padre; pueden ser duplicados reales o una representación repetida del mismo acceso. No se corrigieron.
+- 58 referencias de stock no encontraron coincidencia en `orders.id`. De ellas, 20 sí coinciden con `cyberdocs_orders.cyberdocs_order_id` y 4 con `cyberdocs_orders.id`; 34 siguen sin enlace con esos orígenes. Pueden ser ventas externas o referencias históricas, por lo que no se trataron como huérfanas confirmadas.
+- 0 perfiles con padre inexistente, 0 grupos con `ma2_finance_moves.source_key` repetido y 0 clientes con más de una cuenta por `client_id`.
+- Hay índices únicos de base para `ma2_finance_moves.source_key`, `ma2_recharge_events.source_key`, transferencias acreditadas y referencias de recarga pendientes. Son barreras positivas contra algunos duplicados financieros; falta revisar los flujos que generan cada clave y confirmar idempotencia bajo reintentos.
+
+
 1. **Relaciones de stock parcialmente explícitas.** Existen claves foráneas para `parent_stock_id`, asignaciones de pedidos de Cyberdocs, reposiciones y algunos vínculos de cliente a stock. Otros vínculos operativos se guardan como texto/JSON (`related_order_id`, `orders.items`) o no tienen constraint; requieren revisar cada ruta de creación, renovación, liberación y reposición antes de proponer migraciones.
 2. **Entregas y vigencias.** PR #75 reúne la vista y conserva acciones sobre la asignación existente; CI (tests y build) pasó y el preview está listo. No se completó aún un recorrido autenticado de extremo a extremo. No fusionar mientras esa prueba siga pendiente.
 3. **Finanzas y liberación.** Las migraciones existentes registran la venta liberada en `ma2_released_stock_sales` y el evento en `stock_history`; la liberación debe seguir sin modificar movimientos ni cortes. Aún falta una prueba integral con fixture aislado y sin movimientos reales.
