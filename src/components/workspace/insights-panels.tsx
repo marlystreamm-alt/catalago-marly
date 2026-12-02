@@ -228,6 +228,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
             <label className="grid gap-1.5 text-xs font-medium"><span>Tipo de cuenta</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={kind} onChange={e=>setKind(e.target.value)}><option value="all">Todos</option><option value="complete">Completas</option><option value="profile">Perfiles</option></select></label>
           </>}
           <label className="grid gap-1.5 text-xs font-medium"><span>Vigencia</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={days} onChange={e=>setDays(e.target.value)}>{[["all","Todos"],...(!scope||scope==="vigencias"?[["review","Validar cuenta"]]:[]),...(scope!=="deliveries"?[["expired","⚫ Vencidos"]]:[]),["red",`🔴 0–${limits.red} días`],["yellow",`🟡 ${limits.red+1}–${limits.yellow} días`],["green",`🟢 ${limits.yellow+1}+ días`],["unknown","Sin fecha"]].map(([v,l])=>{const stockCount=v==="review"?scoped.filter(scope==="vigencias"?needsValidation:isReview).length:scoped.filter(r=>(scope==="vigencias"||scope==="review"||scope==="closed"||!isReview(r))&&(v==="all"||tone(r)===v)).length;const orderCount=scope==="vigencias"&&kind==="all"?externalVigenciaOrders.filter(order=>v==="all"||v==="review"?v==="all":v==="unknown"?!order.expiresOn:renewalTone(daysRemaining(order.expiresOn,today),limits)===v).length:0;return <option key={v} value={v}>{l} ({stockCount+orderCount})</option>})}</select></label>
+          {scope === "deliveries" && <label className="grid gap-1.5 text-xs font-medium"><span>Ordenar por fecha</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={deliveryOrder} onChange={event => setDeliveryOrder(event.target.value === "newest" ? "newest" : "oldest")}><option value="newest">Más recientes</option><option value="oldest">Más antiguas</option></select></label>}
         </InventoryFilterMenu>}
         <DropdownMenu><DropdownMenuTrigger asChild><Button type="button" variant="outline" size="icon" className="size-10 shrink-0" aria-label="Opciones de inventario" title="Opciones de inventario"><Settings className="size-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-52 rounded-xl">
         <DropdownMenuItem disabled={busy} onSelect={()=>void load()}><RefreshCw/>Actualizar</DropdownMenuItem>
@@ -249,14 +250,6 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
         ><Download />Exportar CSV</DropdownMenuItem>
         </DropdownMenuContent></DropdownMenu>
       </div>
-      {scope === "deliveries" && <label className="flex items-center gap-2 text-sm">
-        Ordenar por fecha
-        <select className="h-9 rounded-lg border bg-background px-2" value={deliveryOrder}
-          onChange={event => setDeliveryOrder(event.target.value === "newest" ? "newest" : "oldest")}>
-          <option value="oldest">De la más antigua a la más reciente</option>
-          <option value="newest">De la más reciente a la más antigua</option>
-        </select>
-      </label>}
       {error ? <div className="seller-error">{error}</div> : null}
       {!sales&&scope&&!busy&&<p className="px-1 text-sm text-muted-foreground" role="status"><strong className="text-foreground">{scope==="deliveries"||scope==="vigencias"?entries.length:rows.length}</strong> {scope==="vigencias"?"servicios · "+scoped.filter(needsValidation).length+" cuentas por validar":scope==="review"?"pendientes de validar":scope==="closed"?"bajas confirmadas":"entregas"}</p>}
       {sales && showSummary ? (
