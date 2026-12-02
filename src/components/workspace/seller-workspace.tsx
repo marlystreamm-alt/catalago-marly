@@ -20,7 +20,6 @@ import {
   Plus,
   Boxes,
   PackageCheck,
-  ClipboardCheck,
   Layers,
   ClipboardList,
   ArchiveX,
