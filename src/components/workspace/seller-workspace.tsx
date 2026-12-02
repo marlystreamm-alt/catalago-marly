@@ -489,7 +489,7 @@ export function SellerWorkspace() {
   }, []);
   const navigate = (s: NavigationTarget) => {
     setSection(s==="expiry"||s==="combos"?"inventory":s);
-    setInventoryView(s==="expiry"?"vigencias":s==="combos"?"combos":"stock");
+    setInventoryView(s==="expiry"?"deliveries":s==="combos"?"combos":"stock");
     setTab(s==="expiry"?"delivered":"main");
     setSelectedOrderId(null);
     setAddStock(false);
@@ -554,7 +554,7 @@ export function SellerWorkspace() {
     content = tab === "delivered"
       ? <div className="space-y-3">{orderTabs}{deliveryHistory}</div>
       : orderPanel;
-  else if (section === "inventory") content = <div className="space-y-3"><div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Inventario">{([['stock','Stock'],['deliveries','Entregas'],['vigencias','Vigencias']] as const).map(([key,label])=>{const Icon={stock:Boxes,deliveries:PackageCheck,vigencias:ClipboardCheck,combos:Layers}[key];const active=inventoryView===key||(key==="stock"&&inventoryView==="combos");return <Button type="button" key={key} variant={active?"default":"outline"} className="h-auto min-h-14 min-w-0 flex-col gap-1 rounded-xl px-1 py-2 text-xs font-semibold sm:flex-row sm:text-sm" aria-pressed={active} onClick={()=>changeInventoryView(key)}><Icon className="size-4 shrink-0" aria-hidden="true"/>{label}</Button>;})}</div>
+  else if (section === "inventory") content = <div className="space-y-3"><div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Inventario">{([['stock','Stock'],['deliveries','Entregas y vigencias']] as const).map(([key,label])=>{const Icon={stock:Boxes,deliveries:PackageCheck}[key];const active=inventoryView===key||(key==="stock"&&(inventoryView==="combos"||inventoryView==="vigencias"));return <Button type="button" key={key} variant={active?"default":"outline"} className="h-auto min-h-14 min-w-0 flex-col gap-1 rounded-xl px-1 py-2 text-xs font-semibold sm:flex-row sm:text-sm" aria-pressed={active} onClick={()=>changeInventoryView(key==="stock"&&inventoryView==="vigencias"?"deliveries":key)}><Icon className="size-4 shrink-0" aria-hidden="true"/>{label}</Button>;})}</div>
       {inventoryView==="stock"&&<>
       <StockManagerDialog key={assignClient?.id || stockPlatformFilter?.key || String(addStock)} embedded compact initialPlatform={stockPlatformFilter} autoAdd={addStock} initialTab="available" onShowClosed={()=>changeInventoryView("closed")} onDelivered={()=>{changeInventoryView("deliveries");void load();}} initialClient={assignClient ? {id:assignClient.id,name:assignClient.title,whatsapp:assignClient.data.whatsapp || "",email:assignClient.data.email||"",clientReference:assignClient.clientReference} : undefined} />
       <div className="flex flex-wrap gap-2">
