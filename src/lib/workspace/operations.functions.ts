@@ -64,15 +64,12 @@ export const opsSave = createServerFn({ method: "POST" })
       throw new Error("El código activo debe tener una vigencia futura");
     if (data.module === "clients") {
       if(!validFullName(data.title))throw new Error("Escribe nombre completo y apellido");
+      const normalizeName=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().replace(/\s+/g," ").toLowerCase();
       const clients = await s.readRecords("clients");
-      if (
-        clients.some(
-          (r) =>
-            r.id !== data.id &&
-            phoneNumber(r.data.whatsapp || "") === phoneNumber(data.payload.whatsapp),
-        )
-      )
-        throw new Error("Ya existe un cliente con ese WhatsApp");
+      if (clients.some(r => r.id !== data.id && (!r.data.shopId || r.data.shopId === "main") && (
+        phoneNumber(r.data.whatsapp || "") === phoneNumber(data.payload.whatsapp) ||
+        normalizeName(r.title) === normalizeName(data.title)
+      ))) throw new Error("Ya existe una ficha para este cliente. Busca y vincula el registro existente.");
     }
     if (
       Object.entries(data.payload).some(
@@ -89,6 +86,12 @@ export const opsSave = createServerFn({ method: "POST" })
     ]);
     const clean: Payload = {};
     for (const [key, v] of Object.entries(data.payload)) if (fields.has(key)) clean[key] = v;
+    if (data.module === "clients") {
+      const { normalizedClientPhone } = await import("@/lib/customer/remember-client.server");
+      const phone = normalizedClientPhone(clean.whatsapp || "");
+      if (!phone) throw new Error("Escribe un WhatsApp válido; se agrega la lada +52 a los números de 10 dígitos");
+      clean.whatsapp = phone;
+    }
     if (
       clean.attachment &&
       !/^data:(application\/pdf|image\/(jpeg|png|webp));base64,[A-Za-z0-9+/=]+$/.test(
