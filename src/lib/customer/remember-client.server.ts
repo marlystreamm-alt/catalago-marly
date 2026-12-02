@@ -25,7 +25,7 @@ export async function rememberOrderClient(name: string, whatsapp: string, email?
   const secret = process.env.MA2_SESSION_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!secret) throw new Error("No se pudo guardar el contacto");
   const { createHmac } = await import("node:crypto");
-  const hash = createHmac("sha256", secret).update(`ma2-order-client:${isPlaceholder(nameKey) ? phone : nameKey}`).digest("hex").slice(0, 32);
+  const hash = createHmac("sha256", secret).update(`ma2-order-client:${phone}`).digest("hex").slice(0, 32);
   const id = `${hash.slice(0,8)}-${hash.slice(8,12)}-4${hash.slice(13,16)}-8${hash.slice(17,20)}-${hash.slice(20)}`;
   const { encryptPayload } = await import("@/lib/deliveries/deliveries.server");
   const { error } = await ops.opsDB().from("ma2_ops_records").upsert({ id, module: "clients", title: (name.trim() || phone).slice(0, 160), status: "active", payload_cipher: await encryptPayload({ whatsapp: phone, ...(email?{email:email.trim().toLowerCase()}:{}),shopId: "main", notes: source ? "Cliente registrado desde Cyberdoc" : "Cliente registrado desde pedidos" }) }, { onConflict: "id", ignoreDuplicates: true });
