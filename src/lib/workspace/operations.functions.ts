@@ -125,14 +125,14 @@ export const opsSave = createServerFn({ method: "POST" })
         throw new Error("El registro cambió. Actualiza antes de guardar.");
       if (old.module === "clients") {
         if(!validFullName(data.title))throw new Error("Escribe nombre completo y apellido");
-        const normalizeName=(value:string)=>value.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").trim().replace(/\\s+/g," ").toLowerCase();
+        const normalizeName=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().replace(/\s+/g," ").toLowerCase();
         const clients = await s.readRecords("clients");
         if (clients.some(r => r.id !== data.id && (!r.data.shopId || r.data.shopId === "main") && (
           phoneNumber(r.data.whatsapp || "") === phoneNumber(data.payload.whatsapp) ||
           normalizeName(r.title) === normalizeName(data.title)
         ))) throw new Error("Ya existe una ficha para este cliente. Busca y vincula el registro existente.");
         const phone = phoneNumber(clean.whatsapp || "");
-        if (!/^\\d{11,15}$/.test(phone)) throw new Error("Escribe un WhatsApp válido; se agrega la lada +52 a los números de 10 dígitos");
+        if (!/^\d{11,15}$/.test(phone)) throw new Error("Escribe un WhatsApp válido; se agrega la lada +52 a los números de 10 dígitos");
         clean.whatsapp = phone;
       }
       if (old.module === "requests" && old.data.orderDocumentId) {
