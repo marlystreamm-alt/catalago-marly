@@ -63,7 +63,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
   for(const order of completedOrders) for(const alias of [order.id,order.notificationOrderId,order.protectedDeliveryId]) if(alias) ordersByAlias.set(alias,order);
   const trackingItems = items.map(row=>{
     const linkedOrder=ordersByAlias.get(row.relatedOrderId)||ordersByAlias.get(row.protectedDeliveryId)||ordersByStock.get(row.id);
-    return linkedOrder?{...row,clientName:row.clientName||linkedOrder.clientName,clientWhatsapp:row.clientWhatsapp||linkedOrder.whatsapp,deliveredOn:row.deliveredOn||linkedOrder.deliveredOn,expiresOn:row.expiresOn||linkedOrder.expiresOn}:row;
+    return linkedOrder?{...row,clientName:row.clientName||linkedOrder.clientName,clientWhatsapp:row.clientWhatsapp||linkedOrder.whatsapp,deliveredOn:linkedOrder.deliveredOn||row.deliveredOn,expiresOn:linkedOrder.expiresOn||null}:row;
   });
   const parents = new Set(trackingItems.map((i) => i.parentStockId));
   const assigned = trackingItems
