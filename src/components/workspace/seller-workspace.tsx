@@ -400,6 +400,10 @@ export function SellerHome({summary,records,onNavigate,onPlatform}:{summary:Summ
         <section role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
           No hay confirmación reciente del respaldo automático.
         </section>}
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Accesos del panel principal">
+        <Button type="button" variant="outline" onClick={() => onNavigate("documents")}>Bóveda de documentos</Button>
+        <Button type="button" variant="outline" onClick={() => onNavigate("methods")}>Métodos</Button>
+      </div>
       <div className="seller-grid items-start">
         <details className="seller-disclosure">
           <summary className="text-sm font-semibold">

@@ -38,10 +38,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { CategoriesDialog } from "@/components/catalog/categories-dialog";
 import { ServiceCard } from "@/components/catalog/service-card";
 import { InlineLoader, ServiceListSkeleton } from "@/components/catalog/service-skeletons";
-import { HistoryDialog } from "@/components/catalog/history-dialog";
 import { OrderQueueProvider } from "@/lib/catalog/order-queue";
 import { buildMeta, downloadCsv, formatStamp, printPdf, stamp } from "@/lib/catalog/export";
 import { buildCatalogLink, mainStoreLink, MAIN_STORE_VIEWS } from "@/lib/catalog/links";
@@ -50,18 +48,22 @@ import { BulkOrderBar } from "@/components/catalog/bulk-order-bar";
 import { displayPrice } from "@/lib/catalog/whatsapp";
 
 import { toast } from "sonner";
-import { CatalogSettingsDialog, ServiceFormDialog } from "@/components/catalog/service-dialogs";
 import { CatalogProvider, useCatalogStore } from "@/lib/catalog/store";
 import { ALL_CATEGORIES } from "@/lib/catalog/prefs";
 import { useOnline } from "@/hooks/use-online";
-import { CatalogManager } from "@/components/catalog/catalog-manager";
 import { CartDialog } from "@/components/catalog/cart-dialog";
-import { DirectoryMenuRequestsDialog } from "@/components/catalog/directory-menu-requests-dialog";
 import { DirectoryListingRequestDialog } from "@/components/catalog/directory-listing-request-dialog";
 
 import { SessionAccess } from "@/components/catalog/session-access";
 
 import { CATALOG_IDS, type CatalogId, type Service, type SortMode } from "@/lib/catalog/types";
+
+const CategoriesDialog = lazy(() => import("@/components/catalog/categories-dialog").then(module => ({ default: module.CategoriesDialog })));
+const HistoryDialog = lazy(() => import("@/components/catalog/history-dialog").then(module => ({ default: module.HistoryDialog })));
+const CatalogManager = lazy(() => import("@/components/catalog/catalog-manager").then(module => ({ default: module.CatalogManager })));
+const CatalogSettingsDialog = lazy(() => import("@/components/catalog/service-dialogs").then(module => ({ default: module.CatalogSettingsDialog })));
+const ServiceFormDialog = lazy(() => import("@/components/catalog/service-dialogs").then(module => ({ default: module.ServiceFormDialog })));
+const DirectoryMenuRequestsDialog = lazy(() => import("@/components/catalog/directory-menu-requests-dialog").then(module => ({ default: module.DirectoryMenuRequestsDialog })));
 
 const SellerWorkspace = lazy(async () => {
   const { SellerWorkspace } = await import("@/components/workspace/seller-workspace");
@@ -848,8 +850,8 @@ function CatalogPage() {
                           <Tags className="size-4" />
                           Categorías
                         </Button>
-                        <CatalogManager />
-                        <DirectoryMenuRequestsDialog />
+                        <Suspense fallback={null}><CatalogManager /></Suspense>
+                        <Suspense fallback={null}><DirectoryMenuRequestsDialog /></Suspense>
                       </div>
                     </details>
 
@@ -1022,10 +1024,10 @@ function CatalogPage() {
         </div>
       </div>
 
-      <ServiceFormDialog open={formOpen} onOpenChange={setFormOpen} service={editing} />
-      <CatalogSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
-      <CategoriesDialog open={categoriesOpen} onOpenChange={setCategoriesOpen} />
-      <HistoryDialog open={historyOpen} onOpenChange={setHistoryOpen} />
+      {formOpen && <Suspense fallback={null}><ServiceFormDialog open={formOpen} onOpenChange={setFormOpen} service={editing} /></Suspense>}
+      {settingsOpen && <Suspense fallback={null}><CatalogSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} /></Suspense>}
+      {categoriesOpen && <Suspense fallback={null}><CategoriesDialog open={categoriesOpen} onOpenChange={setCategoriesOpen} /></Suspense>}
+      {historyOpen && <Suspense fallback={null}><HistoryDialog open={historyOpen} onOpenChange={setHistoryOpen} /></Suspense>}
       <ServiceDetailDialog
         service={detailService}
         open={!!detailService}

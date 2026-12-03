@@ -1,5 +1,5 @@
 import { StoreInvitation } from "@/components/sales/store-invitation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Menu,
@@ -41,10 +41,8 @@ import {storefrontLoad} from "@/lib/customer/storefront.functions";
 import { prepareGalleryImage } from "@/lib/gallery/image";
 import { AccessLoading } from "@/components/customer/access-loading";
 import { BusinessCover } from "@/components/catalog/business-cover";
-import { CustomerOnboarding } from "./customer-onboarding";
 import { appearanceStyle, normalizeAppearance } from "@/lib/appearance/theme";
 import { reportAvailability, reportClosedMessage } from "@/lib/reports/settings";
-import { CustomerRecharge } from "@/components/recharges/customer-recharge";
 import { copyText } from "@/lib/browser/clipboard";
 import { mainStoreLink, type MainStoreView } from "@/lib/catalog/links";
 import { pricingKey } from "@/lib/customer/pricing";
@@ -66,6 +64,9 @@ import {
   customerChangePassword,
   customerDocument,
 } from "@/lib/customer/customer.functions";
+const CustomerOnboarding = lazy(() => import("./customer-onboarding").then(module => ({ default: module.CustomerOnboarding })));
+const CustomerRecharge = lazy(() => import("@/components/recharges/customer-recharge").then(module => ({ default: module.CustomerRecharge })));
+
 type View = Awaited<ReturnType<typeof customerLoad>>;
 type Product = Awaited<ReturnType<typeof customerProducts>>[number];
 const err = (e: unknown) => (e instanceof Error ? e.message : "No se pudo completar la operación");
@@ -539,7 +540,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                 {error}
               </p>
             ) : null}
-            {!data.mustChange && <CustomerOnboarding key={slug} slug={slug} section={tab} />}
+            {!data.mustChange && <Suspense fallback={null}><CustomerOnboarding key={slug} slug={slug} section={tab} /></Suspense>}
             {tab === "inicio" ? (
               <>
                 <div className="buyer-metrics ma2-client-metrics">
@@ -639,7 +640,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
             ) : null}
             {tab === "saldo" ? (
               <>
-                <CustomerRecharge id="" token="" shopSlug={slug} onBalanceChange={load} />
+                <Suspense fallback={<p role="status">Cargando recargas…</p>}><CustomerRecharge id="" token="" shopSlug={slug} onBalanceChange={load} /></Suspense>
                 {support && <div className="seller-card mt-4">
                   <h3 className="font-bold">Recargar con el negocio</h3>
                   <p className="text-sm text-muted-foreground my-3">
