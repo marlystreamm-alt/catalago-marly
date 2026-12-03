@@ -12,7 +12,9 @@ test("the admin menu keeps each visible section in its requested group", async (
   assert.deepEqual([...groups.keys()].slice(0, 2), ["home", "inventory"]);
   assert.deepEqual(groups.get("inventory"), []);
   assert.deepEqual(groups.get("clients"), ["questions", "referrals", "wallet", "credit"]);
-  assert.deepEqual(groups.get("extras"), ["documents", "songs", "games", "memory"]);
+  assert.deepEqual(groups.get("documents"), []);
+  assert.deepEqual(groups.get("methods"), []);
+  assert.deepEqual(groups.get("extras"), ["songs", "games", "memory"]);
   const actual = [...groups].flatMap(([main, children]) => [main, ...children]);
   assert.equal(new Set(actual).size, actual.length);
   assert.deepEqual(actual.sort(), ids.filter(id=>!["expiry","shop","combos"].includes(id)).sort());
