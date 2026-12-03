@@ -51,11 +51,10 @@ function Contratar() {
     return (
       <StoreBusinessPage><div className="mx-auto max-w-lg p-6">
         <div className="seller-card text-center">
-          <h1 className="font-bold">Contrata tu tienda</h1>
+          <h1 className="font-bold">Quiero mi propia tienda</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            {error || "Consulta los planes disponibles y solicita tu tienda por WhatsApp."}
+            Próximamente
           </p>
-          <Button asChild className="mt-4"><a href="https://wa.me/528443852364?text=Hola%2C%20quiero%20contratar%20mi%20tienda">Consultar por WhatsApp</a></Button>
         </div>
       </div></StoreBusinessPage>
     );

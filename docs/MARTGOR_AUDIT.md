@@ -364,3 +364,7 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 
 - PR #97 pasó GitHub Actions #209 y su vista previa; se publicó en Netlify `6b10f039e250ba83062e43ce`. Después de publicar, una prueba autenticada de la tienda piloto comprobó acceso del propietario, catálogo, finanzas propias y configuración de cortes.
 - El aviso de vencimiento se muestra en el panel del propietario cuando restan siete días o menos. No se ha confirmado un envío independiente a cinco, dos y un días.
+
+## Contratación pública en espera
+
+- La configuración existente de ventas estaba desactivada. Se mantiene ese control administrativo; mientras esté apagado, la página pública y la ruta de contratación solo muestran Próximamente y la API pública no entrega planes ni instrucciones de pago. Las tiendas existentes y su administración no se modifican.
