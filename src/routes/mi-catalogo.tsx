@@ -48,6 +48,10 @@ import {
 
 export const Route = createFileRoute("/mi-catalogo")({
   ssr: false,
+  validateSearch: (search: Record<string, unknown>) => ({
+    tienda: typeof search.tienda === "string" ? search.tienda : "",
+    catalogo: typeof search.catalogo === "string" ? search.catalogo : "",
+  }),
   head: () => ({
     meta: [{ title: "Administración de tienda · Martgor" }, { name: "robots", content: "noindex" }],
   }),
@@ -197,19 +201,17 @@ function OwnerPanel() {
     [busy, setBusy] = useState(true),
     [spaceId, setSpaceId] = useState(""),
     [newPass, setNewPass] = useState("");
-  const token = getOwnerToken();
-  const requestedCatalog =
-    typeof window !== "undefined"
-      ? new URLSearchParams(window.location.search).get("catalogo") || ""
-      : "";
+  const { tienda: shopSlug, catalogo: requestedCatalog } = Route.useSearch();
+  const token = getOwnerToken(shopSlug);
+  const loginPath = shopSlug ? `/acceso?tienda=${encodeURIComponent(shopSlug)}` : "/acceso";
   const load = useCallback(async () => {
     if (!token) {
-      void nav({ to: "/acceso" });
+      void nav({ href: loginPath, replace: true });
       return;
     }
     setBusy(true);
     try {
-      const d = await ownerLoad({ data: { token } });
+      const d = await ownerLoad({ data: { token, shopSlug: shopSlug || undefined } });
       setData(d);
       const requestedSpace = requestedCatalog
         ? d.spaces.find((s) => s.slug === requestedCatalog) ||
@@ -221,12 +223,12 @@ function OwnerPanel() {
       );
     } catch (e) {
       toast.error(er(e));
-      clearOwnerToken();
-      void nav({ to: "/acceso" });
+      clearOwnerToken(shopSlug);
+      void nav({ href: loginPath, replace: true });
     } finally {
       setBusy(false);
     }
-  }, [token, nav, requestedCatalog]);
+  }, [token, nav, requestedCatalog, shopSlug, loginPath]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -469,10 +471,10 @@ function OwnerPanel() {
       d ? { ...d, items: d.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) } : d,
     );
   const exit=()=>{
-    clearOwnerToken();
+    clearOwnerToken(shopSlug);
     setData(null);
     void ownerSignOut({data:{token}}).catch(()=>undefined);
-    window.location.replace("/acceso");
+    window.location.replace(loginPath);
   };
   const contract = <section className="seller-card space-y-2">
     <h2 className="font-semibold">Mi contratación</h2>
@@ -485,9 +487,9 @@ function OwnerPanel() {
       event.preventDefault();
       try{
         await ownerChangePassword({data:{token,password:newPass}});
-        clearOwnerToken();
+        clearOwnerToken(shopSlug);
         toast.success("Contraseña actualizada. Entra con tu nueva contraseña.");
-        void nav({to:"/acceso"});
+        void nav({ href: loginPath, replace: true });
       }catch(e){toast.error(er(e));}
     }}>
       <h1 className="font-semibold">Establece tu contraseña</h1>

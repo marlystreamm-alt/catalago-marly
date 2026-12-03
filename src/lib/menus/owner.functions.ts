@@ -5,24 +5,27 @@ import {shopAllowsSpace} from "./types";
 import type { MenuCategory, MenuItem, MenuSpace, OwnerData } from "./types";
 
 const token = z.string().min(10);
+const shopSlug = z.string().min(1).max(80).optional();
 
 export const ownerSignIn = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    z.object({ username: z.string().min(1).max(200), password: z.string().min(4).max(120) }).parse(d),
+    z.object({ username: z.string().min(1).max(200), password: z.string().min(4).max(120), shopSlug }).parse(d),
   )
   .handler(async ({ data }): Promise<{ token: string; mustChangePassword: boolean }> => {
     const { customerThrottle } = await import("@/lib/customer/customer.server");
     await customerThrottle("owner-login", data.username.trim().toLowerCase(), 10);
     const { ownerLogin } = await import("./menus.server");
-    const { token: t, mustChange } = await ownerLogin(data.username, data.password);
+    const { token: t, mustChange } = await ownerLogin(data.username, data.password, data.shopSlug);
     return { token: t, mustChangePassword: mustChange };
   });
 
 export const ownerLoad = createServerFn({ method: "POST" })
-  .validator((d: unknown) => z.object({ token }).parse(d))
+  .validator((d: unknown) => z.object({ token, shopSlug }).parse(d))
   .handler(async ({ data }): Promise<OwnerData> => {
     const { requireOwnerCtx, loadMenu } = await import("./menus.server");
     const { business, actor, kind, mustChange } = await requireOwnerCtx(data.token,true);
+    if (data.shopSlug && (business.serviceKind !== "store" || business.slug !== data.shopSlug))
+      throw new Error("Inicia sesión con el acceso de esta tienda.");
     const menu = !mustChange && business.features.catalog_manage
       ? await loadMenu(business.id) : {business,spaces:[],categories:[],items:[]};
     const spaces=menu.spaces.filter(space=>shopAllowsSpace(business,space.kind));

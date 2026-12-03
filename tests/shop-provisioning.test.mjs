@@ -29,3 +29,40 @@ test("a collaborator never receives privileges above the current business entitl
   for(const forbidden of ["finance","manage_team","stock_delete"])assert.equal(delegated[forbidden],false);
   assert.equal(effectiveCollaboratorFeatures({...shop,edit_prices:false},delegated).edit_prices,false);
 });
+
+test("commercial and legacy business links open the appropriate storefront and access scope", async () => {
+  const { customerBusinessPath, ownerBusinessPath, publicBusinessPath } = await import("../src/lib/menus/links.ts");
+  const store = { slug: "piloto-comercial", serviceKind: "store" };
+  const catalog = { slug: "piloto-anterior", serviceKind: null };
+  assert.equal(publicBusinessPath(store), "/tienda/piloto-comercial");
+  assert.equal(customerBusinessPath(store), "/tienda/piloto-comercial?vista=cuenta");
+  assert.equal(ownerBusinessPath(store, "propietario"), "/acceso?tienda=piloto-comercial&usuario=propietario");
+  assert.equal(publicBusinessPath(catalog), "/piloto-anterior");
+  assert.equal(customerBusinessPath(catalog), "/piloto-anterior");
+  assert.equal(ownerBusinessPath(catalog), "/acceso?catalogo=piloto-anterior");
+});
+
+test("commercial owner sessions use separate storage and preserve the legacy session", async (context) => {
+  const { clearOwnerToken, getOwnerToken, saveOwnerToken } = await import("../src/lib/menus/owner-session.ts");
+  const storage = new Map();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+    removeItem: (key) => storage.delete(key),
+  } });
+  context.after(() => {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
+  });
+  for (const slug of [undefined, "piloto-comercial", "prueba-aislada"]) {
+    clearOwnerToken(slug);
+    saveOwnerToken(slug || "legacy", slug);
+  }
+  clearOwnerToken("piloto-comercial");
+  assert.equal(getOwnerToken(), "legacy");
+  assert.equal(getOwnerToken("piloto-comercial"), "");
+  assert.equal(getOwnerToken("prueba-aislada"), "prueba-aislada");
+  clearOwnerToken("prueba-aislada");
+  clearOwnerToken();
+});

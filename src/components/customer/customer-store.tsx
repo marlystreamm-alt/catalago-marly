@@ -1,3 +1,4 @@
+import { StoreSignInFields, StoreSignInLayout } from "./store-sign-in";
 import { StoreInvitation } from "@/components/sales/store-invitation";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -362,18 +363,13 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
         </div>
       </header>
       {!data ? (
-        <div className="buyer-auth ma2-login-layout">
-          <section className="space-y-4 ma2-login-promo">
+        <StoreSignInLayout promo={<>
             <h2 className="text-3xl font-extrabold">Tu tienda digital</h2>
             <p className="text-muted-foreground">Compra servicios y consulta tus entregas desde tu cuenta.</p>
             <BusinessCover appearance={normalizeAppearance(shop.appearance)} name={shop.name} />
             {!shop.id && <StoreNotices />}
-            {shop.id&&<a className="text-sm text-primary underline" href="/plataforma">
-              ¿Tienes un negocio? Contrata tu propia tienda
-            </a>}
-          </section>
-          <form
-            className="seller-card ma2-login-card space-y-4"
+            {shop.id && <StoreInvitation />}
+          </>}
             onSubmit={(e) => {
               e.preventDefault();
               void action(async () => {
@@ -440,30 +436,9 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                 </label>
               </>
             ) : null}
-            <label className="seller-field">
-              <span>Correo</span>
-              <Input
-                required
-                type="email"
-                autoComplete="username"
-                maxLength={254}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </label>
-            <label className="seller-field">
-              <span>Contraseña</span>
-              <div className="relative"><Input
-                required
-                className="pr-11"
-                type={showLoginPassword?"text":"password"}
-                minLength={mode === "register" ? 10 : 1}
-                maxLength={128}
-                autoComplete={mode === "register" ? "new-password" : "current-password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              /><button type="button" className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-muted-foreground" aria-label={showLoginPassword?"Ocultar contraseña":"Mostrar contraseña"} onClick={()=>setShowLoginPassword(v=>!v)}>{showLoginPassword?<EyeOff className="size-4"/>:<Eye className="size-4"/>}</button></div>
-            </label>
+            <StoreSignInFields username={email} onUsername={setEmail} password={password}
+              onPassword={setPassword} registration={mode === "register"} showPassword={showLoginPassword}
+              onTogglePassword={() => setShowLoginPassword((value) => !value)} />
             {mode === "register" && (
               <p className="text-xs text-muted-foreground">Usa al menos 10 caracteres, con letras y números. Puedes mostrar la contraseña para revisarla.</p>
             )}
@@ -500,8 +475,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                 <StoreInvitation />
               </Button>
             )}
-          </form>
-        </div>
+        </StoreSignInLayout>
       ) : (
         <div className="buyer-shell">
           {isMobile?<Sheet open={menu} onOpenChange={setMenu}><SheetContent side="left" className="ma2-client-drawer w-[85vw] max-w-sm overflow-y-auto p-4"><SheetHeader className="sr-only"><SheetTitle>Mi cuenta</SheetTitle><SheetDescription>Elige una sección de tu cuenta MA².</SheetDescription></SheetHeader>{renderClientMenu()}</SheetContent></Sheet>:<aside className="buyer-nav">{renderClientMenu()}</aside>}
