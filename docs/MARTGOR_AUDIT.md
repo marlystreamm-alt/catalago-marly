@@ -359,3 +359,8 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 
 - Finanzas se agrega a los permisos configurables de cada tienda. Las tiendas existentes sin el indicador conservan el acceso anterior. Las tiendas nuevas lo reciben desactivado hasta que se habilite en sus módulos. Desactivarlo conserva sus cuentas, movimientos, cortes y ajustes.
 - El panel de propietario, las funciones de servidor y los cortes programados respetan el permiso. Una prueba autenticada de dos propietarios confirmó el rechazo con el módulo desactivado, la ausencia del panel y la recuperación de las mismas cuentas al reactivarlo. Una prueba SQL confirmó que se omiten sus cortes y se conserva el comportamiento de las tiendas anteriores.
+
+## Publicación del permiso financiero
+
+- PR #97 pasó GitHub Actions #209 y su vista previa; se publicó en Netlify `6b10f039e250ba83062e43ce`. Después de publicar, una prueba autenticada de la tienda piloto comprobó acceso del propietario, catálogo, finanzas propias y configuración de cortes.
+- El aviso de vencimiento se muestra en el panel del propietario cuando restan siete días o menos. No se ha confirmado un envío independiente a cinco, dos y un días.
