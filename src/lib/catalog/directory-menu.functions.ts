@@ -119,7 +119,7 @@ export const directoryAdminStartPilot = createServerFn({ method: "POST" })
     if (req.trial_status !== "requested") throw new Error("La prueba piloto no está solicitada");
     let slug = cleanSlug(req.business_name); let n = 2;
     while ((await supabaseAdmin.from("menu_businesses").select("id").eq("slug", slug).maybeSingle()).data) slug = `${cleanSlug(req.business_name)}-${n++}`;
-    const { data: business, error: bErr } = await supabaseAdmin.from("menu_businesses").insert({ name:req.business_name, slug, owner_name:req.contact_name, whatsapp:req.whatsapp, address:req.directory_address ?? "", notes:"Prueba piloto gratis y sin compromiso", active:false, sort_index:999, logo_url:"", expires_on:data.endsOn, features:{}, access_username:"", access_salt:"", access_hash:"", access_temp:false, access_suspended:true, access_updated_at:new Date().toISOString(), allowed_spaces:1, plan_name:"Prueba piloto", renewal_price:100, grace_days:1, contract_started_on:new Date().toISOString().slice(0,10) }).select("id").single();
+    const { data: business, error: bErr } = await supabaseAdmin.from("menu_businesses").insert({ name:req.business_name, slug, owner_name:req.contact_name, whatsapp:req.whatsapp, address:req.directory_address ?? "", notes:"Prueba piloto gratis y sin compromiso", active:false, sort_index:999, logo_url:"", expires_on:data.endsOn, features:{finance:false}, access_username:"", access_salt:"", access_hash:"", access_temp:false, access_suspended:true, access_updated_at:new Date().toISOString(), allowed_spaces:1, plan_name:"Prueba piloto", renewal_price:100, grace_days:1, contract_started_on:new Date().toISOString().slice(0,10) }).select("id").single();
     if (bErr) throw new Error(bErr.message);
     const kind = req.trial_space_type || "catalog";
     const { data: space, error: spErr } = await supabaseAdmin.from("menu_spaces").insert({ business_id:business.id, kind, name:req.business_name, subtitle: kind === "menu" ? "Menú" : kind === "directory" ? "Directorio" : "Catálogo", image_url:"", slug:`${slug}-${kind}`, hidden:false, sort_index:0 }).select("id,slug").single();
@@ -264,7 +264,7 @@ export const directoryAdminPrepareClient = createServerFn({ method: "POST" })
       show_prices: false, show_photos: false, show_descriptions: false, show_whatsapp: false, show_address: false,
       edit_prices: false, edit_item_text: false, edit_photos: false, add_items: false, delete_items: false,
       edit_categories: false, toggle_items: false, edit_business: false, per_item_whatsapp: false,
-      stock_manager: false, stock_add: false, stock_edit: false, stock_delete: false, stock_assign: false,
+      finance: false, stock_manager: false, stock_add: false, stock_edit: false, stock_delete: false, stock_assign: false,
       stock_view_password: false, stock_export: false, protected_deliveries: false, notices: false,
     };
     const { data: business, error: bErr } = await supabaseAdmin.from("menu_businesses").insert({

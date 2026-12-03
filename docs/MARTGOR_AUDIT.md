@@ -354,3 +354,8 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 
 - PR #96 pasó GitHub Actions #207 y su vista previa. El acceso administrado con correo del cliente se publicó en el despliegue de producción de Netlify `6b10eea51004e93466fbeaa0`. La prueba autenticada y de navegador se realizó con datos ficticios en un entorno aislado.
 - Esta opción crea el acceso sobre la ficha existente y requiere que la administradora entregue al cliente la contraseña temporal. El registro autónomo del cliente mantiene sus campos actuales y aún está pendiente una revisión de verificación de correo y vinculación segura para simplificarlo.
+
+## Módulo financiero por tienda
+
+- Finanzas se agrega a los permisos configurables de cada tienda. Las tiendas existentes sin el indicador conservan el acceso anterior. Las tiendas nuevas lo reciben desactivado hasta que se habilite en sus módulos. Desactivarlo conserva sus cuentas, movimientos, cortes y ajustes.
+- El panel de propietario, las funciones de servidor y los cortes programados respetan el permiso. Una prueba autenticada de dos propietarios confirmó el rechazo con el módulo desactivado, la ausencia del panel y la recuperación de las mismas cuentas al reactivarlo. Una prueba SQL confirmó que se omiten sus cortes y se conserva el comportamiento de las tiendas anteriores.

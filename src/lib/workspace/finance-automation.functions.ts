@@ -25,7 +25,7 @@ async function authorized(input: z.infer<typeof auth>) {
   if (input.portal === "shop") {
     const { requireOwnerCtx } = await import("@/lib/menus/menus.server");
     const { business, kind } = await requireOwnerCtx(input.credential);
-    if (kind !== "dueno" || business.accessTemp || business.slug === "ma2") {
+    if (kind !== "dueno" || business.accessTemp || business.slug === "ma2" || !business.features.finance) {
       throw new Error("Solo el propietario con acceso vigente puede configurar Finanzas.");
     }
     scope = business.id;
