@@ -340,7 +340,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                 disabled={busy}
                 onClick={() =>
                   void action(async () => {
-                    await customerSignOut();
+                    await customerSignOut({ data: { slug } });
                     setData(null);
                     setDelivery(null);
                     setReportEvidence("");

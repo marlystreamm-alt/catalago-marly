@@ -390,8 +390,8 @@ test("monthly expiry uses Monterrey date during the UTC date boundary", () => {
     globalThis.Date = RealDate;
   }
 });
-const cookieAPI=url(`export const getCookie=()=>globalThis.__session.cookie;export const getRequestHeader=()=>"fixture-ip";export const setCookie=(name,value,options)=>{globalThis.__session.set={name,value,options}};export const deleteCookie=()=>{};`);
-const sessionOps=url(`import{createHash}from'node:crypto';export const hashToken=async v=>createHash('sha256').update(v).digest('hex');export const readRecords=async()=>globalThis.__session.config||[];export const readRecord=async()=>globalThis.__session.client;export const opsDB=()=>({from:table=>{let active;const q={select:()=>q,eq:(k,v)=>{if(k==='active')active=v;return q;},maybeSingle:async()=>({data:table==='catalog_app_state'?null:table==='ma2_customer_sessions'?globalThis.__session.session:table==='ma2_customer_accounts'?(active===true&&!globalThis.__session.account.active?null:globalThis.__session.account):null,error:null}),insert:async value=>{globalThis.__session.insert={table,value};return{error:null}}};return q;}});`);
+const cookieAPI=url(`export const getCookie=name=>globalThis.__session.cookies?.[name]??(name==="ma2_customer_session"?globalThis.__session.cookie:undefined);export const getRequestHeader=()=>"fixture-ip";export const setCookie=(name,value,options)=>{globalThis.__session.set={name,value,options}};export const deleteCookie=name=>{globalThis.__session.deletedCookie=name;if(globalThis.__session.cookies)delete globalThis.__session.cookies[name];};`);
+const sessionOps=url(`import{createHash}from'node:crypto';export const hashToken=async v=>createHash('sha256').update(v).digest('hex');export const readRecords=async()=>globalThis.__session.config||[];export const readRecord=async()=>globalThis.__session.client;export const opsDB=()=>({from:table=>{let active, deleting;const q={select:()=>q,delete:()=>{deleting=true;return q;},eq:(k,v)=>{if(k==='active')active=v;if(deleting){globalThis.__session.deletedHash=v;return Promise.resolve({error:null});}return q;},maybeSingle:async()=>({data:table==='catalog_app_state'?null:table==='ma2_customer_sessions'?globalThis.__session.session:table==='ma2_customer_accounts'?(active===true&&!globalThis.__session.account.active?null:globalThis.__session.account):null,error:null}),insert:async value=>{globalThis.__session.insert={table,value};return{error:null}}};return q;}});`);
 let sessionSource=compile(await read('src/lib/customer/customer.server.ts'));
 for(const [name,target]of Object.entries({'@tanstack/react-start/server':cookieAPI,'@/lib/workspace/operations.server':sessionOps,'@/lib/appearance/theme':url(compile(await read('src/lib/appearance/theme.ts')))}))sessionSource=sessionSource.replaceAll(`'${name}'`,JSON.stringify(target)).replaceAll(`"${name}"`,JSON.stringify(target));
 const sessionAPI=await import(url(sessionSource));
@@ -402,7 +402,7 @@ test('an active customer session resolves the server-side account and client',as
 
 test("a customer session also requires the contact record to belong to its shop", async () => {
   const fixture = sessionFixture();
-  const shop = { id: crypto.randomUUID() };
+  const shop = { id: crypto.randomUUID(), slug: "fixture-shop" };
   fixture.account.business_id = shop.id;
   fixture.client.data.shopId = shop.id;
   assert.equal((await sessionAPI.customerContextForShop(shop)).client.id, fixture.client.id);
@@ -442,4 +442,33 @@ test("reports link paid web purchases to the verified customer and reject missin
   assert.equal(saved.data.orderId, orderId);
   assert.equal(saved.data.purchaseTitle, "Canva por invitación · 1 mes");
   assert.equal(saved.data.platform, saved.data.purchaseTitle);
+});
+
+test("customer sessions keep independent cookies for MA² and two commercial shops", async () => {
+  const fixture = sessionFixture();
+  fixture.cookies = { ma2_customer_session: fixture.cookie };
+  await sessionAPI.customerSession(fixture.account.id, "fixture-a");
+  const first = fixture.set;
+  fixture.cookies[first.name] = first.value;
+  await sessionAPI.customerSession(fixture.account.id, "fixture-b");
+  const second = fixture.set;
+  fixture.cookies[second.name] = second.value;
+  assert.notEqual(first.name, second.name);
+  assert.notEqual(first.name, "ma2_customer_session");
+  await sessionAPI.customerLogoutSession("fixture-a");
+  assert.equal(fixture.deletedCookie, first.name);
+  assert.equal(fixture.cookies[second.name], second.value);
+  assert.equal(fixture.cookies.ma2_customer_session, fixture.cookie);
+});
+
+test("a valid legacy commercial session is scoped without replacing the MA² cookie", async () => {
+  const fixture = sessionFixture();
+  const shop = { id: crypto.randomUUID(), slug: "fixture-legacy" };
+  fixture.account.business_id = shop.id;
+  fixture.client.data.shopId = shop.id;
+  await sessionAPI.customerContextForShop(shop);
+  assert.equal(fixture.set.name, "ma2_customer_session_fixture-legacy");
+  assert.equal(fixture.set.value, fixture.cookie);
+  assert.ok(fixture.set.options.maxAge <= 60);
+  assert.equal(fixture.deletedCookie, undefined);
 });

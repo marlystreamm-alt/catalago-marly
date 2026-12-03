@@ -1,6 +1,17 @@
 import { getCookie, setCookie, deleteCookie, getRequestHeader } from "@tanstack/react-start/server";
 import { opsDB, hashToken, readRecord, readRecords } from "@/lib/workspace/operations.server";
 const COOKIE = "ma2_customer_session";
+const customerCookie = (slug = "ma2") => slug === "ma2" ? COOKIE : `${COOKIE}_${slug}`;
+
+function setCustomerCookie(name: string, token: string, maxAge: number) {
+  setCookie(name, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge,
+  });
+}
 export async function customerShop(slug: string) {
   if (slug === "ma2") {
     const cfg = (await readRecords("config")).find((r) => r.status === "active");
@@ -73,7 +84,7 @@ export async function customerLoginIpThrottle() {
   });
   if (result.error || !result.data) throw new Error("Demasiados intentos. Espera 15 minutos.");
 }
-export async function customerSession(accountId: string) {
+export async function customerSession(accountId: string, slug = "ma2") {
   const token = crypto.randomUUID() + crypto.randomUUID();
   const r = await opsDB()
     .from("ma2_customer_sessions")
@@ -83,24 +94,20 @@ export async function customerSession(accountId: string) {
       expires_at: new Date(Date.now() + 30 * 86400000).toISOString(),
     });
   if (r.error) throw new Error("No se pudo abrir la sesión");
-  setCookie(COOKIE, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: 30 * 86400,
-  });
+  setCustomerCookie(customerCookie(slug), token, 30 * 86400);
 }
 export async function customerContext(slug: string) {
   return customerContextForShop(await customerShop(slug));
 }
 
-export function hasCustomerSessionCookie() {
-  return (getCookie(COOKIE) || "").length === 72;
+export function hasCustomerSessionCookie(slug = "ma2") {
+  return (getCookie(customerCookie(slug)) || getCookie(COOKIE) || "").length === 72;
 }
 
 export async function customerContextForShop(shop: Awaited<ReturnType<typeof customerShop>>) {
-  const token = getCookie(COOKIE) || "";
+  const name = customerCookie(shop.slug);
+  const scoped = getCookie(name);
+  const token = scoped || getCookie(COOKIE) || "";
   if (token.length !== 72) throw new Error("Inicia sesión para continuar");
   const { data: s, error } = await opsDB()
     .from("ma2_customer_sessions")
@@ -121,10 +128,26 @@ export async function customerContextForShop(shop: Awaited<ReturnType<typeof cus
   if (client.status !== "active" || client.module !== "clients" ||
     (shop.id ? client.data.shopId !== shop.id : Boolean(client.data.shopId && client.data.shopId !== "main")))
     throw new Error("Tu acceso está suspendido");
+  if (!scoped && name !== COOKIE) {
+    const remaining = Math.floor((Date.parse(s.expires_at) - Date.now()) / 1000);
+    if (remaining > 0) setCustomerCookie(name, token, remaining);
+  }
   return { account: a, client, shop };
 }
-export async function customerLogoutSession() {
-  const token = getCookie(COOKIE);
+export async function customerLogoutSession(slug = "ma2") {
+  const name = customerCookie(slug);
+  let token = getCookie(name);
+  if (!token && name !== COOKIE) {
+    const previous = getCookie(COOKIE);
+    if (previous?.length === 72) {
+      // A legacy cookie may still belong to MA² or another shop in this browser.
+      const shop = await customerShop(slug).catch(() => null);
+      if (shop) {
+        const context = await customerContextForShop(shop).catch(() => null);
+        if (context) token = previous;
+      }
+    }
+  }
   if (token) {
     const r = await opsDB()
       .from("ma2_customer_sessions")
@@ -132,7 +155,7 @@ export async function customerLogoutSession() {
       .eq("token_hash", await hashToken(token));
     if (r.error) throw new Error("No se pudo cerrar la sesión");
   }
-  deleteCookie(COOKIE, { path: "/" });
+  deleteCookie(name, { path: "/" });
 }
 export async function customerOwner(token: string) {
   const { requireOwnerCtx, requireFeature } = await import("@/lib/menus/menus.server");
