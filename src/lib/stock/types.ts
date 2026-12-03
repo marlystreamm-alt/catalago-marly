@@ -28,7 +28,7 @@ export type StockItem = {
   deliveredOn: string | null;
   expiresOn: string | null;
   notes: string;
-  cost: number;
+  cost: number | null;
   salePrice: number;
   supportCaseId?: string;
   relatedOrderId: string;

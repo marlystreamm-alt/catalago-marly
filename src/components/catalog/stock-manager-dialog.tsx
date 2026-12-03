@@ -20,6 +20,9 @@ import { StockPlatformMark } from "@/components/workspace/stock-platform-mark";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  CalendarDays,
+  Coins,
+  KeyRound,
   BellRing,
   Copy,
   Download,
@@ -86,7 +89,7 @@ const isMicrosoftProduct=(platform:string)=>["microsoft","microsoft 365"].includ
 type FeatureMap = Record<string, boolean>;
 type HistoryRow = { id: string; action: string; detail: string; createdAt: string };
 type StockTab = "all" | "available" | "sold" | "expiring" | "review" | "expired";
-type StockDataGap = "all" | "profile_name" | "profile_pin" | "provider_expiry" | "client_expiry";
+type StockDataGap = "all" | "profile_name" | "profile_pin" | "provider_expiry" | "client_expiry" | "acquisition_cost";
 
 
 type PlatformOption = { id: string; label: string; platform: string; months?: number; kind?: "profile" | "complete" };
@@ -154,7 +157,7 @@ const blank = (): StockItem => ({
   deliveredOn: null,
   expiresOn: null,
   notes: "",
-  cost: 0,
+  cost: null,
   salePrice: 0,
   relatedOrderId: "",
   renewalStatus: "",
@@ -291,7 +294,7 @@ export function StockManagerDialog({
   const formPrice=prices.find(row=>row.key===pricingKey(form.platform,form.stockKind,form.durationMonths));
   useEffect(()=>{
     if(!formOpen || form.id || !formPrice)return;
-    setForm(current=>({...current,cost:formPrice.costCents!=null?formPrice.costCents/100:current.cost,salePrice:formPrice.retailCents!=null?formPrice.retailCents/100:current.salePrice,provider:formPrice.provider||current.provider}));
+    setForm(current=>({...current,salePrice:formPrice.retailCents!=null?formPrice.retailCents/100:current.salePrice,provider:formPrice.provider||current.provider}));
   },[formOpen,form.id,formPrice]);
   const selectedClient=registeredClients.find(c=>c.id===clientChoice);
   const clientQuery = clientSearch.trim().toLowerCase();
@@ -395,6 +398,7 @@ export function StockManagerDialog({
       .filter(x=>{
         if(dataGap==="profile_name") return x.stockKind==="profile"&&!x.profileName?.trim();
         if(dataGap==="profile_pin") return x.stockKind==="profile"&&!x.profilePin?.trim();
+        if(dataGap==="acquisition_cost") return !x.parentStockId && x.cost === null;
         if(dataGap==="provider_expiry") return !isContainer(x)&&!x.providerExpiresOn;
         if(dataGap==="client_expiry") return !isContainer(x)&&(["assigned","expiring"].includes(x.status)||Boolean(x.clientName||x.deliveredOn))&&!x.expiresOn;
         return true;
@@ -815,9 +819,18 @@ export function StockManagerDialog({
     return expiredCount;
   };
 
+  let suggestedProviderExpiry: string | null = null;
+  if (form.acquiredOn && !form.providerExpiresOn && !form.startsOnSale) {
+    try {
+      suggestedProviderExpiry = expiresAfterMonths(form.acquiredOn, form.durationMonths);
+    } catch {
+      // Leave the estimate blank until the operator enters a valid purchase date.
+    }
+  }
+  const suggestedCost = formPrice?.costCents == null ? null : formPrice.costCents / 100;
   const editor = <Dialog open={formOpen} onOpenChange={(value) => { setFormOpen(value); if (!value) { setForm(blank()); setBulkMode(false); setSplitOnSave(false); onEditClose?.(false); } }}>
-          <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
-            <DialogHeader><DialogTitle>{form.parentStockId?"Editar perfil":form.id ? "Editar cuenta" : "Agregar stock"}</DialogTitle><DialogDescription>{form.id ? (isContainer(form)?"Los datos compartidos se actualizan en sus perfiles.":"Edita los datos del registro.") : "Aquí solo capturas datos del stock. Cliente y entrega se solicitan únicamente al vender."}</DialogDescription></DialogHeader>
+          <DialogContent className="max-h-[90dvh] w-[calc(100%_-_1rem)] max-w-3xl overflow-y-auto">
+            <DialogHeader><DialogTitle>{form.parentStockId?"Editar perfil":form.id ? "Editar cuenta" : "Nueva cuenta en Stock"}</DialogTitle><DialogDescription>{form.id ? (isContainer(form)?"Los datos compartidos se actualizan en sus perfiles.":"Edita los datos del registro.") : "Aquí solo capturas datos del stock. Cliente y entrega se solicitan únicamente al vender."}</DialogDescription></DialogHeader>
             {!form.id ? <div className="flex gap-2"><Button size="sm" variant={!bulkMode ? "default" : "outline"} onClick={() => { setBulkMode(false); setBulkText(""); }}>Agregar individual</Button><Button size="sm" variant={bulkMode ? "default" : "outline"} onClick={() => { setBulkMode(true); setSplitOnSave(false); setForm((current) => ({ ...current, username: "", password: "", profilePin: "" })); }}>Agregar por lote</Button></div> : null}
             {initialEdit?.deliveredOn && <label className="seller-field">
               <span>Vencimiento del cliente</span>
@@ -849,6 +862,11 @@ export function StockManagerDialog({
                   onChange={e=>setForm({...form,platform:e.target.value})} placeholder="Nombre exacto del servicio" />}
               </div>
               <div><Label>Tipo de stock</Label>{form.id&&isContainer(form)?<p className="rounded-lg border bg-muted/30 p-2 text-sm">Cuenta principal · Perfiles</p>:<Select value={splitOnSave?"split":form.stockKind} disabled={Boolean(form.id)} onValueChange={v=>{setSplitOnSave(v==="split");if(v==="split")setBulkMode(false);setForm({...form,stockKind:v==="profile"?"profile":"complete",accountType:v==="profile"?"Perfil":"Completa"});}}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="complete">Cuenta completa para vender</SelectItem>{!bulkMode&&can("stock_edit")&&can("stock_add")&&<SelectItem value="split">Cuenta completa para dividir en perfiles</SelectItem>}<SelectItem value="profile">Perfil individual ya separado</SelectItem></SelectContent></Select>}</div>
+              {!bulkMode && (
+                <h3 className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm font-semibold sm:col-span-3">
+                  <KeyRound className="size-4" aria-hidden="true" /> Datos de la cuenta
+                </h3>
+              )}
               {!bulkMode ? <div><Label>{isMicrosoftProduct(form.platform)?"Link de invitación":"Usuario / correo"}</Label><Input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></div> : null}
               {!bulkMode && (!isMicrosoftProduct(form.platform)||Boolean(form.password)) ? <div><Label>Contraseña</Label><div className="relative"><Input type={showPass && can("stock_view_password") ? "text" : "password"} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="pr-10" /><Button type="button" variant="ghost" size="icon" className="absolute right-1 top-1/2 size-8 -translate-y-1/2" onClick={() => setShowPass((v) => !v)}>{showPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</Button></div></div> : null}
               {!bulkMode && form.stockKind==="profile" && !isContainer(form) ? <><div><Label>Nombre del perfil</Label><Input value={form.profileName||""} placeholder="Ej. Perfil 1" onChange={(e) => setForm({ ...form, profileName: e.target.value })} /></div><div><Label>PIN del perfil</Label><Input value={form.profilePin} onChange={(e) => setForm({ ...form, profilePin: e.target.value })} /></div></> : null}
@@ -857,11 +875,41 @@ export function StockManagerDialog({
                   <p className="mt-1 text-xs text-muted-foreground">Saldo a favor registrado: ${providerCredits[form.provider.trim().toLowerCase()].toFixed(2)} MXN</p>}
               </div>
               <div className="sm:col-span-3 space-y-3"><Button type="button" variant="outline" className="w-full justify-between" aria-expanded={panelOpen} onClick={() => setPanelOpen(v => !v)}><span>＋ Agregar panel</span><span>{panelOpen ? "⌃" : "⌄"}</span></Button>{panelOpen ? <div className="grid gap-3 rounded-xl border p-3 sm:grid-cols-3"><div><Label>🔗 Link</Label><Input value={form.panelUrl} onChange={(e) => setForm({ ...form, panelUrl: e.target.value })} /></div><div><Label>👤 Usuario</Label><Input value={form.panelUsername} onChange={(e) => setForm({ ...form, panelUsername: e.target.value })} /></div><div><Label>🔑 Contraseña</Label><Input type={showPass && can("stock_view_password") ? "text" : "password"} value={form.panelPassword} onChange={(e) => setForm({ ...form, panelPassword: e.target.value })} /></div></div> : null}</div>
-              <div><Label>{isContainer(form)?"Costo de la cuenta":"Costo"}</Label><Input type="number" min={0} step="0.01" value={form.cost || ""} onChange={(e) => setForm({ ...form, cost: Number(e.target.value) || 0 })} /></div>
+              <h3 className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm font-semibold sm:col-span-3">
+                <Coins className="size-4" aria-hidden="true" /> Compra y precio
+              </h3>
+              <div className="min-w-0 space-y-1">
+                <Label htmlFor="stock-acquisition-cost">Costo de adquisición</Label>
+                <Input id="stock-acquisition-cost" type="number" inputMode="decimal" min={0} step="0.01"
+                  value={form.cost ?? ""} placeholder="Sin capturar" aria-describedby="stock-cost-status"
+                  onChange={(event) => {
+                    const cost = event.currentTarget.valueAsNumber;
+                    setForm(current => ({ ...current, cost: Number.isFinite(cost) ? cost : null }));
+                  }} />
+                <p id="stock-cost-status" className="text-xs text-muted-foreground">
+                  {form.cost === null ? "Costo pendiente de captura. Escribe 0 si la cuenta no tuvo costo."
+                    : form.cost === 0 ? "Costo registrado: $0.00" : "Costo capturado"}
+                </p>
+                {!form.id && form.cost === null && suggestedCost !== null && (
+                  <Button type="button" size="sm" variant="outline" className="h-auto whitespace-normal py-1"
+                    onClick={() => setForm(current => ({ ...current, cost: suggestedCost }))}>
+                    Usar costo de catálogo · ${suggestedCost.toFixed(2)}
+                  </Button>
+                )}
+              </div>
               {!isContainer(form)&&<div><Label>Precio de venta</Label><Input type="number" min={0} step="0.01" value={form.salePrice || ""} onChange={(e) => setForm({ ...form, salePrice: Number(e.target.value) || 0 })} /></div>}
               {admin&&!isContainer(form)&&formPrice&&<p className="sm:col-span-3 text-xs text-muted-foreground">Tarifas guardadas · Público: {formPrice.retailCents==null?"Sin precio":`$${formPrice.retailCents/100}`} · Revendedor: {formPrice.resellerCents==null?"Sin precio":`$${formPrice.resellerCents/100}`}</p>}
-              <div><Label>Fecha de compra</Label><Input type="date" value={form.acquiredOn || ""} onChange={(e) => setForm({ ...form, acquiredOn: e.target.value || null })} /></div>
-              <div className="sm:col-span-3 rounded-2xl border bg-muted/20 p-3 space-y-3"><Label>¿De cuánto tiempo es la cuenta?</Label><div className="flex flex-wrap gap-2">{[1,2,3,6,12].map(months=><Button key={months} type="button" size="sm" variant={(form.durationMonths||1)===months?"default":"outline"} onClick={()=>setForm({...form,durationMonths:months})}>{months===12?"1 año":`${months} ${months===1?"mes":"meses"}`}</Button>)}</div><label className="flex items-center justify-between gap-3 text-sm"><span>Contar la vigencia desde la venta</span><Switch checked={form.startsOnSale!==false} onCheckedChange={v=>setForm({...form,startsOnSale:v})}/></label><p className="text-xs text-muted-foreground">{form.startsOnSale!==false?"Al entregar, se propondrá el vencimiento automáticamente. Puedes ajustarlo antes de confirmar.":"Si no indicas un vencimiento base, se calcula desde la fecha de compra."}</p></div><div><Label>Vencimiento del proveedor</Label><Input type="date" value={form.providerExpiresOn||""} onChange={e=>setForm({...form,providerExpiresOn:e.target.value||null})}/><p className="text-xs text-muted-foreground">Control independiente del vencimiento del cliente; revisa antes de vender.</p></div><div><Label>{isContainer(form)?"Vigencia base de perfiles":"Vencimiento del cliente / base"}</Label><Input type="date" value={form.expiresOn || ""} onChange={(e) => setForm({ ...form, expiresOn: e.target.value || null })} /></div>
+              <h3 className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm font-semibold sm:col-span-3">
+                <CalendarDays className="size-4" aria-hidden="true" /> Vigencias y fechas
+              </h3>
+              <div className="min-w-0"><Label htmlFor="stock-acquired">Fecha de compra</Label><Input id="stock-acquired" className="min-w-0 max-w-full" type="date" value={form.acquiredOn || ""} onChange={(e) => setForm({ ...form, acquiredOn: e.target.value || null })} /><p className="mt-1 text-xs text-muted-foreground">Hora de Monterrey</p></div>
+              <div className="sm:col-span-3 rounded-2xl border bg-muted/20 p-3 space-y-3"><Label>Duración y fecha de inicio</Label><div className="flex flex-wrap gap-2">{[1,2,3,6,12].map(months=><Button key={months} type="button" size="sm" variant={(form.durationMonths||1)===months?"default":"outline"} onClick={()=>setForm({...form,durationMonths:months})}>{months===12?"1 año":`${months} ${months===1?"mes":"meses"}`}</Button>)}</div><label className="flex items-center justify-between gap-3 text-sm"><span>Contar la vigencia desde la venta</span><Switch checked={form.startsOnSale!==false} onCheckedChange={v=>setForm({...form,startsOnSale:v})}/></label><p className="text-xs text-muted-foreground">{form.startsOnSale!==false?"Al entregar, se propondrá el vencimiento automáticamente. Puedes ajustarlo antes de confirmar.":"Si no indicas un vencimiento base, se calcula desde la fecha de compra."}</p></div><div className="min-w-0"><Label htmlFor="stock-provider-expires">Vencimiento del proveedor</Label><Input id="stock-provider-expires" className="min-w-0 max-w-full" type="date" value={form.providerExpiresOn||""} onChange={e=>setForm({...form,providerExpiresOn:e.target.value||null})}/><p className="text-xs text-muted-foreground">Control independiente del vencimiento del cliente.</p>
+                {suggestedProviderExpiry && <Button size="sm" type="button" variant="outline"
+                  className="mt-2 h-auto whitespace-normal py-1"
+                  onClick={() => setForm(current => ({ ...current, providerExpiresOn: suggestedProviderExpiry }))}>
+                  Usar fecha calculada · {suggestedProviderExpiry.split("-").reverse().join("/")}
+                </Button>}
+              </div><div className="min-w-0"><Label htmlFor="stock-base-expires">{isContainer(form)?"Vigencia base de perfiles":"Vencimiento del cliente / base"}</Label><Input id="stock-base-expires" className="min-w-0 max-w-full" type="date" value={form.expiresOn || ""} onChange={(e) => setForm({ ...form, expiresOn: e.target.value || null })} /></div>
               {form.id && !isContainer(form) && form.status !== "available" ? <><div><Label>Cliente</Label><Input value={form.clientName} onChange={(e) => setForm({ ...form, clientName: e.target.value })} /></div><div><Label>WhatsApp</Label><Input value={form.clientWhatsapp} onChange={(e) => setForm({ ...form, clientWhatsapp: e.target.value })} /></div><div><Label>Pedido relacionado</Label><Input value={form.relatedOrderId} onChange={(e) => setForm({ ...form, relatedOrderId: e.target.value })} /></div></> : null}
               <div className="sm:col-span-3"><Label>Notas privadas</Label><Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></div>
               {bulkMode ? <div className="sm:col-span-3"><Label>Cuentas del lote</Label><Textarea rows={7} value={bulkText} onChange={(e) => setBulkText(e.target.value)} placeholder={'correo1@ejemplo.com | contraseña1 | PIN1 | Perfil 1\ncorreo2@ejemplo.com | contraseña2 | PIN2 | Perfil 2'} /><p className="mt-1 text-[11px] text-muted-foreground">Una cuenta por renglón: correo/usuario | contraseña | PIN | nombre del perfil. El cuarto campo se guarda por separado al agregar Perfiles; en Completas se ignora.</p></div> : null}
@@ -897,7 +945,7 @@ export function StockManagerDialog({
             {admin&&!initialClient&&<label className="grid gap-1.5 text-xs font-medium"><span>Datos pendientes</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={dataGap} onChange={e=>{
               const next=e.target.value as StockDataGap; setDataGap(next); setStockTab(next==="all"?"available":"all");
               setKindFilter(next==="profile_name"||next==="profile_pin"?"profile":"all");
-            }}><option value="all">Todos</option><option value="profile_name">Perfiles sin nombre ({dataGapCounts.profileName})</option><option value="profile_pin">Perfiles sin PIN ({dataGapCounts.profilePin})</option><option value="provider_expiry">Sin vigencia del proveedor ({dataGapCounts.providerExpiry})</option><option value="client_expiry">Asignadas sin vigencia del cliente ({dataGapCounts.clientExpiry})</option></select></label>}
+            }}><option value="all">Todos</option><option value="acquisition_cost">Sin costo capturado</option><option value="profile_name">Perfiles sin nombre ({dataGapCounts.profileName})</option><option value="profile_pin">Perfiles sin PIN ({dataGapCounts.profilePin})</option><option value="provider_expiry">Sin vigencia del proveedor ({dataGapCounts.providerExpiry})</option><option value="client_expiry">Asignadas sin vigencia del cliente ({dataGapCounts.clientExpiry})</option></select></label>}
             {!initialClient&&<label className="grid gap-1.5 text-xs font-medium"><span>Estado del inventario</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={stockTab} onChange={e=>{setStockTab(e.target.value as StockTab);setAvailability("all");}}><option value="available">Disponibles</option><option value="all">Todos</option><option value="sold">Vendidas</option><option value="expiring">Por vencer</option><option value="review">Validar cuenta</option><option value="expired">Vencidas / bajas</option></select></label>}
             {!initialClient&&<label className="grid gap-1.5 text-xs font-medium"><span>Disponibilidad</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={availability} onChange={e=>setAvailability(e.target.value as typeof availability)}><option value="all">Todas</option><option value="ready">Listas para vender</option><option value="incomplete">Datos incompletos</option></select></label>}
           </InventoryFilterMenu>}
@@ -1071,9 +1119,9 @@ export function StockManagerDialog({
                 {toolsItem.expiresOn ? <p><b>Vigencia cliente/base:</b> {toolsItem.expiresOn}</p> : null}
                 {toolsItem.renewalStatus ? <p><b>Renovación:</b> {toolsItem.renewalStatus}</p> : null}
                 {toolsItem.renewalNotifiedAt ? <p><b>Último aviso:</b> {new Date(toolsItem.renewalNotifiedAt).toLocaleString("es-MX")}</p> : null}
-                {toolsItem.cost ? <p><b>Costo:</b> ${toolsItem.cost.toFixed(2)}</p> : null}
+                {!toolsItem.parentStockId && <p><b>Costo:</b> {toolsItem.cost === null ? "Sin capturar" : `$${toolsItem.cost.toFixed(2)}`}</p>}
                 {!isContainer(toolsItem)&&toolsItem.salePrice ? <p><b>Venta:</b> ${toolsItem.salePrice.toFixed(2)}</p> : null}
-                {!isContainer(toolsItem)&&(toolsItem.cost || toolsItem.salePrice) ? <p><b>Ganancia:</b> ${(toolsItem.salePrice - toolsItem.cost).toFixed(2)}</p> : null}
+                {!isContainer(toolsItem)&&toolsItem.cost !== null && (toolsItem.cost > 0 || toolsItem.salePrice) ? <p><b>Ganancia:</b> ${(toolsItem.salePrice - toolsItem.cost).toFixed(2)}</p> : null}
               </div>
               <div className="flex flex-wrap gap-2">
                 {!isContainer(toolsItem)&&toolsItem.profilePin ? <Button size="sm" variant="outline" onClick={() => void copyValue("PIN", toolsItem.profilePin)}><Copy className="mr-1 size-3.5" />PIN</Button> : null}
