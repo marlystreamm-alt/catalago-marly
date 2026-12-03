@@ -328,3 +328,8 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 ## Plantillas de avisos
 
 - El diálogo de WhatsApp de Entregas y Vigencias permite editar y guardar una plantilla para cada tipo de aviso. Admite las variables cliente, servicio y vencimiento y prepara un mensaje revisable antes de abrir WhatsApp. Las plantillas se guardan únicamente en el navegador del dispositivo donde se editaron; no se cambian las plantillas compartidas con Cyberdoc.
+
+## Pendientes financieros en un solo lugar
+
+- Finanzas conserva la lista de avisos bancarios y agrega una sección plegable con ventas y compras de inventario sin un vínculo financiero activo. Cada candidato muestra plataforma, fecha, categoría e importe y permite abrir la lista de movimientos. Desde ahí también se puede consultar cortes.
+- Estos candidatos requieren cotejar el pago por separado. No se crean, concilian ni ajustan movimientos automáticamente por mostrar el registro. Las ventas históricas liberadas sin identidad suficiente siguen fuera hasta contar con evidencia.

@@ -47,3 +47,11 @@ export function movesForCut(moves: FinanceMove[], accountId: string, day: string
   return chronologicalMoves(moves.filter(move => !move.voided_at && move.occurred_on === day &&
     (move.account_id === accountId || move.to_account_id === accountId)));
 }
+
+/** Inventory records are review candidates until their source is linked to a live movement. */
+export function inventorySourcesToReview(sources: FinanceSource[], moves: FinanceMove[]) {
+  const linked = new Set(moves.filter(move => !move.voided_at && move.source_key).map(move => move.source_key));
+  return chronologicalSources(sources.filter(source =>
+    (source.key.startsWith("direct-sale:") || source.key.startsWith("stock-cost:")) && !linked.has(source.key)
+  )).reverse();
+}
