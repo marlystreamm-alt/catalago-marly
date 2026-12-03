@@ -1,7 +1,58 @@
 import { cyberdocCut, cyberdocRate } from "../cyberdocs/rates";
-import {opsDB,readRecords,walletEntries} from "./operations.server";
-import { stockExpenseSource,financeToday,chronologicalMoves,chronologicalSources,chronologicalCuts,type FinanceAccount,type FinanceMove,type FinanceSource,type FinanceDebt} from "./finance";
+import {decode,opsDB,readRecords,walletEntries} from "./operations.server";
+import { stockExpenseSource,financeToday,chronologicalMoves,chronologicalSources,chronologicalCuts,type FinanceAccount,type FinanceMove,type FinanceSource,type FinanceDebt,type StockSaleForPayment} from "./finance";
 async function all(table:string,columns:string,filter?:(q:any)=>any){const out:any[]=[];for(let i=0;;i+=500){let q=opsDB().from(table).select(columns).order("id");if(filter)q=filter(q);const r=await q.range(i,i+499);if(r.error)throw Error("No se pudieron cargar las finanzas");out.push(...(r.data||[]));if((r.data||[]).length<500)return out;}}
+
+export async function stockSalesForPayment(saleId?: string): Promise<StockSaleForPayment[]> {
+  const fields = "id,platform,client_name,related_order_id,delivered_on,sale_price";
+  const filterSale = (q: any) => saleId ? q.eq("related_order_id", saleId) : q;
+  const [current, released, legacy] = await Promise.all([
+    all("stock_items", fields + ",protected_delivery_id", q => filterSale(
+      q.is("business_id", null).not("delivered_on", "is", null).not("protected_delivery_id", "is", null).gt("sale_price", 0))),
+    all("ma2_released_stock_sales", fields + ",stock_id", q => filterSale(
+      q.is("business_id", null).not("related_order_id", "is", null).gt("sale_price", 0))),
+    all("ma2_finance_moves", "id,source_key", q => q.is("voided_at", null).like("source_key", "direct-sale:%")),
+  ]);
+  const legacyKeys = new Set(legacy.map(row => row.source_key));
+  const bySale = new Map<string, typeof current>();
+  const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+  for (const row of [...current.filter(row => row.protected_delivery_id === row.related_order_id), ...released]) {
+    const id = row.related_order_id;
+    if (!id || !uuid.test(id)) continue;
+    const candidates = bySale.get(id) || [];
+    candidates.push(row);
+    bySale.set(id, candidates);
+  }
+  const ids = [...bySale.keys()];
+  const sales: StockSaleForPayment[] = [];
+  for (let offset = 0; offset < ids.length; offset += 150) {
+    const batch = ids.slice(offset, offset + 150);
+    const [requests, wallet, portal] = await Promise.all([
+      all("ma2_ops_records", "*", q => q.in("id", batch).eq("module", "requests").eq("status", "completed").is("archived_at", null)),
+      all("ma2_wallet_entries", "id,request_id", q => q.in("request_id", batch)),
+      all("ma2_customer_orders", "id", q => q.in("id", batch)),
+    ]);
+    const excluded = new Set([...wallet.map(row => row.request_id), ...portal.map(row => row.id)]);
+    const records = await Promise.all(requests.filter(row => !excluded.has(row.id)).map(async row => ({ row, record: await decode(row) })));
+    for (const { row, record } of records) {
+      const stockId = record.data.manualStockId;
+      if (!stockId) continue;
+      const amount = Math.round(Number(record.data.amount) * 100);
+      const matches = bySale.get(row.id)?.filter(item => (item.stock_id || item.id) === stockId) || [];
+      const original = row.finance_sale_on
+        ? matches.find(item => item.delivered_on === row.finance_sale_on)
+        : matches.length === 1 ? matches[0] : null;
+      if (!original || legacyKeys.has(`direct-sale:${stockId}:${original.delivered_on}`)) continue;
+      if (!Number.isSafeInteger(amount) || amount < 1 || amount > 100_000_000 ||
+        Number(row.finance_sale_cents ?? Math.round(Number(original.sale_price) * 100)) !== amount) continue;
+      sales.push({
+        id: row.id, stockId, title: record.title, client: original.client_name,
+        amount, day: original.delivered_on, credit: Boolean(row.finance_credit_at),
+      });
+    }
+  }
+  return sales.sort((a, b) => b.day.localeCompare(a.day) || a.id.localeCompare(b.id));
+}
 export async function financeSnapshot(){
  const [accounts,moves,cuts,debts,clients,wallet,shops,orders,stock,bankEvents,webRequests,webDeliveries,cyberdocDeliveries]=await Promise.all([
  all("ma2_finance_accounts","*"),all("ma2_finance_moves","*"),all("ma2_finance_cuts","*",q=>q.is("deleted_at",null)),all("ma2_finance_debts","*"),readRecords("clients"),walletEntries(),all("ma2_customer_accounts","id,client_id,business_id"),all("ma2_customer_orders","id,stock_id,amount_cents,title,created_at",q=>q.is("business_id",null)),all("stock_items","id,platform,cost,sale_price,acquired_on,delivered_on,parent_stock_id,related_order_id,status",q=>q.is("business_id",null)),all("ma2_recharge_events","id,request_id,received_at,amount_cents,reference,tracking,transfer_key,finance_key,finance_direction,verified,status,reason,source_key",q=>q.or("finance_direction.not.is.null,and(verified.eq.true,status.in.(review,credited))")),

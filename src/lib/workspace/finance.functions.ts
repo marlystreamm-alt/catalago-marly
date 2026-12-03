@@ -5,6 +5,34 @@ const auth=z.object({code:z.string().min(4).max(200)}),id=z.string().uuid(),cent
 async function admin(code:string){await (await import("@/lib/notify/notify.server")).requireAdminCode(code);return (await import("./operations.server")).opsDB();}
 const snapshot=async()=> (await import("./finance.server")).financeSnapshot();
 export const financeLoad=createServerFn({method:"POST"}).validator((v:unknown)=>auth.parse(v)).handler(async({data})=>{await admin(data.code);return snapshot();});
+export const financeStockSalesLoad = createServerFn({ method: "POST" })
+  .validator((input: unknown) => auth.parse(input))
+  .handler(async ({ data }) => {
+    await admin(data.code);
+    return (await import("./finance.server")).stockSalesForPayment();
+  });
+
+export const financeStockSaleReview = createServerFn({ method: "POST" })
+  .validator((input: unknown) => auth.extend({
+    saleId: id,
+    review: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("payment"), moveId: id }),
+      z.object({ kind: z.literal("credit"), confirmed: z.boolean() }),
+    ]),
+  }).parse(input))
+  .handler(async ({ data }) => {
+    const db = await admin(data.code);
+    const [sale] = await (await import("./finance.server")).stockSalesForPayment(data.saleId);
+    if (!sale) throw new Error("El folio ya no está disponible para registrar crédito o cobros.");
+    const result = await db.rpc("ma2_review_stock_sale_payment", {
+      p_sale: sale.id, p_stock: sale.stockId, p_price: sale.amount, p_day: sale.day,
+      p_move: data.review.kind === "payment" ? data.review.moveId : null,
+      p_credit: data.review.kind === "credit" ? data.review.confirmed : null,
+    });
+    if (result.error) throw new Error(result.error.code === "P0001"
+      ? result.error.message : "No se pudo vincular la evidencia. Actualiza y vuelve a revisar la venta.");
+    return snapshot();
+  });
 export const financeListAccounts = createServerFn({ method: "POST" })
   .validator((value: unknown) => auth.parse(value))
   .handler(async ({ data }): Promise<{ id: string; name: string }[]> => {
@@ -62,6 +90,7 @@ export const financeQuickMove = createServerFn({ method: "POST" })
     return { saved: true };
   });
 export const financeReconcile=createServerFn({method:"POST"}).validator((v:unknown)=>auth.extend({sourceKey:z.string().max(180),account:id,date,includePrevious:z.boolean().optional(),confirmedAmount:cents.optional()}).parse(v)).handler(async({data})=>{const db=await admin(data.code);const current=await snapshot();
+if (data.sourceKey.startsWith("direct-sale:")) throw Error("Para confirmar un cobro, vincula el ingreso recibido desde Finanzas → Deudas → Ventas y cobros de Stock.");
 if (data.sourceKey.startsWith("cyberdoc-cut:")) {
   const cut = current.cyberdocPayouts.find(item => item.key === data.sourceKey);
   if (cut?.paidOn) return current;
