@@ -1,7 +1,7 @@
 # Auditoría integral de Martgor
 
 Última actualización: 2026-12-03, hora de Monterrey  
-Estado: accesos, Métodos, transferencias manuales y sesiones separadas disponibles en producción. Paridad integral pendiente. Contratación pública en «Próximamente».
+Estado: fichas de Stock, reporte estructurado y vencimiento del proveedor en producción. Contratación pública en «Próximamente».
 
 ## Protocolo permanente de continuidad entre cuentas de ChatGPT Work
 
@@ -16,6 +16,14 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 
 ## Continuidad entre cuentas de Work
 
+### Fichas de Stock, Reportes y vigencia del proveedor
+
+- **Stock y costo de adquisición, PR #111.** Commit `ce591e1c9852f1c61ab4f09ef80bfe6f5c81d7c7`, despliegue `6b11d8c2557e3efd892788ad`, GitHub Actions #250 y vista previa aprobados. La ficha compartida agrupa credenciales, compra y vigencias, con superficies y controles del tema existente. El costo vacío se guarda nulo y $0 conserva su valor, sin reclasificar ceros históricos. La tarifa de catálogo es una sugerencia seleccionable. En el panel compacto, Datos pendientes incluye «Sin costo capturado». Se confirmó que el esquema de producción acepta nulo y se probaron nulo, cero, importe y ámbito comercial con datos ficticios.
+- **Formulario y evidencia de Reportes, PR #112.** Commit `855bd17acc1151f400bbfa0ea0f723375d687f92`, despliegue `6b11d9cdd696c5c81aee8e8b`, GitHub Actions #253 y vista previa aprobados. Conserva la guía de incidencias publicada en #109. Fecha de falla, incidencia aplicable, captura obligatoria, observaciones y tres confirmaciones versionadas se verifican en el servidor antes de guardar. La captura se abre a demanda en la ficha de Reportes de clientes con sesión de la tienda y permiso. Se probaron rechazos de fecha futura, incidencia ajena al servicio, evidencia ausente y acceso a captura de otro negocio. Se conserva el circuito actual de seguimiento, garantía y reposición.
+- **Vencimiento automático del proveedor, PR #113.** Commit `5f55140141ea256334d2849909a88fe7a2a2832f`, despliegue `6b11dfc85e9ec59619d05165`, GitHub Actions #255 y vista previa aprobados. En un alta nueva, Stock calcula el vencimiento desde la fecha de compra de Monterrey y la duración, con ajuste manual. El cálculo se muestra en la ficha y se vuelve a aplicar al guardar en el servidor. El vencimiento del cliente conserva su campo y su flujo actuales. Las ediciones históricas conservan sus fechas, incluido el proveedor sin fecha. Nueve pruebas dirigidas incluyeron fin de mes, ajuste manual, costo y ámbito de tienda.
+- **Siguiente bloque:** usar la fecha real de entrega para calcular la vigencia del cliente en las ventas nuevas, preservando la vigencia y garantía de la venta original en reposiciones. MA² ya genera candidatos de Finanzas `stock-cost:<id>` y `direct-sale:<id>:<fecha>`. Reutilizar las claves de origen para que el gasto por compra y el ingreso por venta se registren una sola vez y la cuenta financiera tenga evidencia. En las tiendas contratadas, el libro es independiente y el vínculo con esas fuentes sigue pendiente. El costo vacío queda por completar, $0 no genera egreso y la reposición no genera venta, ingreso ni cobro. Quedan las fichas finales de Entregas y las guías por cuenta, y completar la paridad de Garantías, Proveedores y Soporte.
+- Se mantuvieron los permisos y datos independientes de MA² y las tiendas contratadas, la identidad visual existente y la contratación en «Próximamente». No se aplicaron migraciones, se generaron cargos o se hicieron pruebas con cuentas y saldos reales. Pendiente la revisión autenticada en Safari de iPhone con los accesos autorizados.
+
 ### Inicio compartido para tiendas contratadas
 
 - Inicio comercial reutiliza el mismo componente que MA² para entregas de inventario del día, alertas de stock, vencimientos, pedidos y reportes. Los accesos llevan al inventario filtrado y a los módulos autorizados. «Mi contratación» permanece en Inicio.
@@ -23,7 +31,7 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 - La tarjeta de Finanzas reutiliza el mismo formulario de MA² con las cuentas y el libro propios de la tienda. Las entradas y salidas usan el guardado idempotente existente. El modo claro u oscuro se conserva por tienda en el navegador.
 - Validación local: pruebas dirigidas a la consulta por tienda y permisos, simulación de MA² y dos tiendas con datos ficticios y recorrido de Inicio y Finanzas en Chromium con tamaños iPhone 13 y Pixel 7. Compilación de producción. No se emitieron claves ni se escribieron datos en la piloto.
 - Publicación: PR #110, `400d06cd5f05a8a3942bef23c219478e062e6dd7`, despliegue activo `6b11ce19e96dcc14c3219b21`. La vista previa y GitHub Actions #248 y #249 aprobaron. En martgor.shop se comprobaron HTTP 200, coincidencia de recursos con el despliegue, redirección al acceso de la piloto sin sesión y «Próximamente». Supabase confirmó en lectura los permisos de Stock, Finanzas, portal, pedidos, soporte, transferencias y Métodos de la piloto.
-- Siguiente bloque de inventario: la base permite costo nulo, pero el formulario y el esquema de edición convierten un valor vacío a cero. Distinguir costo faltante de cero explícito antes de automatizar egresos, sin reinterpretar los ceros históricos. Reutilizar las transacciones de vigencia y el ámbito de tienda existente.
+- En este punto el formulario aún convertía un costo vacío en cero. El PR #111 resolvió la distinción; la automatización financiera se retoma desde el bloque superior.
 - Pendientes de paridad: recorrido autenticado de la piloto, activación y recuperación por tienda, inventario y vigencias con automatización financiera, reportes estructurados, soporte avanzado, garantías, saldos a favor y guías de acceso. Se conserva «Próximamente» en contratación pública.
 
 
