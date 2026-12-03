@@ -18,3 +18,18 @@ export function readNoticeTemplates(value: string | null): Record<string, string
     return {};
   }
 }
+
+export const noticeKinds = [
+  ["upcoming", "Próximo vencimiento"],
+  ["expired", "Servicio vencido"],
+  ["renewed", "Confirmación de renovación"],
+  ["custom", "Mensaje personalizado"],
+] as const;
+export type NoticeKind = typeof noticeKinds[number][0];
+
+export const defaultNoticeTemplates: Record<NoticeKind, string> = {
+  upcoming: "Hola, {cliente}. Te aviso que tu servicio de {servicio} vence el {vencimiento}. ¿Te gustaría renovar?",
+  expired: "Hola, {cliente}. Tu servicio de {servicio} venció el {vencimiento}. Si quieres renovar, avísame.",
+  renewed: "Hola, {cliente}. Te confirmo la renovación de tu servicio de {servicio}. Tu nueva vigencia es hasta el {vencimiento}.",
+  custom: "Hola, {cliente}. Te escribo sobre tu servicio de {servicio}.",
+};

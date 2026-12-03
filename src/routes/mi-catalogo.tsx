@@ -1037,6 +1037,7 @@ function OwnerPanel() {
             <StockManagerDialog
               ownerToken={token}
               ownerFeatures={data.features}
+              ownerNoticeTemplates={data.actorKind === "dueno" && !data.mustChangePassword && data.business.slug !== "ma2"}
               whatsappTemplate={data.business.whatsappTemplate}
             />
           </section>
