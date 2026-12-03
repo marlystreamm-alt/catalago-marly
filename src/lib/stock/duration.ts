@@ -21,6 +21,16 @@ export function businessToday() {
   }).format(new Date());
 }
 
+/** Customer terms start when the sale is delivered, independently of stock validity. */
+export function customerExpiryAtDelivery(deliveredOn: string, months = 1, override?: string | null) {
+  if (!override) return expiresAfterMonths(deliveredOn, months);
+  const parsed = new Date(`${override}T12:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(override) || !Number.isFinite(parsed.getTime()) ||
+      parsed.toISOString().slice(0, 10) !== override || override < deliveredOn)
+    throw new Error("El vencimiento del cliente debe ser una fecha válida igual o posterior a la entrega.");
+  return override;
+}
+
 /** New records share the purchase date, while edits preserve the stored provider date. */
 export function newStockPurchaseDates(
   acquiredOn: string | null,

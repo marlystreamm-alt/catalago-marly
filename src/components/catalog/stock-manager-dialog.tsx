@@ -1,6 +1,6 @@
 import { ReportAccountButton } from "@/components/workspace/support-panel";
 import { isStockFreeOrder } from "@/lib/customer/order-flow";
-import { WhatsAppNotice } from "@/components/workspace/delivery-card";
+import { deliveryDateLabel, WhatsAppNotice } from "@/components/workspace/delivery-card";
 import { isMicrosoftInvitation } from "@/lib/stock/delivery-panel";
 import { fileToAttachment } from "@/lib/deliveries/read-attachment";
 import { opsLoad } from "@/lib/workspace/operations.functions";
@@ -13,7 +13,7 @@ import {stockRevertPlan} from "@/lib/stock/revert";
 import { duplicateComplete } from "@/lib/stock/duplicate";
 import { parseStockBulkLine } from "@/lib/stock/bulk";
 import { Switch } from '@/components/ui/switch';
-import { expiresAfterMonths, businessToday, newStockPurchaseDates } from '@/lib/stock/duration';
+import { customerExpiryAtDelivery, businessToday, newStockPurchaseDates } from '@/lib/stock/duration';
 import { daysRemaining } from '@/lib/stock/traffic-light';
 import { ToolFrame } from '@/components/workspace/tool-frame';
 import { StockPlatformMark } from "@/components/workspace/stock-platform-mark";
@@ -133,7 +133,7 @@ function selectedPlatform(form: Pick<StockItem,"platform"|"stockKind"|"durationM
 
 const blank = (): StockItem => ({
   durationMonths: 1,
-  startsOnSale: false,
+  startsOnSale: true,
   id: "",
   businessId: null,
   platform: "",
@@ -739,7 +739,7 @@ export function StockManagerDialog({
     setClientSearch("");
     setClientLoadError(false);
     setClientsLoading(admin);
-    setDeliverStockExpires(item.expiresOn || expiresAfterMonths(businessToday(), item.durationMonths || 1));
+    setDeliverStockExpires("");
     setDeliverSalePrice(item.salePrice ? String(item.salePrice) : "");
     setDeliverOrderRef("");
     setToolsItem(null);
@@ -899,7 +899,7 @@ export function StockManagerDialog({
                 <CalendarDays className="size-4" aria-hidden="true" /> Vigencias y fechas
               </h3>
               <div className="min-w-0"><Label htmlFor="stock-acquired">Fecha de compra</Label><Input id="stock-acquired" className="min-w-0 max-w-full" type="date" value={form.acquiredOn || ""} onChange={(e) => setForm({ ...form, acquiredOn: e.target.value || null })} /><p className="mt-1 text-xs text-muted-foreground">Hora de Monterrey</p></div>
-              <div className="sm:col-span-3 rounded-2xl border bg-muted/20 p-3 space-y-3"><Label>Duración y fecha de inicio</Label><div className="flex flex-wrap gap-2">{[1,2,3,6,12].map(months=><Button key={months} type="button" size="sm" variant={(form.durationMonths||1)===months?"default":"outline"} onClick={()=>setForm({...form,durationMonths:months})}>{months===12?"1 año":`${months} ${months===1?"mes":"meses"}`}</Button>)}</div><label className="flex items-center justify-between gap-3 text-sm"><span>Contar la vigencia desde la venta</span><Switch checked={form.startsOnSale!==false} onCheckedChange={v=>setForm({...form,startsOnSale:v})}/></label><p className="text-xs text-muted-foreground">{form.startsOnSale!==false?"Al entregar, se propondrá el vencimiento automáticamente. Puedes ajustarlo antes de confirmar.":"Si no indicas un vencimiento base, se calcula desde la fecha de compra."}</p></div><div className="min-w-0"><Label htmlFor="stock-provider-expires">Vencimiento del proveedor</Label><Input id="stock-provider-expires" className="min-w-0 max-w-full" type="date" value={form.providerExpiresOn || calculatedProviderExpiry || ""}
+              <div className="sm:col-span-3 rounded-2xl border bg-muted/20 p-3 space-y-3"><Label>Duración y fecha de inicio</Label><div className="flex flex-wrap gap-2">{[1,2,3,6,12].map(months=><Button key={months} type="button" size="sm" variant={(form.durationMonths||1)===months?"default":"outline"} onClick={()=>setForm({...form,durationMonths:months})}>{months===12?"1 año":`${months} ${months===1?"mes":"meses"}`}</Button>)}</div>{form.id ? <label className="flex items-center justify-between gap-3 text-sm"><span>Contar la vigencia desde la venta</span><Switch checked={form.startsOnSale!==false} onCheckedChange={v=>setForm({...form,startsOnSale:v})}/></label> : null}<p className="text-xs text-muted-foreground">Vencimiento del cliente: {form.status === "available" ? "Se calcula al entregar" : deliveryDateLabel(form.expiresOn) || "Sin fecha registrada"}</p></div><div className="min-w-0"><Label htmlFor="stock-provider-expires">Vencimiento del proveedor</Label><Input id="stock-provider-expires" className="min-w-0 max-w-full" type="date" value={form.providerExpiresOn || calculatedProviderExpiry || ""}
                   onChange={e=>setForm({...form,providerExpiresOn:e.target.value||null})}/>
                 <p className="text-xs text-muted-foreground">
                   {calculatedProviderExpiry && !form.providerExpiresOn ? "Calculado desde la compra. Puedes ajustar la fecha." : "Control independiente del vencimiento del cliente."}
@@ -909,7 +909,7 @@ export function StockManagerDialog({
                   onClick={() => setForm(current => ({ ...current, providerExpiresOn: null }))}>
                   Volver a la fecha calculada
                 </Button>}
-              </div><div className="min-w-0"><Label htmlFor="stock-base-expires">{isContainer(form)?"Vigencia base de perfiles":"Vencimiento del cliente / base"}</Label><Input id="stock-base-expires" className="min-w-0 max-w-full" type="date" value={form.expiresOn || ""} onChange={(e) => setForm({ ...form, expiresOn: e.target.value || null })} /></div>
+              </div>{form.id && <div className="min-w-0"><Label htmlFor="stock-base-expires">{isContainer(form) ? "Vigencia base de perfiles" : form.status === "available" ? "Vigencia base de inventario" : "Vencimiento del cliente"}</Label><Input id="stock-base-expires" className="min-w-0 max-w-full" type="date" value={form.expiresOn || ""} onChange={(e) => setForm({ ...form, expiresOn: e.target.value || null })} /></div>}
               {form.id && !isContainer(form) && form.status !== "available" ? <><div><Label>Cliente</Label><Input value={form.clientName} onChange={(e) => setForm({ ...form, clientName: e.target.value })} /></div><div><Label>WhatsApp</Label><Input value={form.clientWhatsapp} onChange={(e) => setForm({ ...form, clientWhatsapp: e.target.value })} /></div><div><Label>Pedido relacionado</Label><Input value={form.relatedOrderId} onChange={(e) => setForm({ ...form, relatedOrderId: e.target.value })} /></div></> : null}
               <div className="sm:col-span-3"><Label>Notas privadas</Label><Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></div>
               {bulkMode ? <div className="sm:col-span-3"><Label>Cuentas del lote</Label><Textarea rows={7} value={bulkText} onChange={(e) => setBulkText(e.target.value)} placeholder={'correo1@ejemplo.com | contraseña1 | PIN1 | Perfil 1\ncorreo2@ejemplo.com | contraseña2 | PIN2 | Perfil 2'} /><p className="mt-1 text-[11px] text-muted-foreground">Una cuenta por renglón: correo/usuario | contraseña | PIN | nombre del perfil. El cuarto campo se guarda por separado al agregar Perfiles; en Completas se ignora.</p></div> : null}
@@ -1023,6 +1023,7 @@ export function StockManagerDialog({
                 const platform = <><StockPlatformMark name={stockPlatform(x.platform).label} /><span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{stockPlatform(x.platform).label}</span>
                   <span className="flex flex-wrap items-center gap-1 text-xs font-medium text-muted-foreground"><span className={x.stockKind==="profile"?"inline-flex rounded-full bg-sky-100 px-2 py-0.5 text-sky-800 dark:bg-sky-950 dark:text-sky-200":"inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-violet-800 dark:bg-violet-950 dark:text-violet-200"}>{isMicrosoftProduct(x.platform)?"Links":x.stockKind==="profile"?"Perfiles":"Completa"}</span>{!isMicrosoftProduct(x.platform)&&x.stockKind==="profile"&&(x.profileName||(x.parentStockId?`Perfil ${children.findIndex(child=>child.id===x.id)+1}`:""))}{x.clientName?` · ${x.clientName}`:""}</span>
+                  {x.status === "available" && !isContainer(x) && <span className="block text-xs text-muted-foreground">Vencimiento del cliente · Se calcula al entregar</span>}
                   {x.providerExpiresOn&&<span className={`block text-xs ${x.providerExpiresOn<businessToday()?"text-red-600 font-semibold":"text-muted-foreground"}`}>Proveedor: {x.providerExpiresOn}</span>}
                 </span></>;
                 const status = <span className="flex shrink-0 items-center gap-1.5 text-xs">
@@ -1062,7 +1063,7 @@ export function StockManagerDialog({
                     const dot=ready?"bg-emerald-500":x.status==="available"&&!isExpired(x)?"bg-amber-500":statusDot(x);
                     return <div key={x.id} className="flex min-w-0 items-center gap-2 border-b px-2 py-2 last:border-b-0">
                       <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${dot}`}/>
-                      <button type="button" className="min-w-0 flex-1 text-left" onClick={()=>setToolsItem(x)}><span className="block truncate text-sm font-medium">{linked?(linkGroup?`Link ${children.findIndex(child=>child.id===x.id)+1}`:x.profileName||`Perfil ${children.findIndex(child=>child.id===x.id)+1}`):`${stockPlatform(x.platform).label}${x.profileName?` · ${x.profileName}`:""}`}</span><span className="block truncate text-xs text-muted-foreground">{label}{x.clientName?` · ${x.clientName}`:""}</span></button>
+                      <button type="button" className="min-w-0 flex-1 text-left" onClick={()=>setToolsItem(x)}><span className="block truncate text-sm font-medium">{linked?(linkGroup?`Link ${children.findIndex(child=>child.id===x.id)+1}`:x.profileName||`Perfil ${children.findIndex(child=>child.id===x.id)+1}`):`${stockPlatform(x.platform).label}${x.profileName?` · ${x.profileName}`:""}`}</span><span className="block truncate text-xs text-muted-foreground">{label}{x.clientName?` · ${x.clientName}`:""}{ready ? " · Se calcula al entregar" : ""}</span></button>
                       {ready&&can("stock_assign")&&<Button size="sm" disabled={busy} onClick={()=>openManualDelivery(x)}>Asignar</Button>}
                       {(!linked||linkGroup)&&<Button size="icon" variant="ghost" className="size-8 shrink-0" aria-label={linkGroup?"Opciones del link":"Opciones del perfil"} title={linkGroup?"Opciones del link":"Opciones del perfil"} onClick={()=>setToolsItem(x)}><Settings className="size-4"/></Button>}
                     </div>;
@@ -1116,7 +1117,8 @@ export function StockManagerDialog({
                 <p><b>Vigencia proveedor:</b> {toolsItem.providerExpiresOn||"Sin fecha registrada"}</p>
                 {toolsItem.clientName ? <p><b>Cliente:</b> {toolsItem.clientName}</p> : null}
                 {items.some(item => item.parentStockId === toolsItem.id) && <p>Cuenta dividida en perfiles. Cada perfil tiene su propia disponibilidad.</p>}
-                {toolsItem.expiresOn ? <p><b>Vigencia cliente/base:</b> {toolsItem.expiresOn}</p> : null}
+                {toolsItem.status === "available" && !isContainer(toolsItem) ? <p><b>Vencimiento del cliente:</b> Se calcula al entregar</p>
+                  : toolsItem.expiresOn ? <p><b>Vigencia cliente/base:</b> {toolsItem.expiresOn}</p> : null}
                 {toolsItem.renewalStatus ? <p><b>Renovación:</b> {toolsItem.renewalStatus}</p> : null}
                 {toolsItem.renewalNotifiedAt ? <p><b>Último aviso:</b> {new Date(toolsItem.renewalNotifiedAt).toLocaleString("es-MX")}</p> : null}
                 {!toolsItem.parentStockId && <p><b>Costo:</b> {toolsItem.cost === null ? "Sin capturar" : `$${toolsItem.cost.toFixed(2)}`}</p>}
@@ -1162,9 +1164,19 @@ export function StockManagerDialog({
         </Dialog>
 
         <Dialog open={Boolean(deliver)} onOpenChange={(value) => !value && setDeliver(null)}>
-          <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
+          <DialogContent className="max-h-[90dvh] w-[calc(100%_-_1rem)] max-w-xl overflow-y-auto">
             {deliver ? <>
-              <DialogHeader><DialogTitle>Entregar · {deliver.platform}</DialogTitle><DialogDescription>Los datos de cliente se capturan aquí, nunca al agregar stock.</DialogDescription></DialogHeader>
+              <DialogHeader><DialogTitle>Registrar entrega</DialogTitle><DialogDescription>Venta desde Stock</DialogDescription></DialogHeader>
+              <section className="seller-card space-y-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <StockPlatformMark name={stockPlatform(deliver.platform).label} />
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-semibold">{stockPlatform(deliver.platform).label}</p>
+                    <p className="text-xs text-muted-foreground">{deliver.stockKind === "profile" ? "Perfil" : "Cuenta completa"} · {deliver.durationMonths || 1} {(deliver.durationMonths || 1) === 1 ? "mes" : "meses"}</p>
+                  </div>
+                </div>
+                {deliver.providerExpiresOn && <p className="text-xs text-muted-foreground">Vence con el proveedor el {deliveryDateLabel(deliver.providerExpiresOn)}</p>}
+              </section>
               <div className="grid gap-3 sm:grid-cols-2">
                 {admin && !deliverOrderRef && (
                   <div className="space-y-2 sm:col-span-2">
@@ -1209,7 +1221,18 @@ export function StockManagerDialog({
                     setClientChoice("manual");
                   }
                 }} onName={name=>{if(!deliverOrderRef&&!deliverClient.trim())setDeliverClient(name);}}/></div>
-                <div><Label>Fecha de vencimiento</Label><Input type="date" value={deliverStockExpires} onChange={(e) => setDeliverStockExpires(e.target.value)} /></div>
+                <div className="min-w-0 space-y-1 rounded-xl border bg-card p-3 sm:col-span-2">
+                  <dl className="grid gap-2 text-sm sm:grid-cols-2">
+                    <div><dt className="text-xs text-muted-foreground">Fecha de entrega · Monterrey</dt><dd className="font-medium">{deliveryDateLabel(businessToday())}</dd></div>
+                    <div><dt className="text-xs text-muted-foreground">Vencimiento del cliente</dt><dd className="font-medium">{deliveryDateLabel(deliverStockExpires || customerExpiryAtDelivery(businessToday(), deliver.durationMonths || 1))}</dd></div>
+                  </dl>
+                  <details className="text-sm">
+                    <summary className="cursor-pointer font-medium">Ajustar vencimiento</summary>
+                    <label className="seller-field mt-2">Fecha acordada con el cliente
+                      <Input type="date" min={businessToday()} className="min-w-0 max-w-full" value={deliverStockExpires} onChange={(e) => setDeliverStockExpires(e.target.value)} />
+                    </label>
+                  </details>
+                </div>
                 <div><Label>Precio de venta</Label><Input type="number" min={0} step="0.01" value={deliverSalePrice} onChange={(e) => setDeliverSalePrice(e.target.value)} />{admin&&<p className="mt-1 text-xs text-muted-foreground">Si registras una venta externa, no se descuenta saldo de la tienda.</p>}</div>
                 {admin ? <div className="sm:col-span-2 space-y-1"><Label>Vincular a pedido</Label>
                   <Select value={deliverOrderRef || "manual"} onValueChange={(value) => {
@@ -1235,7 +1258,7 @@ export function StockManagerDialog({
                 <div><Label>Vigencia del documento (días)</Label><Input type="number" min={1} value={days} onChange={(e) => setDays(Number(e.target.value) || 1)} /></div><div><Label>Límite de accesos</Label><Input type="number" min={0} value={views} onChange={(e) => setViews(e.target.value)} /></div>
                 </>}
               </div>
-              <div className="flex gap-2"><Button onClick={() => void send()} disabled={busy || (clientsLoading && !deliverOrderRef)}><MessageCircle className="mr-1 size-4" />Entregar</Button><Button variant="outline" onClick={() => setDeliver(null)}>Cancelar</Button></div>
+              <div className="flex gap-2"><Button onClick={() => void send()} disabled={busy || (clientsLoading && !deliverOrderRef)}><MessageCircle className="mr-1 size-4" />Confirmar entrega</Button><Button variant="outline" onClick={() => setDeliver(null)}>Cancelar</Button></div>
             </> : null}
           </DialogContent>
         </Dialog>

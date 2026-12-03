@@ -12,7 +12,7 @@ import type {
   TelegramOrderBot,
 } from "./types";
 import { normalizeTelegramUsername, parseCyberDocsMessage } from "./parser";
-import { businessToday, expiresAfterMonths, orderSubscriptionMonths } from "@/lib/stock/duration";
+import { businessToday, customerExpiryAtDelivery, expiresAfterMonths, orderSubscriptionMonths } from "@/lib/stock/duration";
 import { telegramWebhookErrorTimestamp } from "./health";
 
 type Row = Record<string, unknown>;
@@ -555,7 +555,7 @@ export async function assignStockToOrder(input: {
 
   if (!insertedDelivery) throw new Error("No se guardó el documento protegido");
   const linked = await linkSavedDelivery(order.id, insertedDelivery.id, item.id, actor,
-    `Stock asignado al pedido y documento protegido creado`, input.stockExpiresOn ?? order.expiresOn ?? item.expiresOn ?? expiresAfterMonths(businessToday(), item.durationMonths || 1), input.salePrice ?? null);
+    `Stock asignado al pedido y documento protegido creado`, input.stockExpiresOn ?? order.expiresOn ?? null, input.salePrice ?? null);
   if (input.deferDocument) return {order:linked,token:"",completionError:null,platformMessage:"",passwordMessage:""};
   return savedDeliveryResult(linked, actor, input.prepareOnly);
 
@@ -721,24 +721,28 @@ export async function finalizeCyberDocsOrder(
     const { error: dateError } = await update;
     if (dateError) throw new Error("Pedido finalizado; no se pudo guardar la fecha automática. Puedes reintentar sin generar otro documento.");
   }
-  if (completed.stockItemId && before.status !== "completed") {
-    const { error: stockDateError } = await db.from("stock_items").update({ delivered_on: before.deliveredOn || deliveredOn }).eq("id", completed.stockItemId).eq("related_order_id", completed.id);
-    if (stockDateError) throw new Error("Pedido finalizado; no se pudo actualizar la fecha del stock.");
+  let expiry = completed.expiresOn;
+  const deliveryDay = before.deliveredOn || deliveredOn;
+  if (completed.stockItemId && (before.status !== "completed" || !expiry)) {
+    const { data: stock, error: stockError } = await db.from("stock_items").select("duration_months")
+      .eq("id", completed.stockItemId).eq("related_order_id", completed.id).is("business_id", null).maybeSingle();
+    if (stockError) throw new Error("Pedido finalizado; no se pudo consultar la vigencia del stock.");
+    if (stock) {
+      expiry ||= customerExpiryAtDelivery(deliveryDay, Number(stock.duration_months) || 1);
+      const { error: stockDateError } = await db.from("stock_items")
+        .update({ delivered_on: deliveryDay, expires_on: expiry }).eq("id", completed.stockItemId)
+        .eq("related_order_id", completed.id).is("business_id", null);
+      if (stockDateError) throw new Error("Pedido finalizado; no se pudo actualizar la vigencia del stock.");
+    }
   }
-  if (!completed.expiresOn) {
-    let expiry: string | null = null;
-    if (completed.stockItemId) {
-      const { data: stock, error: stockError } = await db.from("stock_items").select("expires_on,duration_months").eq("id", completed.stockItemId).maybeSingle();
-      if (stockError) throw new Error("Pedido finalizado; no se pudo consultar la vigencia del stock.");
-      if (stock) expiry = stock.expires_on || expiresAfterMonths(before.deliveredOn || deliveredOn, Number(stock.duration_months) || 1);
-    } else {
-      const months = orderSubscriptionMonths(completed.serviceName);
-      if (months) expiry = expiresAfterMonths(before.deliveredOn || deliveredOn, months);
-    }
-    if (expiry) {
-      const { error: expiryError } = await db.from("cyberdocs_orders").update({ expires_on: expiry }).eq("id", completed.id).is("expires_on", null).eq("status", "completed");
-      if (expiryError) throw new Error("Pedido finalizado; no se pudo guardar el vencimiento automático.");
-    }
+  if (!expiry && !completed.stockItemId) {
+    const months = orderSubscriptionMonths(completed.serviceName);
+    if (months) expiry = expiresAfterMonths(deliveryDay, months);
+  }
+  if (expiry && !completed.expiresOn) {
+    const { error: expiryError } = await db.from("cyberdocs_orders").update({ expires_on: expiry })
+      .eq("id", completed.id).is("expires_on", null).eq("status", "completed");
+    if (expiryError) throw new Error("Pedido finalizado; no se pudo guardar el vencimiento automático.");
   }
   if (completed.whatsapp) {
     try {
