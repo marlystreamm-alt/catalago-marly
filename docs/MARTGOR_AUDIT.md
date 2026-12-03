@@ -1,7 +1,7 @@
 # Auditoría integral de Martgor
 
 Última actualización: 2026-12-03, hora de Monterrey  
-Estado: Caja por tienda y avisos de vencimiento publicados. Activación por correo pendiente de prueba con un buzón autorizado de cliente ficticio.
+Estado: registro simplificado y carga inicial optimizada, publicados. Sigue pendiente conciliar el lote del 2 de diciembre y probar la activación por correo con un buzón autorizado.
 
 ## Protocolo permanente de continuidad entre cuentas de ChatGPT Work
 
@@ -16,7 +16,7 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 
 ## Continuidad entre cuentas de Work
 
-- **Producción:** [Martgor en Netlify](https://app.netlify.com/projects/martgor), despliegue `6b110b49b80fa4cbb5603038`, estado `ready`, publicado a las 00:25 de Monterrey desde `0b1391f02581c65e380ef23f856b265f64494658`.
+- **Producción:** [Martgor en Netlify](https://app.netlify.com/projects/martgor), despliegue `6b1110f33a43f5cd7de6025e`, estado `ready`, publicado a las 00:50 de Monterrey desde `716c55a76cc00791cc906fd45d6df1d1f6e61f5f`.
 - **Supabase:** proyecto activo MA2-Connect. El listado devolvió 57 tablas públicas y 92 migraciones. Última migración registrada `20261203042933 shop_finance_permission`. Las consultas de esta revisión fueron de solo lectura.
 - **Ya resuelto:** Max Platino fue agregado al inventario según confirmación de la usuaria. El PR #98 mantiene la contratación pública en «Próximamente» con el control administrativo existente apagado. Se comprobó ese texto en la respuesta pública de `/plataforma`; `/contratar` respondió HTTP 200 y resuelve la disponibilidad después de cargar su configuración. Entregas y Vigencias (#75 y #80), requisitos por producto, identificación de clientes, acceso administrado por correo (#96) y permiso financiero por tienda (#97) ya tienen avances publicados, detallados en el historial.
 - **Esperando datos de la usuaria:** entrega de Universal+ y confirmación de vigencia de Max Platino. Mantener ambos pendientes y reutilizar el inventario existente de Max Platino.
@@ -55,6 +55,15 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 - La conexión de Google Drive de esta sesión usa `mmarlaarleth@gmail.com`. La carpeta homónima que ya puede listar no devolvió archivos. La propietaria de la carpeta activa debe compartir como **Lector**, con acceso general **Restringido**, la carpeta que contiene el manifiesto y las partes cifradas. Si ya hay acceso a esa carpeta, basta indicar su enlace exacto. La falta de archivos visibles no determina el resultado de la tarea programada. Las claves permanecen en su entorno actual.
 - Consulta de solo lectura del 3 de diciembre en Monterrey: cero tiendas elegibles para un aviso a 5, 2 o 1 días y cero avisos registrados. Mantener la observación para un día con tienda elegible. En esta ventana no había resultado registrado de la siguiente ejecución de respaldo.
 - Línea base de portada en producción, Chrome móvil emulado a 390 px, caché desactivada, tres contextos limpios, red simulada a 1.6 Mb/s con 100 ms de latencia y CPU 4×. Las tres navegaciones devolvieron HTTP 200, 36 recursos JS observados hasta la primera pintura y ancho de documento de 390 px. Mediana de primera pintura con contenido: 5.884 s. Mediana hasta el primer byte: 4.472 s. Estas mediciones incluyen el entorno de red de prueba. El próximo análisis debe medir servidor y red por separado antes de modificar de nuevo la carga de JavaScript.
+
+### Validación puntual del lote del 2 de diciembre y publicación móvil
+
+- Max Platino: una cuenta completa disponible con costo $25 y precio $70. Adquirida el 2 de diciembre, con indicador de contraseña cifrada, sin asignación ni caducidad. El valor de duración almacenado no se tomó como confirmación. Conservar el registro actual.
+- Tres paquetes ViX anual + Disney anual: las seis cuentas no aparecieron por correo exacto en inventario, historial consultado ni pedidos revisados. Los teléfonos del primer y tercer cliente tienen Disney históricos con fechas distintas, que no corresponden a este lote. La entrega se reportó por la usuaria. Falta evidencia para registrar las cuentas y dejar sus entregas y vencimientos vinculados al 2 de diciembre de 2027.
+- Universal+: tampoco apareció una cuenta o asignación coincidente en los registros consultados. Esperar la confirmación de la contraseña de esta cuenta. No realizar una nueva entrega ni abrir otra ficha por coincidencias parciales. No se recuperó una fuente accesible con las credenciales remitidas desde la otra cuenta.
+- Finanzas: no se hallaron vínculos inequívocos al lote. El 2 de diciembre hay tres ingresos de $150, dos de $50, dos egresos de $60 y uno de $25. El importe por sí solo no permite conciliar. No se encontró un egreso individual de $28 en la ventana consultada. No se duplicaron ingresos, egresos, entregas ni clientes y no se descontaron saldos. Los totales esperados son $233 de inversión, $500 en ventas y $292 de ganancia bruta sobre $208 de costo vendido, con $25 en stock disponible.
+- Producción `716c55a`: una solicitud inicial resuelve la configuración de tienda y la sesión del cliente. El alta mantiene sus reglas y permite revisar la contraseña sin repetirla. La consulta de compras exige el ámbito de la tienda. Pasaron 184 pruebas, compilación y navegador con datos ficticios a 390 px. Una sesión de la tienda A vio su compra en A y no pudo verla en B. No se habilitó la activación por correo. Al retomarla, adaptar la rama piloto a la nueva entrada del registro y conservar ambos avances.
+- Las consultas de solo lectura a Supabase no encontraron cruces en los vínculos revisados de pedido e inventario, padre de stock, espacios de catálogo o cuentas de Finanzas. Los enlaces protegidos históricos contabilizados en su registro operativo fueron 102 activos y 105 revocados. Se leyeron solo estados y fechas agregadas. No se abrieron documentos ni se expusieron contenidos. Caja, avisos de vencimiento y los accesos directos publicados siguen fuera del alcance de este cambio.
 
 ## Historial de auditoría
 
