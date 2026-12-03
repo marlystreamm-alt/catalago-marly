@@ -3,13 +3,15 @@ import { Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { shopFinanceListAccounts, shopFinanceSave } from "@/lib/workspace/shop-finance.functions";
+import { financeToday } from "@/lib/workspace/finance";
 import { getSavedCode } from "@/lib/notify/client";
 import { financeListAccounts, financeQuickMove } from "@/lib/workspace/finance.functions";
 
 type Kind = "income" | "expense";
-type Accounts = Awaited<ReturnType<typeof financeListAccounts>>;
+type Accounts = { id: string; name: string }[];
 
-export function QuickFinance({ openFinance }: { openFinance: () => void }) {
+export function QuickFinance({ openFinance, ownerToken }: { openFinance: () => void; ownerToken?: string }) {
   const [kind, setKind] = useState<Kind | null>(null);
   const [accounts, setAccounts] = useState<Accounts | null>(null);
   const [loading, setLoading] = useState(false);
@@ -23,7 +25,9 @@ export function QuickFinance({ openFinance }: { openFinance: () => void }) {
     setLoading(true);
     setError("");
     try {
-      setAccounts(await financeListAccounts({ data: { code: getSavedCode() } }));
+      setAccounts(ownerToken
+        ? await shopFinanceListAccounts({ data: { token: ownerToken } })
+        : await financeListAccounts({ data: { code: getSavedCode() } }));
     } catch {
       setError("No se pudieron cargar las cuentas.");
     } finally {
@@ -58,7 +62,14 @@ export function QuickFinance({ openFinance }: { openFinance: () => void }) {
     setSaving(true);
     setError("");
     try {
-      await financeQuickMove({ data: { code: getSavedCode(), requestId, kind, account, amount, category } });
+      if (ownerToken) {
+        await shopFinanceSave({ data: { token: ownerToken, action: {
+          kind: "move", id: requestId, type: kind, account, destination: null,
+          amount, category, day: financeToday(), note: "", reference: "",
+        } } });
+      } else {
+        await financeQuickMove({ data: { code: getSavedCode(), requestId, kind, account, amount, category } });
+      }
       requests.current.delete(key);
       toast.success(kind === "income" ? "Entrada guardada" : "Salida guardada");
       setKind(null);

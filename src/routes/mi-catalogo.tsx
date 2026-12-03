@@ -1,8 +1,10 @@
+import { OwnerHome } from "@/components/workspace/owner-home";
+import { useOwnerTheme } from "@/hooks/use-owner-theme";
 import { ShopPaymentSettings } from "@/components/recharges/shop-payment-settings";
 import { MethodsDialog } from "@/components/catalog/methods-dialog";
 import {ProtectedDeliveriesDialog} from "@/components/catalog/protected-deliveries-dialog";
 import {ShopTeam} from "@/components/workspace/shop-team";
-import {SellerLayout, type Section} from "@/components/workspace/seller-workspace";
+import {SellerLayout, type NavigationTarget, type Section} from "@/components/workspace/seller-workspace";
 import { ShopFinancePanel } from "@/components/workspace/shop-finance-panel";
 import { OwnerPurchases } from "@/components/customer/owner-purchases";
 import { ReportVisualHelpEditor } from "@/components/workspace/report-visual-help-editor";
@@ -193,17 +195,13 @@ function OwnerPanel() {
   const nav = useNavigate();
   const [financeOpen, setFinanceOpen] = useState(false);
   const [section,setSection] = useState<Section>("home");
-  const [dark,setDark] = useState(false);
-  useEffect(()=>{
-    const root=document.documentElement;
-    const previous=root.classList.contains("dark");
-    if(dark)root.classList.add("dark");
-    return ()=>{root.classList.toggle("dark",previous);};
-  },[dark]);
+  const [stockEntry, setStockEntry] = useState<{ tab: "all" | "available" | "expiring"; platform?: {key: string; platform: string} }>({ tab: "all" });
   const [data, setData] = useState<OwnerData | null>(null),
     [busy, setBusy] = useState(true),
     [spaceId, setSpaceId] = useState(""),
     [newPass, setNewPass] = useState("");
+  const { dark, toggleTheme } = useOwnerTheme(data?.business.serviceKind === "store" && !data.mustChangePassword
+    ? data.business.id : undefined);
   const { tienda: shopSlug, catalogo: requestedCatalog } = Route.useSearch();
   const token = getOwnerToken(shopSlug);
   const loginPath = shopSlug ? `/acceso?tienda=${encodeURIComponent(shopSlug)}` : "/acceso";
@@ -515,7 +513,15 @@ function OwnerPanel() {
   if(can("catalog_manage") && (can("catalog_module")||can("menu_module")||can("directory_module")))sections.push("web-shops");
   const active=sections.includes(section)?section:"home";
   const shareUrl=typeof window==="undefined"?"":`${window.location.origin}/tienda/${encodeURIComponent(data.business.slug)}`;
+  const navigateSummary = (target: NavigationTarget) => {
+    const next = target === "expiry" || target === "combos" ? "inventory" : target;
+    if (!sections.includes(next)) return;
+    setStockEntry({ tab: target === "expiry" ? "expiring" : "all" });
+    setSection(next);
+  };
   const ownerStock=<StockManagerDialog ownerToken={token} ownerFeatures={data.features}
+    key={data.business.id + ":" + stockEntry.tab + ":" + (stockEntry.platform?.key || "")}
+    initialTab={stockEntry.tab} initialPlatform={stockEntry.platform}
     ownerNoticeTemplates={data.actorKind==="dueno"&&can("notices")} whatsappTemplate={data.business.whatsappTemplate} embedded/>;
   const customers=<CustomerManager ownerToken={token} slug={data.business.slug} canWallet={can("customer_wallet")}/>;
   const ownerAppearance=<BusinessAppearanceEditor businessId={data.business.id} initial={data.business.appearance} ownerToken={token}/>;
@@ -993,10 +999,14 @@ function OwnerPanel() {
     </div>
   );
   if (!commercial) return <><div className="flex items-center justify-between px-3 py-2"><strong>{data.business.name}</strong><Button size="sm" variant="outline" onClick={exit}>Salir</Button></div>{serviceContent}</>;
-  return <SellerLayout section={active} onSection={setSection} availableSections={sections}
+  return <SellerLayout section={active} onSection={navigateSummary} availableSections={sections}
     shareUrl={shareUrl} showStoreLink={can("customer_portal")} name={data.business.name} appearance={data.business.appearance}
-    dark={dark} onTheme={()=>setDark(value=>!value)} onLogout={exit}>
-    {active==="home"&&contract}
+    dark={dark} onTheme={toggleTheme} onLogout={exit}>
+    {active==="home"&&<div className="space-y-4">
+      <OwnerHome key={data.business.id} token={token} finance={sections.includes("finance")} onNavigate={navigateSummary}
+        onPlatform={platform => { setStockEntry({ tab: "available", platform }); setSection("inventory"); }} />
+      {contract}
+    </div>}
     {active==="inventory"&&ownerStock}
     {active==="clients"&&customers}
     {active==="orders"&&<>

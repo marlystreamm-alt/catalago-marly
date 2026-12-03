@@ -1,5 +1,4 @@
 import { ReportAccountProvider, SupportPanel } from "./support-panel";
-import { groupPlatforms } from "@/lib/stock/master-products";
 import { UnifiedClients } from "./unified-clients";
 import { WebOrders } from "@/components/customer/web-orders";
 import { RechargePanel } from "@/components/recharges/recharge-panel";
@@ -47,13 +46,12 @@ import { mainStoreLink } from "@/lib/catalog/links";
 import { ProductPricing } from "@/components/customer/product-pricing";
 import { FinancePanel } from "./finance-panel";
 import { QuickFinance } from "./quick-finance";
-import { StockPlatformMark } from "./stock-platform-mark";
+import { SellerHome } from "./seller-home";
 import { ReportVisualHelpEditor } from "./report-visual-help-editor";
 import { ReportSettingsPanel } from "./report-settings-panel";
 import { getSavedCode } from "@/lib/notify/client";
 import { copyText } from "@/lib/browser/clipboard";
 import { adminDashboard } from "@/lib/stock/dashboard.functions";
-import { suggestedPurchaseQuantity } from "@/lib/stock/dashboard-summary";
 import { opsLoad } from "@/lib/workspace/operations.functions";
 import { money, type Module, type OpsRecord } from "@/lib/workspace/model";
 import { ResourcePanel, WalletPanel, EmptyState, errorText, type Entry } from "./resource-panel";
@@ -72,7 +70,7 @@ import { StockComboPlanner } from "@/components/workspace/stock-combo-planner";
 import { mainAppearanceLoad, mainAppearanceSave } from "@/lib/appearance/main-store.functions";
 import { normalizeAppearance, appearanceStyle, type Appearance } from "@/lib/appearance/theme";
 import {useMa2Appearance} from "@/hooks/use-ma2-appearance";
-import { renewalLimits, INVENTORY_DOT_CLASSES, inventoryTone } from "@/lib/stock/traffic-light";
+import { renewalLimits } from "@/lib/stock/traffic-light";
 const CostCalculator = lazy(() => import("./cost-calculator").then(module => ({ default: module.CostCalculator })));
 
 const PosPanel = lazy(() => import("./pos-panel").then(module => ({ default: module.PosPanel })));
@@ -393,89 +391,6 @@ function SalesMetrics({summary,clients,onNavigate}:{summary:Summary;clients:numb
       </div>
   );
 }
-export function SellerHome({summary,records,onNavigate,onPlatform}:{summary:Summary;records:OpsRecord[];onNavigate:(section:NavigationTarget)=>void;onPlatform:(platform:{key:string;platform:string})=>void}) {
-  const activeReports = records.filter(record => record.module === "reports" && record.status !== "resolved").length;
-  const todaySales = summary.daily.at(-1);
-  const lowStock=groupPlatforms(summary.platforms,plan=>plan.platform).filter(({items})=>items.some(plan=>plan.available<=summary.minimumPerPlatform)).sort((a,b)=>a.name.localeCompare(b.name,"es"));
-  const fresh = summary.backup.lastAttempt &&
-    Date.now() - Date.parse(summary.backup.lastAttempt) <= 36 * 60 * 60 * 1000;
-  const backup = summary.backup.status === "failed" ? { label: "Falló", dot: "bg-red-500" }
-    : summary.backup.status === "completed" && fresh ? { label: "Completo", dot: "bg-emerald-500" }
-      : { label: summary.backup.status === "unavailable" ? "Sin conexión" :
-          summary.backup.status === "completed" ? "Sin confirmación reciente" : "Por confirmar", dot: "bg-amber-500" };
-  return <div className="space-y-4">
-      <div className="flex justify-end">
-        <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-          <span aria-hidden="true" className={`size-2 rounded-full ${backup.dot}`}/>
-          Respaldo · {backup.label}
-        </span>
-      </div>
-      {summary.backup.status === "failed" && (
-        <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
-          Falló el respaldo automático más reciente.
-        </p>
-      )}
-      <div className="seller-grid items-start">
-        <details className="seller-disclosure">
-          <summary className="text-sm font-semibold">
-            <span className="flex-1">Stock bajo · sugerencias de compra</span>
-            <span className="seller-badge">{lowStock.length}</span>
-          </summary>
-          <div className="seller-disclosure-body">
-            {lowStock.length ? lowStock.map(({ name, items }) => {
-              const total = items.reduce((count, plan) => count + plan.available, 0);
-              return <details className="seller-disclosure" key={name}>
-                <summary>
-                  <StockPlatformMark name={name} />
-                  <span className="min-w-0 flex-1">{name}</span>
-                  <span className="text-xs text-muted-foreground">{total ? total + (total === 1 ? " disponible" : " disponibles") : "Agotado"}</span>
-                </summary>
-                <div className="seller-disclosure-body">
-                  {items.map(plan => {
-                    const suggested=suggestedPurchaseQuantity(plan.available,summary.minimumPerPlatform);
-                    return <button key={plan.key} type="button" onClick={() => onPlatform(plan)}
-                      className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-muted">
-                      <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${INVENTORY_DOT_CLASSES[inventoryTone(plan.available)]}`} />
-                      <span className="min-w-0 flex-1">{plan.platform}</span>
-                      <span className="text-xs text-muted-foreground">{plan.available || "Agotado"}</span>
-                      <span className={suggested?"text-xs font-semibold":"text-xs text-muted-foreground"}>
-                        {suggested ? `Reponer ${suggested}` : `Mínimo ${summary.minimumPerPlatform}`}
-                      </span>
-                    </button>;
-                  })}
-                </div>
-              </details>;
-            }) : (
-              <p className="text-sm text-muted-foreground">No hay servicios en nivel de alerta.</p>
-            )}
-          </div>
-        </details>
-        <section className="seller-card">
-          <h2 className="font-bold">Resumen del día</h2>
-          <p className="mt-2 text-sm">Entregas de inventario hoy <b>{todaySales?.count || 0}</b> · {money(todaySales?.total || 0)}</p>
-          <h3 className="mt-3 text-sm font-semibold">Pendientes</h3>
-          <div className="mt-3 space-y-3">
-            {[
-              ["orders", "Pedidos pendientes", summary.pending],
-              ["expiry", "Renovaciones hoy", summary.renewToday],
-              ["expiry", "Próximos 7 días", summary.renewUpcoming],
-              ["reports", "Garantías e incidencias", activeReports],
-              ["reports", "Reposiciones de stock", summary.replacements],
-            ].map(([s, l, v]) => (
-              <button
-                key={String(l)}
-                onClick={() => onNavigate(s as NavigationTarget)}
-                className="flex w-full justify-between text-sm"
-              >
-                <span>{l}</span>
-                <b>{v}</b>
-              </button>
-            ))}
-          </div>
-        </section>
-      </div>
-    </div>;
-}
 export function SellerWorkspace() {
   const store = useCatalogStore();
   const [section, setSection] = useState<Section>("home");
@@ -584,8 +499,10 @@ export function SellerWorkspace() {
       <QuickFinance openFinance={() => navigate("finance")} />
       {summary && (
       <SellerHome
-        summary={summary}
-        records={records}
+        stock={summary}
+        backupStatus={summary.backup}
+        pending={summary.pending}
+        activeReports={records.filter(record => record.module === "reports" && record.status !== "resolved").length}
         onNavigate={navigate}
         onPlatform={(platform) => { navigate("inventory"); setStockPlatformFilter(platform); }}
       />
