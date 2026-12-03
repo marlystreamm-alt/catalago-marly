@@ -1,5 +1,5 @@
 import { OrderDocumentButton } from "@/components/catalog/order-document-button";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {WebOrderRow} from "@/components/customer/web-orders";
 import { toast } from "sonner";
 import {
@@ -193,6 +193,8 @@ export function ResourcePanel({
   clientMatch,
   clientActivity,
   renderRows,
+  initialEdit,
+  onEditClose,
 }: {
   module: Module;
   records: OpsRecord[];
@@ -204,6 +206,8 @@ export function ResourcePanel({
   clientOrigin?:(record:OpsRecord)=>string[];
   clientMatch?:(record:OpsRecord,query:string)=>boolean;
   clientActivity?:(record:OpsRecord)=>boolean;
+  initialEdit?: OpsRecord;
+  onEditClose?: () => void;
   renderRows?:(rows:WebOrderRow[],add:()=>void)=>ReactNode;
 }) {
   const [clientSections,setClientSections]=useState<Record<string,string>>({});
@@ -258,10 +262,14 @@ export function ResourcePanel({
       setOpened(true);
     } catch (e) {
       toast.error(errorText(e));
+      onEditClose?.();
     } finally {
       setBusy(false);
     }
   };
+  useEffect(() => {
+    if (initialEdit) void edit(initialEdit);
+  }, [initialEdit]);
   return (
     <div className="space-y-4">
       {!renderRows&&<>{module === "reports" && <div className="grid grid-cols-2 gap-3">
@@ -506,7 +514,7 @@ export function ResourcePanel({
       <Dialog
         open={opened}
         onOpenChange={(v) => {
-          if (!busy && !readingOrderFile) setOpened(v);
+          if (!busy && !readingOrderFile) { setOpened(v); if (!v) onEditClose?.(); }
         }}
       >
         <DialogContent className="max-h-[90dvh] overflow-y-auto">
@@ -542,6 +550,7 @@ export function ResourcePanel({
                 });
                 setOpened(false);
                 await reload();
+                onEditClose?.();
                 toast.success("Registro guardado");
               } catch (e) {
                 toast.error(errorText(e));
