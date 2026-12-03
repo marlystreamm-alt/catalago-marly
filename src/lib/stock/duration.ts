@@ -21,6 +21,19 @@ export function businessToday() {
   }).format(new Date());
 }
 
+/** New records share the purchase date, while edits preserve the stored provider date. */
+export function newStockPurchaseDates(
+  acquiredOn: string | null,
+  providerExpiresOn: string | null | undefined,
+  months: number,
+) {
+  const purchaseDate = acquiredOn || businessToday();
+  return {
+    acquiredOn: purchaseDate,
+    providerExpiresOn: providerExpiresOn || expiresAfterMonths(purchaseDate, months),
+  };
+}
+
 /** Orders without a subscription term do not get a renewal date. */
 export function orderSubscriptionMonths(serviceName: string): number | null {
   const name = serviceName.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();

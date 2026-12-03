@@ -6,7 +6,7 @@ const url=s=>`data:text/javascript;base64,${Buffer.from(s).toString('base64')}`;
 const compile=s=>ts.transpileModule(s,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
 const db=url(`export const supabaseAdmin={from:(table)=>globalThis.__renewalDB.from(table)};`);
 const ops=url(`export const opsDB=()=>({rpc:(name,args)=>globalThis.__renewalRPC(name,args)});`);
-const duration=url(`export const businessToday=()=>"2026-11-25";export const expiresAfterMonths=()=>"2026-12-25";`);
+const duration=url(`export const businessToday=()=>"2026-11-25";export const newStockPurchaseDates=()=>{throw Error("La prueba no crea cuentas");};export const expiresAfterMonths=()=>"2026-12-25";`);
 const source=compile(await readFile(new URL('../src/lib/stock/stock.server.ts',import.meta.url),'utf8')).replaceAll('"@/integrations/supabase/client.server"',JSON.stringify(db)).replaceAll("'./duration'",JSON.stringify(duration)).replaceAll('"@/lib/workspace/operations.server"',JSON.stringify(ops));
 const api=await import(url(source));
 function fixture(extra={}){
