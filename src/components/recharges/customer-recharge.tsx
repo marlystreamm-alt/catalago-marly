@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { copyText } from "@/lib/browser/clipboard";
+import type { BankTransferDetails } from "@/lib/recharges/settings";
 import { money } from "@/lib/workspace/model";
 import {
   rechargeReceiptUpload,
@@ -16,6 +17,19 @@ import {
   rechargeCreate,
   rechargeCancel,
 } from "@/lib/recharges/recharges.functions";
+function BankTransferCard({ bank, holder, account, note, children }: BankTransferDetails & { children?: React.ReactNode }) {
+  return (
+    <div className="ma2-brand-promo p-3 text-sm space-y-1">
+      <p><b>Banco:</b> {bank}</p>
+      <p><b>Titular:</b> {holder}</p>
+      <p className="break-all"><b>Cuenta / CLABE:</b> {account}</p>
+      <Button variant="outline" size="sm" onClick={() => void copyText(account)}>Copiar cuenta</Button>
+      {note && <p className="whitespace-pre-wrap">{note}</p>}
+      {children}
+    </div>
+  );
+}
+
 export function CustomerRecharge({
   id,
   token,
@@ -27,7 +41,7 @@ export function CustomerRecharge({
   onBalanceChange: () => Promise<void>;
   shopSlug?: string;
 }) {
-  const [data, setData] = useState<Awaited<ReturnType<typeof rechargePortalLoad>> | null>(null);
+  const [data, setData] = useState<(Awaited<ReturnType<typeof rechargePortalLoad>> & { manualPayment?: BankTransferDetails | null }) | null>(null);
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -104,24 +118,14 @@ export function CustomerRecharge({
             />
             <Button disabled={busy}>Generar referencia</Button>
           </form>
-          <div className="ma2-brand-promo p-3 text-sm space-y-1">
-            <p>
-              <b>Banco:</b> {s.bank}
-            </p>
-            <p>
-              <b>Titular:</b> {s.holder}
-            </p>
-            <p className="break-all">
-              <b>Cuenta / CLABE:</b> {s.account}
-            </p>
-            <Button variant="outline" size="sm" onClick={() => void copyText(s.account)}>
-              Copiar cuenta
-            </Button>
-            {s.note ? <p className="whitespace-pre-wrap">{s.note}</p> : null}
-            {s.bonusPercent > 0 ? (
-              <p>Saldo de regalo: {s.bonusPercent}% sobre el monto solicitado.</p>
-            ) : null}
-          </div>
+          <BankTransferCard {...s}>
+            {s.bonusPercent > 0 && <p>Saldo de regalo: {s.bonusPercent}% sobre el monto solicitado.</p>}
+          </BankTransferCard>
+        </>
+      ) : data?.manualPayment ? (
+        <>
+          <p className="text-sm text-muted-foreground">El negocio verifica tu transferencia antes de abonar el saldo. Conserva tu comprobante.</p>
+          <BankTransferCard {...data.manualPayment} />
         </>
       ) : (
         <p className="text-sm text-muted-foreground">

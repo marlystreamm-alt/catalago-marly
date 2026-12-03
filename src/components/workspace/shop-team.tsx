@@ -14,7 +14,7 @@ export function ShopTeam({token,features}:{token:string;features:Features}) {
   const [issued,setIssued]=useState<{username:string;password:string}|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
-  const permitted=EDIT_FEATURES.filter(key=>features[key]&&key!=="manage_team"&&key!=="finance");
+  const permitted=EDIT_FEATURES.filter(key=>features[key]&&key!=="manage_team"&&key!=="finance"&&key!=="payment_methods");
   const refresh=async()=>setMembers(await ownerTeamLoad({data:{token}}));
   useEffect(()=>{
     void ownerTeamLoad({data:{token}}).then(setMembers).catch(e=>setError(e instanceof Error?e.message:"No se pudo cargar el equipo."));

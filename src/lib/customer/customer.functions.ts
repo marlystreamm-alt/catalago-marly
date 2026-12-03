@@ -530,6 +530,9 @@ export const customerRechargeLoad = createServerFn({ method: "POST" })
     if (ctx.shop.id)
       return {
         settings: null,
+        manualPayment: ctx.shop.features?.paymentMethods
+          ? await (await import("@/lib/recharges/shop-payment.server")).loadShopPayment(ctx.shop.id)
+          : null,
         requests: [] as import("@/lib/recharges/settings").RechargeRequest[],
       };
     const cfg = await (await import("@/lib/recharges/mail.server")).readConfig(),

@@ -1,3 +1,5 @@
+import { ShopPaymentSettings } from "@/components/recharges/shop-payment-settings";
+import { MethodsDialog } from "@/components/catalog/methods-dialog";
 import {ProtectedDeliveriesDialog} from "@/components/catalog/protected-deliveries-dialog";
 import {ShopTeam} from "@/components/workspace/shop-team";
 import {SellerLayout, type Section} from "@/components/workspace/seller-workspace";
@@ -506,7 +508,8 @@ function OwnerPanel() {
   if(can("customer_portal")&&can("customer_support"))sections.push("reports");
   if(can("finance")&&data.actorKind==="dueno")sections.push("finance");
   if(can("documents"))sections.push("documents");
-  if(can("edit_business")||(can("manage_team")&&data.actorKind==="dueno"))sections.push("settings");
+  if(can("instruction_methods"))sections.push("methods");
+  if(can("edit_business")||(data.actorKind==="dueno"&&(can("manage_team")||can("payment_methods"))))sections.push("settings");
   if(can("edit_business"))sections.push("appearance");
   if(can("catalog_manage") && (can("catalog_module")||can("menu_module")||can("directory_module")))sections.push("web-shops");
   const active=sections.includes(section)?section:"home";
@@ -1001,6 +1004,7 @@ function OwnerPanel() {
     </>}
     {active==="reports"&&<CustomerManager ownerToken={token} slug={data.business.slug} mode="reports"/>}
     {active==="finance"&&<ShopFinancePanel token={token}/>}
+    {active==="methods"&&<MethodsDialog key={data.business.id} ownerToken={token} businessName={data.business.name} embedded/>}
     {active==="documents"&&<ProtectedDeliveriesDialog ownerToken={token} embedded/>}
     {active==="settings"&&<>
       {can("edit_business")&&<form className="seller-card space-y-2" onSubmit={async e=>{
@@ -1017,6 +1021,7 @@ function OwnerPanel() {
         <label className="seller-field">Domicilio<Input name="address" maxLength={160} defaultValue={data.business.address}/></label>
         <Button size="sm">Guardar datos</Button>
       </form>}
+      {can("payment_methods")&&data.actorKind==="dueno"&&<ShopPaymentSettings key={data.business.id} token={token}/>}
       {can("manage_team")&&data.actorKind==="dueno"&&<ShopTeam token={token} features={data.features}/>}
     </>}
     {active==="appearance"&&ownerAppearance}

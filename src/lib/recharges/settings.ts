@@ -1,13 +1,18 @@
 import { z } from "zod";
+export const bankTransferDetails = z.object({
+  bank: z.string().trim().min(1).max(100),
+  holder: z.string().trim().min(1).max(150),
+  account: z.string().regex(/^\d{10,18}$/, "Escribe una cuenta o CLABE de 10 a 18 dígitos"),
+  note: z.string().max(1000).default(""),
+});
+export type BankTransferDetails = z.infer<typeof bankTransferDetails>;
+
 export const rechargeSettings = z
   .object({
     enabled: z.boolean().default(false),
     email: z.string().email(),
     senders: z.array(z.string().email()).min(1).max(10),
-    bank: z.string().trim().min(1).max(100),
-    holder: z.string().trim().min(1).max(150),
-    account: z.string().regex(/^\d{10,18}$/, "Escribe una cuenta o CLABE de 10 a 18 dígitos"),
-    note: z.string().max(1000).default(""),
+    ...bankTransferDetails.shape,
     minimum: z.number().int().min(1).max(100000).default(10),
     maximum: z.number().int().min(1).max(1000000).default(5000),
     minutes: z.number().int().min(5).max(1440).default(60),

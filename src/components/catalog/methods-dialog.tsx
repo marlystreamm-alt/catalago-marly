@@ -18,18 +18,22 @@ const blank = () => ({ name: "", instruction: "", notes: "", link: "", image: ""
 const safe = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] || c);
 const nl = (s: string) => safe(s).replace(/\n/g, "<br>");
 
-function exportHtml(items: InstructionMethod[], printable: boolean) {
-  const sections = items.map((m, i) => `
+function exportHtml(items: InstructionMethod[], printable: boolean, businessName: string) {
+  const sections = items.map((m, i) => {
+    const link = /^https?:\/\//i.test(m.link.trim()) ? m.link.trim() : "";
+    const image = /^(https?:\/\/|data:image\/(jpeg|png|gif|webp);base64,)/i.test(m.image) ? m.image : "";
+    return `
     <section class="method${i ? " page" : ""}">
       <h2>${i + 1}. ${safe(m.name)}</h2>
-      ${m.image ? `<img src="${m.image}" alt="${safe(m.name)}">` : ""}
+      ${image ? `<img src="${safe(image)}" alt="${safe(m.name)}">` : ""}
       ${m.instruction ? `<div class="instructions">${nl(m.instruction)}</div>` : ""}
-      ${m.link ? `<p><strong>Enlace:</strong> <a href="${safe(m.link)}">${safe(m.link)}</a></p>` : ""}
+      ${m.link ? `<p><strong>Enlace:</strong> ${link ? `<a href="${safe(link)}">${safe(link)}</a>` : safe(m.link)}</p>` : ""}
       ${m.notes ? `<div class="notes"><strong>Notas:</strong><br>${nl(m.notes)}</div>` : ""}
-    </section>`).join("\n");
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Métodos MA²</title><style>
+    </section>`;
+  }).join("\n");
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Métodos · ${safe(businessName)}</title><style>
     @page{size:A4;margin:15mm} body{font-family:Arial,sans-serif;color:#171717;margin:0} .head{border-bottom:2px solid #222;padding-bottom:10px;margin-bottom:18px} h1{margin:0;font-size:26px} .sub{color:#666;margin-top:5px} h2{font-size:20px;margin:0 0 12px} .method{padding:4px 0 20px} .page{${printable ? "break-before:page;" : "border-top:1px solid #ddd;padding-top:20px;"}} img{max-width:100%;max-height:360px;object-fit:contain;border-radius:10px;margin:8px 0 14px}.instructions{font-size:14px;line-height:1.55;white-space:normal}.notes{margin-top:12px;padding:10px;background:#f5f5f5;border-radius:8px;font-size:13px}a{color:#333;word-break:break-all}p{font-size:13px;line-height:1.45}
-  </style></head><body><div class="head"><h1>Métodos</h1><div class="sub">MA² · ${items.length} método${items.length === 1 ? "" : "s"} seleccionado${items.length === 1 ? "" : "s"}</div></div>${sections}</body></html>`;
+  </style></head><body><div class="head"><h1>Métodos</h1><div class="sub">${safe(businessName)} · ${items.length} método${items.length === 1 ? "" : "s"} seleccionado${items.length === 1 ? "" : "s"}</div></div>${sections}</body></html>`;
 }
 
 function downloadBlob(content: BlobPart, type: string, filename: string) {
@@ -60,7 +64,7 @@ function wrapped(ctx: CanvasRenderingContext2D, text: string, x: number, y: numb
   return yy;
 }
 
-async function exportPng(items: InstructionMethod[]) {
+async function exportPng(items: InstructionMethod[], businessName: string) {
   const width = 1240, pad = 70, contentW = width - pad * 2;
   const images = await Promise.all(items.map(async (m) => m.image ? loadImage(m.image).catch(() => null) : null));
   const measure = document.createElement("canvas").getContext("2d")!;
@@ -74,7 +78,7 @@ async function exportPng(items: InstructionMethod[]) {
   height = Math.min(Math.max(height, 800), 16000);
   const canvas = document.createElement("canvas"); canvas.width = width; canvas.height = height;
   const ctx = canvas.getContext("2d")!; ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, width, height); ctx.fillStyle = "#111111";
-  ctx.font = "700 46px Arial"; ctx.fillText("Métodos", pad, 80); ctx.font = "24px Arial"; ctx.fillStyle = "#666666"; ctx.fillText(`MA² · ${items.length} seleccionado${items.length === 1 ? "" : "s"}`, pad, 118);
+  ctx.font = "700 46px Arial"; ctx.fillText("Métodos", pad, 80); ctx.font = "24px Arial"; ctx.fillStyle = "#666666"; ctx.fillText(`${businessName} · ${items.length} seleccionado${items.length === 1 ? "" : "s"}`, pad, 118);
   let y = 180;
   for (let i = 0; i < items.length; i++) {
     const m = items[i]; ctx.fillStyle = "#111111"; ctx.font = "700 34px Arial"; y = wrapped(ctx, `${i + 1}. ${m.name}`, pad, y, contentW, 44) + 16;
@@ -86,25 +90,30 @@ async function exportPng(items: InstructionMethod[]) {
   }
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png", 0.95));
   if (!blob) throw new Error("No se pudo generar la imagen");
-  downloadBlob(blob, "image/png", `metodos-ma2-${new Date().toISOString().slice(0,10)}.png`);
+  downloadBlob(blob, "image/png", `metodos-${new Date().toISOString().slice(0,10)}.png`);
 }
 
-export function MethodsDialog({ embedded = false }: { embedded?: boolean } = {}) {
-  const code = getSavedCode();
+export function MethodsDialog({ embedded = false, ownerToken, businessName = "MA²" }: {
+  embedded?: boolean;
+  ownerToken?: string;
+  businessName?: string;
+} = {}) {
+  const code = ownerToken ? "" : getSavedCode();
+  const auth = useMemo(() => ownerToken ? { ownerToken } : { code }, [ownerToken, code]);
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [items, setItems] = useState<InstructionMethod[]>([]);
   const [selected, setSelected] = useState<string[]>([]), [editingId, setEditingId] = useState<string | null>(null), [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(blank()); const fileRef = useRef<HTMLInputElement>(null);
 
-  const refresh = useCallback(async () => { setBusy(true); try { setItems(await methodsList({ data: { code } })); } catch (e) { toast.error(friendlyServerError(e, "No se pudieron cargar los métodos")); } finally { setBusy(false); } }, [code]);
+  const refresh = useCallback(async () => { setBusy(true); try { setItems(await methodsList({ data: auth })); } catch (e) { setItems([]); setSelected([]); toast.error(friendlyServerError(e, "No se pudieron cargar los métodos")); } finally { setBusy(false); } }, [auth]);
   useEffect(() => { if (embedded || open) void refresh(); }, [embedded, open, refresh]);
   const chosen = useMemo(() => items.filter((m) => selected.includes(m.id)), [items, selected]);
   const resetForm = () => { setForm(blank()); setEditingId(null); setShowForm(false); };
   const edit = (m: InstructionMethod) => { setEditingId(m.id); setForm({ name:m.name, instruction:m.instruction, notes:m.notes, link:m.link, image:m.image, active:m.active, sortOrder:m.sortOrder }); setShowForm(true); };
-  const save = async () => { if (!form.name.trim()) return toast.error("Escribe el nombre del método"); setBusy(true); try { await methodsSave({ data: { code, id: editingId || undefined, method: { ...form, name: form.name.trim(), sortOrder: Number(form.sortOrder) || 0 } } }); toast.success(editingId ? "Método actualizado" : "Método agregado"); resetForm(); await refresh(); } catch(e) { toast.error(friendlyServerError(e, "No se pudo guardar")); } finally { setBusy(false); } };
-  const remove = async (m: InstructionMethod) => { if (!confirm(`¿Eliminar el método “${m.name}”?`)) return; try { await methodsDelete({ data: { code, id:m.id } }); setSelected((s)=>s.filter((id)=>id!==m.id)); await refresh(); toast.success("Método eliminado"); } catch(e){ toast.error(friendlyServerError(e,"No se pudo eliminar")); } };
+  const save = async () => { if (!form.name.trim()) return toast.error("Escribe el nombre del método"); setBusy(true); try { await methodsSave({ data: { ...auth, id: editingId || undefined, method: { ...form, name: form.name.trim(), sortOrder: Number(form.sortOrder) || 0 } } }); toast.success(editingId ? "Método actualizado" : "Método agregado"); resetForm(); await refresh(); } catch(e) { toast.error(friendlyServerError(e, "No se pudo guardar")); } finally { setBusy(false); } };
+  const remove = async (m: InstructionMethod) => { if (!confirm(`¿Eliminar el método “${m.name}”?`)) return; try { await methodsDelete({ data: { ...auth, id:m.id } }); setSelected((s)=>s.filter((id)=>id!==m.id)); await refresh(); toast.success("Método eliminado"); } catch(e){ toast.error(friendlyServerError(e,"No se pudo eliminar")); } };
   const requireChosen = () => { if (!chosen.length) { toast.error("Selecciona por lo menos un método"); return false; } return true; };
-  const exportDoc = () => { if (!requireChosen()) return; downloadBlob(exportHtml(chosen, false), "application/msword;charset=utf-8", `metodos-ma2-${new Date().toISOString().slice(0,10)}.doc`); toast.success("Documento generado"); };
-  const exportPdf = () => { if (!requireChosen()) return; const win = window.open("", "_blank"); if (!win) return toast.error("Permite ventanas emergentes para exportar PDF"); win.document.write(exportHtml(chosen, true)); win.document.close(); setTimeout(()=>{ win.focus(); win.print(); }, 450); };
+  const exportDoc = () => { if (!requireChosen()) return; downloadBlob(exportHtml(chosen, false, businessName), "application/msword;charset=utf-8", `metodos-${new Date().toISOString().slice(0,10)}.doc`); toast.success("Documento generado"); };
+  const exportPdf = () => { if (!requireChosen()) return; const win = window.open("", "_blank"); if (!win) return toast.error("Permite ventanas emergentes para exportar PDF"); win.document.write(exportHtml(chosen, true, businessName)); win.document.close(); setTimeout(()=>{ win.focus(); win.print(); }, 450); };
 
   const contents = <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
@@ -135,7 +144,7 @@ export function MethodsDialog({ embedded = false }: { embedded?: boolean } = {})
         </div>)}</div>
       </section>
 
-      <section className="rounded-2xl border bg-muted/20 p-3"><p className="mb-2 text-sm font-semibold">Exportar seleccionados</p><div className="grid grid-cols-3 gap-2"><Button variant="outline" onClick={exportDoc}><FileText className="size-4"/>Documento</Button><Button variant="outline" onClick={exportPdf}><Printer className="size-4"/>PDF</Button><Button variant="outline" onClick={()=>{if(requireChosen())void exportPng(chosen).then(()=>toast.success("Imagen generada")).catch(e=>toast.error(e instanceof Error?e.message:"No se pudo exportar"))}}><FileImage className="size-4"/>Imagen</Button></div><p className="mt-2 text-xs text-muted-foreground">Si marcas 3 métodos, los 3 salen juntos en el mismo archivo.</p></section>
+      <section className="rounded-2xl border bg-muted/20 p-3"><p className="mb-2 text-sm font-semibold">Exportar seleccionados</p><div className="grid grid-cols-3 gap-2"><Button variant="outline" onClick={exportDoc}><FileText className="size-4"/>Documento</Button><Button variant="outline" onClick={exportPdf}><Printer className="size-4"/>PDF</Button><Button variant="outline" onClick={()=>{if(requireChosen())void exportPng(chosen, businessName).then(()=>toast.success("Imagen generada")).catch(e=>toast.error(e instanceof Error?e.message:"No se pudo exportar"))}}><FileImage className="size-4"/>Imagen</Button></div><p className="mt-2 text-xs text-muted-foreground">Si marcas 3 métodos, los 3 salen juntos en el mismo archivo.</p></section>
     </div>;
   if (embedded) return <section className="seller-card" aria-label="Métodos">{contents}</section>;
   return <Dialog open={open} onOpenChange={value => { setOpen(value); if (!value) resetForm(); }}>
