@@ -19,6 +19,15 @@ export const EDIT_FEATURES = [
   "toggle_items",
   "edit_business",
   "per_item_whatsapp",
+  "catalog_manage",
+  "catalog_module",
+  "menu_module",
+  "directory_module",
+  "customer_portal",
+  "customer_support",
+  "customer_requests",
+  "customer_wallet",
+  "manage_team",
   "finance",
   "stock_manager",
   "stock_add",
@@ -28,6 +37,7 @@ export const EDIT_FEATURES = [
   "stock_view_password",
   "stock_export",
   "protected_deliveries",
+  "documents",
   "notices",
   "commercial_fields",
 ] as const;
@@ -52,6 +62,15 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   toggle_items: "Activar/desactivar productos",
   edit_business: "Cambiar datos del negocio",
   per_item_whatsapp: "WhatsApp individual por tarjeta",
+  catalog_manage: "Administrar secciones comerciales",
+  catalog_module: "Catálogo digital",
+  menu_module: "Menú digital",
+  directory_module: "Directorio",
+  customer_portal: "Portal y fichas de clientes",
+  customer_support: "Reportes de clientes",
+  customer_requests: "Solicitudes de clientes",
+  customer_wallet: "Abonos manuales",
+  manage_team: "Administrar colaboradores",
   finance: "Finanzas",
   stock_manager: "Gestor de stock",
   stock_add: "Stock: agregar registros",
@@ -60,7 +79,8 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   stock_assign: "Stock: asignar / entregar",
   stock_view_password: "Stock: ver contraseñas",
   stock_export: "Stock: exportar respaldo",
-  protected_deliveries: "Entregas protegidas",
+  protected_deliveries: "Entregas protegidas desde Stock",
+  documents: "Bóveda de documentos",
   notices: "Avisos en su espacio",
   commercial_fields: "Datos comerciales (días, horario, domicilio y pagos)",
 };
@@ -80,6 +100,15 @@ export const DEFAULT_FEATURES: Features = {
   toggle_items: false,
   edit_business: false,
   per_item_whatsapp: false,
+  catalog_manage: true,
+  catalog_module: true,
+  menu_module: true,
+  directory_module: true,
+  customer_portal: false,
+  customer_support: false,
+  customer_requests: false,
+  customer_wallet: false,
+  manage_team: false,
   finance: true,
   stock_manager: false,
   stock_add: false,
@@ -89,9 +118,39 @@ export const DEFAULT_FEATURES: Features = {
   stock_view_password: false,
   stock_export: false,
   protected_deliveries: false,
+  documents: false,
   notices: false,
   commercial_fields: false,
 };
+
+export function resolveShopFeatures(raw: unknown, strict = false): Features {
+  const source = raw && typeof raw === "object" ? raw as Record<string,unknown> : {};
+  const result = {...DEFAULT_FEATURES};
+  if (!strict) {
+    for (const key of ["customer_portal","customer_support","customer_requests","customer_wallet"] as const)
+      result[key] = source.stock_manager === true;
+  }
+  for (const key of Object.keys(result) as FeatureKey[]) {
+    const value = source[key];
+    if (typeof value === "boolean") result[key] = value;
+    else if (strict) result[key] = false;
+  }
+  return result;
+}
+
+export const COMMERCIAL_FEATURES = [
+  "customer_portal","customer_support","customer_requests","customer_wallet","finance","stock_manager",
+  "stock_add","stock_edit","stock_delete","stock_assign","stock_view_password","stock_export","protected_deliveries","documents",
+] as const;
+
+export function effectiveCollaboratorFeatures(shop: Features, approved: unknown): Features {
+  const selected = resolveShopFeatures(approved, true);
+  for (const key of EDIT_FEATURES) selected[key] = shop[key] && selected[key];
+  for (const key of VIEW_FEATURES) selected[key] = shop[key] && selected[key];
+  selected.manage_team = false;
+  selected.finance = false;
+  return selected;
+}
 
 export type MenuBusiness = {
   appearance?: Appearance;
@@ -99,6 +158,9 @@ export type MenuBusiness = {
   slug: string;
   name: string;
   ownerName: string;
+  ownerEmail?: string;
+  strictModules?: boolean;
+  serviceKind?: "store" | "catalog" | "menu" | "directory" | null;
   whatsapp: string;
   address: string;
   notes: string;
@@ -286,6 +348,12 @@ export const emptyBusiness = (): Omit<MenuBusiness, "id"> => ({
   suspensionMessage: "Servicio no disponible. Contacta al administrador.",
   multiAdmin: false,
 });
+
+export function shopAllowsSpace(business: Pick<MenuBusiness,"serviceKind"|"strictModules"|"features">, kind: MenuSpace["kind"]) {
+  if (business.serviceKind && business.serviceKind !== "store") return kind === business.serviceKind;
+  if (!business.strictModules) return true;
+  return kind !== "marketplace" && business.features[`${kind}_module`];
+}
 
 /** Estado comercial. La fecha de vencimiento conserva un día completo de prórroga. */
 export type BusinessStatus = "activo" | "prorroga" | "apagado" | "vencido";

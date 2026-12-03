@@ -16,6 +16,7 @@ export type Database = {
           id: string;
           last_used_at: string;
           revoked_at: string | null;
+          owner_business_id: string | null;
           token_hash: string;
           user_agent: string;
         };
@@ -26,6 +27,7 @@ export type Database = {
           id?: string;
           last_used_at?: string;
           revoked_at?: string | null;
+          owner_business_id?: string | null;
           token_hash: string;
           user_agent?: string;
         };
@@ -36,6 +38,7 @@ export type Database = {
           id?: string;
           last_used_at?: string;
           revoked_at?: string | null;
+          owner_business_id?: string | null;
           token_hash?: string;
           user_agent?: string;
         };

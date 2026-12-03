@@ -9,10 +9,10 @@ async function context(data: z.infer<typeof auth>) {
   const s = await import("@/lib/workspace/operations.server");
   if (data.ownerToken) {
     const c = await (await import("./customer.server")).customerOwner(data.ownerToken);
-    return { business: c.business.id as string | null, s };
+    return { business: c.business.id as string | null, features:c.business.features, s };
   }
   await (await import("@/lib/notify/notify.server")).requireAdminCode(data.code || "");
-  return { business: null as string | null, s };
+  return { business: null as string | null, features:null, s };
 }
 async function account(ctx: Awaited<ReturnType<typeof context>>, id: string) {
   let q = ctx.s.opsDB().from("ma2_customer_accounts").select("*").eq("id", id);
@@ -68,7 +68,8 @@ export const customerManageLoad = createServerFn({ method: "POST" })
         .filter(
           (r) =>
             ids.includes(r.data.clientId) &&
-            ["reports", "questions", "requests"].includes(r.module),
+            ["reports", "questions", "requests"].includes(r.module) &&
+            (!ctx.features || (r.module==="requests" ? ctx.features.customer_requests : ctx.features.customer_support)),
         )
         .map((r) => ({
           id: r.id,
@@ -158,6 +159,7 @@ export const customerManageCredit = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const ctx = await context(data),
       a = await account(ctx, data.accountId);
+    if(ctx.features&&!ctx.features.customer_wallet)throw new Error("Los abonos manuales no están autorizados.");
     const r = await ctx.s.opsDB().rpc("ma2_wallet_post", {
       p_client: a.client_id,
       p_amount: Math.round(data.amount * 100),
@@ -271,6 +273,8 @@ export const customerManageReply = createServerFn({ method: "POST" })
     if (a.error || !a.data || r.version !== data.version)
       throw new Error("Solicitud no disponible o modificada");
 
+    if(ctx.features && !(r.module==="requests" ? ctx.features.customer_requests : ctx.features.customer_support))
+      throw new Error("Este módulo no está autorizado.");
     let temporaryAccess: { link: string; accessPassword: string; expiresAt: string } | undefined;
     let reply = data.reply.trim();
     if (data.temporaryReplacement) {

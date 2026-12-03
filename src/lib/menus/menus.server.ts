@@ -1,10 +1,12 @@
 import { normalizeAppearance } from '@/lib/appearance/theme';
 /** Acceso a datos de los catálogos de clientes (solo servidor). */
 import {
-  DEFAULT_FEATURES,
+  resolveShopFeatures,
+  COMMERCIAL_FEATURES,
+  effectiveCollaboratorFeatures,
   businessStatus,
+  shopAllowsSpace,
   type FeatureKey,
-  type Features,
   type MenuBackup,
   type MenuBackupVersion,
   type MenuBusiness,
@@ -24,23 +26,18 @@ const str = (v: unknown, d = "") => (typeof v === "string" ? v : d);
 const num = (v: unknown, d = 0) => (typeof v === "number" ? v : Number(v ?? d) || d);
 const bool = (v: unknown, d = true) => (typeof v === "boolean" ? v : d);
 
-export function parseFeatures(v: unknown): Features {
-  const out = { ...DEFAULT_FEATURES };
-  if (v && typeof v === "object") {
-    for (const key of Object.keys(out) as FeatureKey[]) {
-      const raw = (v as Record<string, unknown>)[key];
-      if (typeof raw === "boolean") out[key] = raw;
-    }
-  }
-  return out;
-}
-
 export function rowToBusiness(row: Row): MenuBusiness {
+  const serviceKind=(row["service_kind"] as MenuBusiness["serviceKind"])??null;
+  const features=resolveShopFeatures(row["features"],row["strict_modules"]===true);
+  if(serviceKind && serviceKind!=="store") for (const key of COMMERCIAL_FEATURES) features[key]=false;
   return {
     id: str(row["id"]),
     slug: str(row["slug"]),
     name: str(row["name"]),
     ownerName: str(row["owner_name"]),
+    ownerEmail: str(row["owner_email"]),
+    strictModules: bool(row["strict_modules"], false),
+    serviceKind,
     whatsapp: str(row["whatsapp"]),
     address: str(row["address"]),
     notes: str(row["notes"]),
@@ -49,7 +46,7 @@ export function rowToBusiness(row: Row): MenuBusiness {
     logoUrl: str(row["logo_url"]),
     appearance: normalizeAppearance(row["appearance"]),
     expiresOn: row["expires_on"] ? str(row["expires_on"]) : null,
-    features: parseFeatures(row["features"]),
+    features,
     hasAccess: Boolean(str(row["access_hash"])),
     accessUsername: str(row["access_username"]),
     accessTemp: bool(row["access_temp"], true),
@@ -201,13 +198,13 @@ export async function loadPublicMenu(slug: string) {
     .eq("business_id", business.id)
     .eq("hidden", false)
     .order("sort_index", { ascending: true });
-  const visibleSpaces = (visibleSpaceRows ?? []).map((r) => rowToSpace(r as Row));
-  if (!matchedSpaceSlug && (!selectedSpace || selectedSpace.hidden)) selectedSpace = visibleSpaces[0] ?? null;
-  if (status === "apagado" || status === "vencido" || !selectedSpace || selectedSpace.hidden || !visibleSpaces.length) {
+  const visibleSpaces = (visibleSpaceRows ?? []).map((r) => rowToSpace(r as Row)).filter(s=>shopAllowsSpace(business,s.kind));
+  if (!matchedSpaceSlug && (!selectedSpace || selectedSpace.hidden || !shopAllowsSpace(business,selectedSpace.kind))) selectedSpace = visibleSpaces[0] ?? null;
+  if ((business.strictModules && business.accessSuspended) || status === "apagado" || status === "vencido" || !selectedSpace || selectedSpace.hidden || !shopAllowsSpace(business,selectedSpace.kind) || !visibleSpaces.length) {
     return {
       unavailable: true as const,
       status,
-      business: { name: business.name, ownerName: business.ownerName, whatsapp: business.whatsapp, suspensionMessage: business.suspensionMessage },
+      business: { name: business.name, ownerName: "", whatsapp: business.features.show_whatsapp ? business.whatsapp : "", suspensionMessage: business.suspensionMessage },
       space: selectedSpace,
     };
   }
@@ -221,7 +218,7 @@ export async function loadPublicMenu(slug: string) {
   return {
     unavailable: false as const,
     business: {
-      ...business, notes: "", address: f.show_address ? business.address : "", whatsapp: f.show_whatsapp ? business.whatsapp : "",
+      ...business, notes: "", ownerEmail: "", ownerName: business.strictModules ? "" : business.ownerName, accessUsername: "", address: f.show_address ? business.address : "", whatsapp: f.show_whatsapp ? business.whatsapp : "",
       accessTemp: false, accessSuspended: false, accessUpdatedAt: null, hasAccess: false,
     },
     spaces: visibleSpaces,
@@ -293,49 +290,50 @@ async function sign(payload: string) {
 /** Token firmado con el id del negocio y quién entró; el navegador nunca decide la sesión. */
 export async function makeOwnerToken(businessId: string, actorName = "Dueño") {
   const clean = actorName.replace(/[~.]/g, " ").trim() || "Dueño";
-  const payload = `${businessId}~${encodeURIComponent(clean)}~${Date.now() + 1000 * 60 * 60 * 24 * 30}`;
+  const payload = `${businessId}~${encodeURIComponent(clean)}~${Date.now() + 1000 * 60 * 60 * 24 * 30}~${crypto.randomUUID()}`;
   const token = `${payload}.${await sign(payload)}`;
   const { createServerSession } = await import("@/lib/sessions.server");
-  await createServerSession(clean, { token, hours: 24 * 30 });
+  await createServerSession(clean, { token, hours: 24 * 30, ownerBusinessId: businessId });
   return token;
 }
 
 export async function readOwnerToken(
   token: string,
-): Promise<{ id: string; actor: string; kind: "dueno" | "equipo"; adminId: string }> {
+): Promise<{ id: string; actor: string; kind: "dueno" | "equipo"; adminId: string; createdAt: string }> {
   const raw = token ?? "";
   const cut = raw.lastIndexOf(".");
   if (cut < 1) throw new Error("Sesión no válida, vuelve a entrar");
   const payload = raw.slice(0, cut);
   const sig = raw.slice(cut + 1);
   if ((await sign(payload)) !== sig) throw new Error("Sesión no válida, vuelve a entrar");
+  const [id, encodedActor, expiry, nonce] = payload.split("~");
+  if (!/^[0-9a-f-]{36}$/i.test(id || "") || !nonce || !Number.isFinite(Number(expiry)) || Number(expiry) <= Date.now())
+    throw new Error("Tu sesión terminó, vuelve a entrar");
   const { requireServerSession } = await import("@/lib/sessions.server");
-  await requireServerSession(raw);
-  const parts = payload.split("~");
-  const id = parts[0] ?? "";
-  const actor = parts.length === 3 ? decodeURIComponent(parts[1] ?? "") : "Dueño";
-  const exp = parts.length === 3 ? parts[2] : payload.split(".")[1];
-  if (!id || Number(exp) < Date.now()) throw new Error("Tu sesión expiró, vuelve a entrar");
+  const session = await requireServerSession(raw, id);
+  const actor = decodeURIComponent(encodedActor || "");
   const kind = actor.startsWith("equipo:") ? "equipo" : "dueno";
   const rest = actor.replace(/^(equipo|dueno):/, "");
   const [adminId = "", ...nameParts] = kind === "equipo" ? rest.split(":") : ["", rest];
   const name = kind === "equipo" ? nameParts.join(":") : rest;
-  return { id, actor: name || "Dueño", kind, adminId };
+  return { id, actor: name || "Dueño", kind, adminId, createdAt: session.createdAt };
 }
 
 export async function ownerLogout(token: string) {
+  await readOwnerToken(token);
   const { revokeServerSession } = await import("@/lib/sessions.server");
   await revokeServerSession(token);
 }
 
 /** Carga el negocio del dueño validando token, estado y vencimiento. */
-export async function requireOwnerCtx(token: string): Promise<{
+export async function requireOwnerCtx(token: string, allowTemporary = false): Promise<{
   business: MenuBusiness;
   actor: string;
   kind: "dueno" | "equipo";
   adminId: string;
+  mustChange: boolean;
 }> {
-  const { id, actor, kind, adminId } = await readOwnerToken(token);
+  const { id, actor, kind, adminId, createdAt } = await readOwnerToken(token);
   const db = await admin();
   const { data } = await db.from("menu_businesses").select("*").eq("id", id).maybeSingle();
   if (!data) throw new Error("Negocio no encontrado");
@@ -344,18 +342,29 @@ export async function requireOwnerCtx(token: string): Promise<{
   const status = businessStatus(business);
   if (status === "apagado") throw new Error("Tu catálogo está apagado");
   if (status === "vencido") throw new Error("Tu acceso venció");
+  let mustChange = business.accessTemp;
+  if (kind === "dueno" && (!business.hasAccess || (business.accessUpdatedAt && Date.parse(createdAt) < Date.parse(business.accessUpdatedAt))))
+    throw new Error("Tu acceso cambió. Vuelve a entrar.");
   if (kind === "equipo") {
     if (!business.multiAdmin) throw new Error("Tu acceso está suspendido");
-    const { data: row } = await db
+    const {opsDB}=await import("@/lib/workspace/operations.server");
+    const { data: row } = await opsDB()
       .from("menu_admins")
-      .select("suspended")
+      .select("suspended,access_temp,delegated_features,credentials_issued_at")
       .eq("id", adminId)
       .eq("business_id", business.id)
       .maybeSingle();
     if (!row || bool((row as Row)["suspended"], false))
       throw new Error("Tu acceso está suspendido");
+    if(row.credentials_issued_at && Date.parse(createdAt)<Date.parse(row.credentials_issued_at))
+      throw new Error("Tu acceso cambió. Vuelve a entrar.");
+    mustChange = row.access_temp === true;
+    if (business.strictModules || row.delegated_features)
+      business.features = effectiveCollaboratorFeatures(business.features,row.delegated_features);
+
   }
-  return { business, actor, kind, adminId };
+  if (mustChange && !allowTemporary) throw new Error("Establece tu contraseña antes de abrir los módulos.");
+  return { business, actor, kind, adminId, mustChange };
 }
 
 export async function requireOwner(token: string): Promise<MenuBusiness> {
@@ -416,6 +425,9 @@ export async function ownerLogin(username: string, password: string) {
     }
   }
 
+  if (matched && temp && !adminId && business.strictModules && business.accessUpdatedAt &&
+    Date.now()-Date.parse(business.accessUpdatedAt)>86400000)
+    throw new Error("La clave temporal venció. Solicita otra a la administradora.");
   if (!matched) {
     if (helperName === undefined && (!hash || !salt)) throw new Error("Este negocio todavía no tiene contraseña asignada");
     throw new Error("Usuario o contraseña incorrectos");

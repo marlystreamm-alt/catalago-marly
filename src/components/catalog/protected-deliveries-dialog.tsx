@@ -74,7 +74,7 @@ async function fileToDataUrl(file: File) {
   });
 }
 
-export function ProtectedDeliveriesDialog({embedded=false}:{embedded?:boolean}={}) {
+export function ProtectedDeliveriesDialog({embedded=false,ownerToken}:{embedded?:boolean;ownerToken?:string}={}) {
   const [open, setOpen] = useState(embedded);
   const [busy, setBusy] = useState(false);
   const [items, setItems] = useState<ProtectedDelivery[]>([]);
@@ -109,12 +109,13 @@ export function ProtectedDeliveriesDialog({embedded=false}:{embedded?:boolean}={
   const [editMaxViews, setEditMaxViews] = useState("0");
   const [editImages, setEditImages] = useState<string[]>([]);
   const [editAttachment, setEditAttachment] = useState<DeliveryAttachment | null>(null);
-  const code = getSavedCode();
+  const code = ownerToken ? "" : getSavedCode();
+  const credentials=ownerToken?{ownerToken}:{code};
 
   const refresh = useCallback(async () => {
     setBusy(true);
     try {
-      const [list, cfg] = await Promise.all([deliveriesList({ data: { code } }), deliveriesSaleConfig({ data: { code } })]);
+      const [list, cfg] = await Promise.all([deliveriesList({ data: ownerToken ? {ownerToken} : {code} }), ownerToken ? Promise.resolve({enabled:false}) : deliveriesSaleConfig({ data: { code } })]);
       setItems(list);
       setSaleEnabled(cfg.enabled);
     } catch (e) {
@@ -122,7 +123,7 @@ export function ProtectedDeliveriesDialog({embedded=false}:{embedded?:boolean}={
     } finally {
       setBusy(false);
     }
-  }, [code]);
+  }, [code,ownerToken]);
 
   useEffect(() => { if (open) void refresh(); }, [open, refresh]);
 
@@ -152,7 +153,7 @@ export function ProtectedDeliveriesDialog({embedded=false}:{embedded?:boolean}={
     setBusy(true);
     try {
       const res = await deliveriesCreate({ data: {
-        code, platform, client, whatsapp, username, password, link, panelUsername, panelPassword, accessPassword: protectWithPassword ? accessPassword : "", platformMessage, passwordMessage, notes, images,
+        ...credentials, platform, client, whatsapp, username, password, link, panelUsername, panelPassword, accessPassword: protectWithPassword ? accessPassword : "", platformMessage, passwordMessage, notes, images,
         attachment, expiresAt: durationToIso(duration, unit), maxViews: Number(maxViews) > 0 ? Number(maxViews) : null,
       } });
       setItems((p) => [res.delivery, ...p]);
@@ -164,7 +165,7 @@ export function ProtectedDeliveriesDialog({embedded=false}:{embedded?:boolean}={
   };
 
   const linkFor = async (d: ProtectedDelivery, markWhatsapp = false) => {
-    const res = await deliveriesGetLinkToken({ data: { code, id: d.id, markWhatsapp } });
+    const res = await deliveriesGetLinkToken({ data: { ...credentials, id: d.id, markWhatsapp } });
     return { ...res, link: `${window.location.origin}/e/${d.id}?t=${encodeURIComponent(res.token)}` };
   };
   const copyPlatformDelivery = async (d: ProtectedDelivery) => {
@@ -191,7 +192,7 @@ export function ProtectedDeliveriesDialog({embedded=false}:{embedded?:boolean}={
 
   const patch = async (d: ProtectedDelivery, change: { status?: "active" | "suspended" | "revoked"; expiresAt?: string; maxViews?: number | null; images?: string[] }) => {
     try {
-      const saved = await deliveriesPatch({ data: { code, id: d.id, ...change } });
+      const saved = await deliveriesPatch({ data: { ...credentials, id: d.id, ...change } });
       setItems((p) => p.map((x) => x.id === d.id ? saved : x));
       return saved;
     } catch (e) { toast.error(errText(e)); return null; }
@@ -200,7 +201,7 @@ export function ProtectedDeliveriesDialog({embedded=false}:{embedded?:boolean}={
   const openEdit = async (d: ProtectedDelivery) => {
     setEditId(d.id); setEditDetail(null); setEditLoading(true);
     try {
-      const detail = await deliveriesGetAdminDetails({ data: { code, id: d.id } });
+      const detail = await deliveriesGetAdminDetails({ data: { ...credentials, id: d.id } });
       setEditDetail(detail);
       setEditExpires(toLocalDateTime(detail.expiresAt));
       setEditMaxViews(detail.maxViews === null ? "0" : String(detail.maxViews));
@@ -218,7 +219,7 @@ export function ProtectedDeliveriesDialog({embedded=false}:{embedded?:boolean}={
     setBusy(true);
     try {
       const saved = await deliveriesPatch({ data: {
-        code, id: d.id, platform: editDetail.platform, client: editDetail.client, whatsapp: editDetail.whatsapp, username: editDetail.username,
+        ...credentials, id: d.id, platform: editDetail.platform, client: editDetail.client, whatsapp: editDetail.whatsapp, username: editDetail.username,
         password: editDetail.password, link: editDetail.link, panelUsername: editDetail.panelUsername ?? "", panelPassword: editDetail.panelPassword ?? "", accessPassword: editDetail.accessPassword, platformMessage: editDetail.platformMessage ?? "", passwordMessage: editDetail.passwordMessage ?? "",
         notes: editDetail.notes, images: editImages, attachment: editAttachment, expiresAt: new Date(editExpires).toISOString(), maxViews: Number(editMaxViews) > 0 ? Number(editMaxViews) : null, status: d.status,
       } });
@@ -233,9 +234,9 @@ export function ProtectedDeliveriesDialog({embedded=false}:{embedded?:boolean}={
     <ToolFrame embedded={embedded} open={open} onOpenChange={setOpen} trigger={<Button variant="outline" size="sm" className="rounded-xl"><ShieldCheck className="mr-1.5 size-4" /> Entregas protegidas</Button>} className="max-h-[90vh] w-[calc(100vw-1rem)] max-w-3xl overflow-y-auto rounded-3xl">
         <DialogHeader><DialogTitle>Entregas protegidas</DialogTitle><DialogDescription>Protege el documento completo, controla accesos, vigencia y fotografías.</DialogDescription></DialogHeader>
 
-        <section className="rounded-2xl border border-border bg-muted/30 p-3">
+        {!ownerToken&&<section className="rounded-2xl border border-border bg-muted/30 p-3">
           <div className="flex items-center gap-3"><div className="min-w-0 flex-1"><p className="text-sm font-semibold">Disponible para vender</p><p className="text-xs text-muted-foreground">Tu uso como administradora siempre permanece disponible.</p></div><Switch checked={saleEnabled} onCheckedChange={async (enabled) => { try { const r = await deliveriesSaleConfig({ data: { code, enabled } }); setSaleEnabled(r.enabled); toast.success(enabled ? "Función habilitada para venta" : "Función retirada de venta"); } catch (e) { toast.error(errText(e)); } }} /></div>
-        </section>
+        </section>}
 
         <div className="flex gap-2"><Button size="sm" className="rounded-xl" onClick={() => setShowForm((v) => !v)}><Plus className="mr-1 size-4" /> Nueva entrega</Button><Button size="sm" variant="outline" className="rounded-xl" onClick={() => void refresh()} disabled={busy}>{busy ? <Loader2 className="mr-1 size-4 animate-spin" /> : null} Actualizar</Button></div>
 
@@ -289,7 +290,7 @@ export function ProtectedDeliveriesDialog({embedded=false}:{embedded?:boolean}={
         {history ? <section className="rounded-2xl border border-primary/30 bg-primary/5 p-3"><div className="mb-2 flex items-center gap-2"><History className="size-4" /><p className="min-w-0 flex-1 truncate text-sm font-semibold">Historial · {history.platform}</p><Button size="sm" variant="ghost" onClick={() => setHistoryId(null)}>Cerrar</Button></div><ul className="max-h-52 space-y-1 overflow-y-auto text-xs">{[...history.history].reverse().map((h, i) => <li key={`${h.at}-${i}`} className="rounded-lg bg-background/80 px-2 py-1.5"><b>{fmt(h.at)}</b> · {h.detail}</li>)}</ul></section> : null}
 
         {items.length === 0 && !busy ? <p className="rounded-2xl border border-dashed p-5 text-center text-sm text-muted-foreground">Todavía no tienes entregas protegidas.</p> : null}
-        <ul className="space-y-2">{items.map((d) => { const state = stateOf(d); return <li key={d.id} className="rounded-2xl border border-border p-3"><div className="flex items-start gap-2"><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{d.platform}{d.client ? ` · ${d.client}` : ""}</p><p className="text-xs text-muted-foreground">{d.viewCount} acceso{d.viewCount === 1 ? "" : "s"} · {d.maxViews === null ? "sin límite" : `límite ${d.maxViews}`} · vence {fmt(d.expiresAt)}{d.imageCount ? ` · ${d.imageCount} foto${d.imageCount === 1 ? "" : "s"}` : ""}</p></div><Badge variant={state === "Activa" ? "default" : "secondary"}>{state}</Badge></div><div className="mt-2 flex flex-wrap gap-1.5"><Button size="sm" variant="outline" onClick={() => void copyPlatformDelivery(d)}><Link2 className="mr-1 size-3.5" />Plataforma</Button><Button size="sm" variant="outline" onClick={() => void sendWhatsappPassword(d)}><MessageCircle className="mr-1 size-3.5" />Contraseña WhatsApp</Button><Button size="sm" variant="outline" onClick={() => setHistoryId(d.id)}><Eye className="mr-1 size-3.5" />Historial</Button><Button size="sm" variant="outline" onClick={() => void openEdit(d)}><Pencil className="mr-1 size-3.5" />Editar</Button>{d.status === "active" ? <Button size="sm" variant="outline" onClick={() => void patch(d, { status: "suspended" })}>Suspender</Button> : d.status === "suspended" ? <Button size="sm" variant="outline" onClick={() => void patch(d, { status: "active" })}>Reactivar</Button> : null}{d.status !== "revoked" ? <Button size="sm" variant="outline" onClick={() => void patch(d, { status: "revoked" })}>Revocar</Button> : null}<Button size="sm" variant="ghost" className="text-destructive" onClick={async () => { if (!confirm("¿Eliminar definitivamente esta entrega y su historial?")) return; try { await deliveriesDelete({ data: { code, id: d.id } }); setItems((p) => p.filter((x) => x.id !== d.id)); } catch (e) { toast.error(errText(e)); } }}><Trash2 className="size-3.5" /></Button></div></li>; })}</ul>
+        <ul className="space-y-2">{items.map((d) => { const state = stateOf(d); return <li key={d.id} className="rounded-2xl border border-border p-3"><div className="flex items-start gap-2"><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{d.platform}{d.client ? ` · ${d.client}` : ""}</p><p className="text-xs text-muted-foreground">{d.viewCount} acceso{d.viewCount === 1 ? "" : "s"} · {d.maxViews === null ? "sin límite" : `límite ${d.maxViews}`} · vence {fmt(d.expiresAt)}{d.imageCount ? ` · ${d.imageCount} foto${d.imageCount === 1 ? "" : "s"}` : ""}</p></div><Badge variant={state === "Activa" ? "default" : "secondary"}>{state}</Badge></div><div className="mt-2 flex flex-wrap gap-1.5"><Button size="sm" variant="outline" onClick={() => void copyPlatformDelivery(d)}><Link2 className="mr-1 size-3.5" />Plataforma</Button><Button size="sm" variant="outline" onClick={() => void sendWhatsappPassword(d)}><MessageCircle className="mr-1 size-3.5" />Contraseña WhatsApp</Button><Button size="sm" variant="outline" onClick={() => setHistoryId(d.id)}><Eye className="mr-1 size-3.5" />Historial</Button><Button size="sm" variant="outline" onClick={() => void openEdit(d)}><Pencil className="mr-1 size-3.5" />Editar</Button>{d.status === "active" ? <Button size="sm" variant="outline" onClick={() => void patch(d, { status: "suspended" })}>Suspender</Button> : d.status === "suspended" ? <Button size="sm" variant="outline" onClick={() => void patch(d, { status: "active" })}>Reactivar</Button> : null}{d.status !== "revoked" ? <Button size="sm" variant="outline" onClick={() => void patch(d, { status: "revoked" })}>Revocar</Button> : null}{!ownerToken&&<Button size="sm" variant="ghost" className="text-destructive" onClick={async () => { if (!confirm("¿Eliminar definitivamente esta entrega y su historial?")) return; try { await deliveriesDelete({ data: { ...credentials, id: d.id } }); setItems((p) => p.filter((x) => x.id !== d.id)); } catch (e) { toast.error(errText(e)); } }}><Trash2 className="size-3.5" /></Button>}</div></li>; })}</ul>
     </ToolFrame>
   );
 }

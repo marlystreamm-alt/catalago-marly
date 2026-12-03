@@ -104,7 +104,7 @@ export const customerSignIn = createServerFn({ method: "POST" })
       throw new Error("Correo o contraseña incorrectos");
     }
     const client=await s.readRecord(a.client_id);
-    if(client.module!=="clients"||client.status!=="active")throw new Error("Correo o contraseña incorrectos");
+    if(client.module!=="clients"||client.status!=="active"||(store.id ? client.data.shopId!==store.id : Boolean(client.data.shopId&&client.data.shopId!=="main")))throw new Error("Correo o contraseña incorrectos");
     if (attemptKey) {
       const cleared = await s.opsDB().from("ma2_customer_limits")
         .update({ attempts: 0 }).eq("key", attemptKey);
@@ -171,6 +171,7 @@ async function readCustomerDashboard(ctx: Awaited<ReturnType<typeof import("./cu
           ((r.data.clientId === ctx.client.id &&
             ["reports", "questions", "requests", "documents", "codes"].includes(r.module)) ||
             (!ctx.shop.id && ["notices", "faq"].includes(r.module) && r.status === "active")) &&
+          (!ctx.shop.features || (r.module==="requests" ? ctx.shop.features.requests : ["reports","questions"].includes(r.module) ? ctx.shop.features.reports : false)) &&
           (!r.data.expiresAt || Date.parse(r.data.expiresAt) > now) &&
           (!["documents", "codes"].includes(r.module) || r.status === "active"),
       )
@@ -228,6 +229,7 @@ export const customerProducts = createServerFn({ method: "POST" })
       .neq("password_cipher", "")
       .order("created_at", { ascending: true })
       .limit(1000);
+    if (ctx.shop.features && !ctx.shop.features.stock) return [];
     q = ctx.shop.id ? q.eq("business_id", ctx.shop.id).gt("sale_price",0) : q.is("business_id", null);
     const r = await q;
     if (r.error) throw new Error("No se pudo cargar la tienda");
@@ -280,6 +282,7 @@ export const customerBuy = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const ctx = await (await server()).customerContext(data.slug),
       s = await ops();
+    if (ctx.shop.features && !ctx.shop.features.stock) throw new Error("El inventario de esta tienda no está habilitado.");
     const r = await s.opsDB().rpc("ma2_customer_buy", {
       p_account: ctx.account.id,
       p_stock: data.stockId,
@@ -400,6 +403,8 @@ export const customerSubmit = createServerFn({ method: "POST" })
     const c = await server(),
       ctx = await c.customerContext(data.slug),
       s = await ops();
+    if (ctx.shop.features && !(data.module==="requests" ? ctx.shop.features.requests : ctx.shop.features.reports))
+      throw new Error("Este módulo no está autorizado en la tienda.");
     if (data.module === "reports" && !ctx.shop.id) {
       const settings = await (await import("@/lib/reports/settings.server")).loadReportSettings();
       const { open, next } = reportAvailability(settings);

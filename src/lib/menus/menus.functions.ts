@@ -21,9 +21,11 @@ const businessSchema = z.object({
   code,
   business: z.object({
     id: z.string().optional(),
+    serviceKind: z.enum(["store","catalog","menu","directory"]).optional(),
     slug: z.string().default(""),
     name: z.string().min(1, "El nombre es obligatorio"),
-    ownerName: z.string().default(""),
+    ownerName: z.string().max(120).default(""),
+    ownerEmail: z.union([z.string().email().max(200), z.literal("")]).optional(),
     whatsapp: z.string().default(""),
     address: z.string().default(""),
     notes: z.string().default(""),
@@ -112,7 +114,6 @@ export const menusSaveBusiness = createServerFn({ method: "POST" })
   .validator((d: unknown) => businessSchema.parse(d))
   .handler(async ({ data }): Promise<MenuBusiness> => {
     await gate(data.code);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { rowToBusiness } = await import("./menus.server");
     const b = data.business;
     const payload = {
@@ -141,21 +142,20 @@ export const menusSaveBusiness = createServerFn({ method: "POST" })
       whatsapp_template: b.whatsappTemplate,
       suspension_message: b.suspensionMessage,
     };
-    const q = b.id
-      ? supabaseAdmin.from("menu_businesses").update(payload).eq("id", b.id).select("*").single()
-      : supabaseAdmin.from("menu_businesses").insert(payload).select("*").single();
-    const { data: row, error } = await q;
-    if (error) throw new Error(error.message);
-    const saved = rowToBusiness(row as Record<string, unknown>);
+    const { opsDB } = await import("@/lib/workspace/operations.server");
+    const db = opsDB();
     if (!b.id) {
-      const baseSlug = saved.slug || `espacio-${saved.id.slice(0,8)}`;
-      const { data: sp, error: spErr } = await supabaseAdmin.from("menu_spaces").insert({ business_id: saved.id, kind: "catalog", name: saved.name, subtitle: "Catálogo digital", image_url: saved.logoUrl, slug: baseSlug, hidden: false, sort_index: 0 }).select("id").single();
-      if (!spErr && sp) {
-        const { data: cat } = await supabaseAdmin.from("menu_categories").insert({ business_id: saved.id, space_id: sp.id, name: "General", sort_index: 0 }).select("id").single();
-        await supabaseAdmin.from("menu_items").insert({ business_id: saved.id, space_id: sp.id, category_id: cat?.id ?? null, name: "Producto o servicio de ejemplo", description: "Edita esta tarjeta con la información del cliente.", price: 0, price_text: "Consultar", available: true, sort_index: 0 });
-      }
+      const {data:row,error} = await db.rpc("martgor_create_empty_shop",{p_shop:{
+        ...payload, service_kind:b.serviceKind || "catalog", owner_email:b.ownerEmail || "", slug:payload.slug || `tienda-${crypto.randomUUID().slice(0,12)}`,
+      }});
+      if (error || !row) throw new Error(error?.message || "No se pudo crear la tienda.");
+      return rowToBusiness(row);
     }
-    return saved;
+    const {data:row,error} = await db.from("menu_businesses").update({
+      ...payload, ...(b.ownerEmail!==undefined ? {owner_email:b.ownerEmail} : {}),
+    }).eq("id",b.id).select("*").single();
+    if (error || !row) throw new Error(error?.message || "No se pudo guardar la tienda.");
+    return rowToBusiness(row);
   });
 
 /** Guarda los interruptores de un negocio. */
@@ -166,10 +166,11 @@ export const menusSetFeatures = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<MenuBusiness> => {
     await gate(data.code);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { rowToBusiness, parseFeatures } = await import("./menus.server");
+    const { rowToBusiness } = await import("./menus.server");
+    const { resolveShopFeatures } = await import("./types");
     const { data: row, error } = await supabaseAdmin
       .from("menu_businesses")
-      .update({ features: parseFeatures(data.features) })
+      .update({ features: resolveShopFeatures(data.features, true) })
       .eq("id", data.id)
       .select("*")
       .single();
@@ -208,32 +209,29 @@ export const menusSetCredentials = createServerFn({ method: "POST" })
         access_hash: await hashPassword(data.password, salt),
         access_updated_at: new Date().toISOString(),
         access_temp: false,
-        access_suspended: false,
       })
       .eq("id", data.id);
     if (error) throw new Error(error.message);
     return { username };
   });
 
-/** Compatibilidad: ya no genera una contraseña fija; crea una aleatoria solo si algún flujo antiguo lo llama. */
+/** Entrega una clave temporal de propietario solamente a la administradora autenticada. */
 export const menusGenerateAccess = createServerFn({ method: "POST" })
-  .validator((d: unknown) => z.object({ code, id: z.string().min(1) }).parse(d))
-  .handler(async ({ data }): Promise<{ password: string }> => {
+  .validator((d: unknown) => z.object({
+    code, id: z.string().uuid(), username: z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{3,60}$/),
+  }).parse(d))
+  .handler(async ({ data }) => {
     await gate(data.code);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { hashPassword, randomSalt } = await import("./menus.server");
-    const bytes = crypto.getRandomValues(new Uint8Array(8));
-    const password = Array.from(bytes).map((b) => (b % 36).toString(36)).join("");
+    const password = Array.from(crypto.getRandomValues(new Uint8Array(18)), x=>x.toString(16).padStart(2,"0")).join("");
     const salt = randomSalt();
-    const { error } = await supabaseAdmin.from("menu_businesses").update({
-      access_salt: salt,
-      access_hash: await hashPassword(password, salt),
-      access_updated_at: new Date().toISOString(),
-      access_temp: false,
-      access_suspended: false,
-    }).eq("id", data.id);
-    if (error) throw new Error(error.message);
-    return { name, username: `${business.slug}/${data.username}`, password };
+    const result = await supabaseAdmin.from("menu_businesses").update({
+      access_username:data.username,access_salt:salt,access_hash:await hashPassword(password,salt),
+      access_updated_at:new Date().toISOString(),access_temp:true,
+    }).eq("id",data.id).select("slug").single();
+    if (result.error || !result.data) throw new Error("No se pudo crear el acceso. Comprueba que el usuario sea exclusivo.");
+    return {username:data.username,password,slug:result.data.slug};
   });
 
 /** Suspende, reactiva o borra el acceso del dueño. */
@@ -309,6 +307,13 @@ export const menusSaveSpace = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { rowToSpace } = await import("./menus.server");
     const sp = data.space;
+    const { opsDB } = await import("@/lib/workspace/operations.server");
+    const { rowToBusiness } = await import("./menus.server");
+    const { shopAllowsSpace } = await import("./types");
+    const shop = await opsDB().from("menu_businesses").select("*").eq("id",sp.businessId).single();
+    if(shop.error||!shop.data || !shopAllowsSpace(rowToBusiness(shop.data),sp.kind))
+      throw new Error("Autoriza el módulo correspondiente antes de crear esta sección.");
+
     if (!sp.id) {
       const [{ data: biz }, { count }] = await Promise.all([
         supabaseAdmin.from("menu_businesses").select("allowed_spaces").eq("id", sp.businessId).single(),
@@ -461,9 +466,11 @@ export const menusRenewContract = createServerFn({ method: "POST" })
       m++;
     } while (next.getTime() <= today.getTime());
     const newExpires = `${next.getFullYear()}-${String(next.getMonth()+1).padStart(2,"0")}-${String(next.getDate()).padStart(2,"0")}`;
-    const { data: savedRow, error } = await supabaseAdmin.from("menu_businesses").update({ expires_on: newExpires, billing_day: billing, active: true, access_suspended: false }).eq("id", data.id).select("*").single();
-    if (error) throw new Error(error.message);
-    await supabaseAdmin.from("contract_renewals").insert({ business_id: data.id, previous_expires_on: old, new_expires_on: newExpires, amount: data.amount, note: data.note });
+    const {opsDB}=await import("@/lib/workspace/operations.server");
+    const {data:savedRow,error}=await opsDB().rpc("martgor_record_contract_renewal",{
+      p_business:data.id,p_previous:old,p_new:newExpires,p_billing:billing,p_amount:data.amount,p_note:data.note,
+    });
+    if(error||!savedRow)throw new Error(error?.message||"No se pudo registrar la renovación.");
     return rowToBusiness(savedRow as Record<string, unknown>);
   });
 
