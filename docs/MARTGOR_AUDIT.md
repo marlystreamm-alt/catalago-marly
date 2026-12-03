@@ -1,7 +1,7 @@
 # Auditoría integral de Martgor
 
 Última actualización: 2026-12-03, hora de Monterrey  
-Estado: reposiciones, garantías y saldo de proveedores publicados. Activación por correo validada por la administradora.
+Estado: altas de servicios separadas y Martgor Piloto publicada. Contratación pública en «Próximamente».
 
 ## Protocolo permanente de continuidad entre cuentas de ChatGPT Work
 
@@ -18,6 +18,11 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 
 ### Separación de servicios y piloto comercial
 
+- **Producción actual:** `f6dd0d2054b5a2bf906382f69d9537a4bb9ebcfb`, PR #105, GitHub Actions #237 y Netlify `6b113858c1bd90f0a7544735`. Supabase registró `20261203093714 private_shop_provisioning`. Las operaciones de alta y renovación son exclusivas del servidor y se confirmó el bloqueo de perfiles de otra tienda.
+- Se creó **Martgor Piloto** en `/tienda/martgor-piloto-comercial`. Supabase confirmó cero secciones opcionales, productos, unidades de inventario, clientes, compras, documentos, cuentas financieras y renovaciones. El importe contratado es cero. Se autorizaron para revisión el inventario, entregas protegidas, clientes y compras, solicitudes y reportes de clientes, abonos manuales, finanzas, documentos, personalización y colaboradores. Catálogo, menú y directorio requieren autorización cuando se vayan a revisar. La piloto anterior no se modificó.
+- El navegador mostró el portal propio de Martgor Piloto y su formulario de acceso del comprador. El portal de contratación sigue en «Próximamente». Dos sesiones ficticias del servidor verificaron suspensión independiente, contraseña inicial y cierre de sesión. Falta la revisión autenticada completa en iPhone. La propietaria aún no tiene credenciales emitidas. En Tiendas contratadas y servicios → Martgor Piloto → Acceso de propietario puede generar una clave temporal y establecer su contraseña en `/acceso`.
+
+
 - Arquitectura anterior: `menu_businesses` era simultáneamente el registro de contratación, titular y contenedor de `menu_spaces`. `menusSaveBusiness` inicializaba un catálogo y producto de ejemplo en todas las altas. La antigua piloto `martgor-piloto` tiene 54 productos heredados y conserva sus datos, enlaces, permisos y contratación. La aprobación de solicitudes de planes antiguas y el aprovisionamiento de una tienda comercial nueva se mantienen identificados por separado. «Quiero mi propia tienda» conserva «Próximamente».
 - Alta explícita de tienda, catálogo, menú o directorio desde Tiendas contratadas y servicios. Las tiendas comerciales nuevas reciben un identificador y un registro vacío, permisos denegados por defecto, apariencia sin marca heredada y acceso al mismo menú visual de MA². Los tres servicios independientes inicializan únicamente su propia sección. Los registros anteriores conservan su tipo sin reclasificación. En un negocio nuevo las secciones de catálogo, menú y directorio requieren autorización separada.
 - Se reutilizan los módulos que ya resuelven el ámbito de la sesión en el servidor: inventario, entregas protegidas, vigencias, clientes y compras web, solicitudes, reportes de clientes, abonos manuales, finanzas y cortes, Bóveda de documentos, apariencia y colaboradores. El propietario puede conceder un subconjunto de sus permisos a colaboradores; Finanzas y la administración de colaboradores quedan reservadas al dueño. Controles de autorización adicionales para las rutas de catálogo, inventario, abonos y reportes. La baja o vencimiento impide abrir operaciones y documentos de la tienda. La renovación, su pago confirmado y la reactivación de contratación se registran en una transacción separada de las finanzas de la tienda.
@@ -27,7 +32,7 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 
 ### Reposiciones, garantías y saldo de proveedores
 
-- **Producción actual:** `68fd6e953ac4924ce07f660a6365912192f2977d`, PR #104, GitHub Actions #233, Netlify `6b11321616257e35b545437f`. La vista previa pasó. El dominio y la URL del despliegue sirvieron la misma versión y «Próximamente». Supabase registró `20261203091032 support_provider_workflows` y confirmó que el listado de candidatos y los movimientos de proveedor requieren acceso de servidor.
+- **Publicación anterior:** `68fd6e953ac4924ce07f660a6365912192f2977d`, PR #104, GitHub Actions #233, Netlify `6b11321616257e35b545437f`. La vista previa pasó. El dominio y la URL del despliegue sirvieron la misma versión y «Próximamente». Supabase registró `20261203091032 support_provider_workflows` y confirmó que el listado de candidatos y los movimientos de proveedor requieren acceso de servidor.
 - La inspección comprobó respuesta HTTP 200 en portada, Cuenta, Mi catálogo, Acceso, Plataforma y Contratar. El chequeo de TypeScript quedó limpio en las fichas y funciones modificadas. Persisten errores de tipos en módulos preexistentes ajenos a este lote, entre ellos compras, stock y tiendas.
 
 
