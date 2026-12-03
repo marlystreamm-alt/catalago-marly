@@ -43,6 +43,8 @@ import {
   supportSaveEvidence,
   supportTargets,
   supportUpdate,
+  type SupportAction,
+  type SupportEvidenceType,
 } from "@/lib/support/support.functions";
 
 type Target = { stockId?: string; clientId?: string; provider?: string };
@@ -349,10 +351,7 @@ function SupportCard({
     setDetailError("");
     return result;
   };
-  const act = async (
-    action: NonNullable<Parameters<typeof supportUpdate>[0]>["data"]["action"],
-    note?: string,
-  ) => {
+  const act = async (action: SupportAction, note?: string) => {
     if (busy) return;
     setBusy(true);
     try {
@@ -798,9 +797,7 @@ function SupportCard({
                               caseId: report.id,
                               fileId: crypto.randomUUID(),
                               name: file.name,
-                              type: file.type as Parameters<
-                                typeof supportSaveEvidence
-                              >[0]["data"]["type"],
+                              type: file.type as SupportEvidenceType,
                               contents,
                             },
                           });

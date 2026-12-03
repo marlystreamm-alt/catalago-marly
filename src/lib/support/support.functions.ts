@@ -17,6 +17,7 @@ const evidenceTypes = [
   "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 ] as const;
+export type SupportEvidenceType = (typeof evidenceTypes)[number];
 
 async function access(code: string) {
   const { requireAdminCode } = await import("@/lib/notify/notify.server");
@@ -299,6 +300,7 @@ const actions = {
   note: "Observación agregada",
   failed: "Cerrada con cuenta bloqueada",
 } as const;
+export type SupportAction = keyof typeof actions;
 
 export const supportUpdate = createServerFn({ method: "POST" })
   .validator((v: unknown) =>
