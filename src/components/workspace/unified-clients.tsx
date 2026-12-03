@@ -26,34 +26,9 @@ export function UnifiedClients({records,entries,reload,onAssign,onWallet}:{recor
  useEffect(()=>{void refresh();},[refresh]);
  const refreshAll=async()=>{await Promise.all([reload(),refresh()]);};
  const run=async(fn:()=>Promise<void>)=>{if(busy)return;setBusy(true);try{await fn();await refreshAll();}catch(e){toast.error(errorText(e));}finally{setBusy(false);}};
- const {displayRecords,displayEntries}=useMemo(()=>{
-  const accountIds=new Set((data?.accounts||[]).map(a=>a.client_id));
-  const groups=new Map<string,OpsRecord[]>();
-  for(const record of records.filter(r=>r.module==="clients")){
-   const digits=phoneNumber(record.data.whatsapp||"");
-   const valid=/^\d{11,15}$/.test(digits);
-   const name=record.title.normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().replace(/\s+/g," ").toLowerCase();
-   const placeholder=!name||/^(cliente|cliente cyberdoc|cyberdoc)$/.test(name)||name===digits;
-   const key=(record.data.shopId||"main")+":"+(placeholder?(valid?"phone:"+digits:"id:"+record.id):"name:"+name);
-   groups.set(key,[...(groups.get(key)||[]),record]);
-  }
-  const canonicalById=new Map<string,string>(),mergedById=new Map<string,OpsRecord>();
-  for(const group of groups.values()){
-   const ordered=[...group].sort((a,b)=>Number(accountIds.has(b.id))-Number(accountIds.has(a.id))||a.createdAt.localeCompare(b.createdAt));
-   const canonical=ordered[0];
-   for(const record of group)canonicalById.set(record.id,canonical.id);
-   const mergedData={...canonical.data};
-   for(const record of ordered.slice(1))for(const [key,value] of Object.entries(record.data))if(!mergedData[key]&&value)mergedData[key]=value;
-   mergedById.set(canonical.id,{...canonical,data:mergedData});
-  }
-  const shown=records.filter(record=>record.module!=="clients"||canonicalById.get(record.id)===record.id).map(record=>{
-   if(record.module==="clients")return mergedById.get(record.id)||record;
-   const clientId=record.data.clientId,canonical=clientId?canonicalById.get(clientId):undefined;
-   return canonical?{...record,data:{...record.data,clientId:canonical}}:record;
-  });
-  const mappedEntries=entries.map(entry=>({...entry,client_id:canonicalById.get(entry.client_id)||entry.client_id}));
-  return {displayRecords:shown,displayEntries:mappedEntries};
- },[records,entries,data]);
+ // Each existing contact keeps its own identity and wallet. Ambiguous records remain visible.
+ const displayRecords = records;
+ const displayEntries = entries;
  const histories=useMemo(()=>buildClientHistories(records,data||empty),[records,data]);
  const unlinked=data?data.orders.length-[...histories.values()].reduce((count,h)=>count+h.rows.filter(r=>r.id.startsWith("order:")).length,0):0;
  return <div className="space-y-3">

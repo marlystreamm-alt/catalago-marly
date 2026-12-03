@@ -333,3 +333,8 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 
 - Finanzas conserva la lista de avisos bancarios y agrega una sección plegable con ventas y compras de inventario sin un vínculo financiero activo. Cada candidato muestra plataforma, fecha, categoría e importe y permite abrir la lista de movimientos. Desde ahí también se puede consultar cortes.
 - Estos candidatos requieren cotejar el pago por separado. No se crean, concilian ni ajustan movimientos automáticamente por mostrar el registro. Las ventas históricas liberadas sin identidad suficiente siguen fuera hasta contar con evidencia.
+
+## Identidad en el historial de clientes
+
+- La revisión posterior detectó que la vista agrupaba clientes solo por nombre y podía mostrar juntos sus saldos e historial. Cada ficha conserva ahora sus propios registros y cartera. Los pedidos asociados por identificador siguen vinculados; las asociaciones sin identificador requieren teléfono único o teléfono y nombre que identifiquen una sola ficha. Los casos ambiguos permanecen sin asignación automática para revisar.
+- Con datos ficticios se comprobaron dos personas de igual nombre y distintos teléfonos, dos contactos que comparten teléfono, pedidos sin teléfono y cuentas independientes. No se modificaron registros ni saldos existentes.

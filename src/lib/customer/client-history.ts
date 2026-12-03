@@ -10,30 +10,23 @@ export function buildClientHistories(records:OpsRecord[],data:HistoryData){
  const phone=(value:string)=>{const n=phoneNumber(value||"");return /^\d{11,15}$/.test(n)?n:"";};
  const normalizeName=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().replace(/\s+/g," ").toLowerCase();
  const isPlaceholder=(value:string,phoneValue:string)=>!value||/^(cliente|cliente cyberdoc|cyberdoc)$/.test(value)||value===phoneValue;
- const accountIds=new Set(data.accounts.map(a=>a.client_id));
- const byIdentity=new Map<string,string[]>(), byPhone=new Map<string,string[]>();
- for(const c of contacts){
-  const p=phone(c.data.whatsapp), name=normalizeName(c.title);
-  const identity=isPlaceholder(name,p)?(p?"phone:"+p:"id:"+c.id):"name:"+name;
-  byIdentity.set(identity,[...(byIdentity.get(identity)||[]),c.id]);
-  if(p)byPhone.set(p,[...(byPhone.get(p)||[]),c.id]);
+ const byPhone=new Map<string,OpsRecord[]>();
+ for(const contact of contacts){
+  const value=phone(contact.data.whatsapp || "");
+  if(value)byPhone.set(value,[...(byPhone.get(value)||[]),contact]);
  }
- const canonicalById=new Map(contacts.map(c=>[c.id,c.id]));
- for(const ids of byIdentity.values()){
-  const ordered=[...ids].sort((a,b)=>Number(accountIds.has(b))-Number(accountIds.has(a))||
-   (contacts.find(c=>c.id===a)?.createdAt||"").localeCompare(contacts.find(c=>c.id===b)?.createdAt||""));
-  for(const id of ids)canonicalById.set(id,ordered[0]);
- }
- const resolve=(id:string|undefined)=>id?canonicalById.get(id)||id:undefined;
- const histories=new Map(contacts.filter(c=>resolve(c.id)===c.id).map(c=>[c.id,{origins:new Set<ClientOrigin>(),rows:[] as ClientHistoryRow[],accounts:[] as any[]}]));
- for(const c of contacts)if(/cyberdoc/i.test(c.data.notes||""))histories.get(resolve(c.id)!)?.origins.add("cyberdoc");
- const clientByName=new Map<string,string>();
- for(const c of contacts){const name=normalizeName(c.title);if(name&&!isPlaceholder(name,phone(c.data.whatsapp)))clientByName.set(name,resolve(c.id)!);}
+ const resolve=(id:string|undefined)=>id;
+ const histories=new Map(contacts.map(c=>[c.id,{origins:new Set<ClientOrigin>(),rows:[] as ClientHistoryRow[],accounts:[] as any[]}]));
+ for(const c of contacts)if(/cyberdoc/i.test(c.data.notes||""))histories.get(c.id)?.origins.add("cyberdoc");
  const contactId=(value:string,name="")=>{
-  const named=name?clientByName.get(normalizeName(name)):undefined;
-  if(named)return named;
-  const ids=byPhone.get(phone(value))||[];
-  return ids.length?resolve(ids[0]):undefined;
+  const number=phone(value);
+  if(!number)return undefined;
+  const matches=byPhone.get(number)||[];
+  if(matches.length===1)return matches[0].id;
+  const normalized=normalizeName(name);
+  if(isPlaceholder(normalized,number))return undefined;
+  const named=matches.filter(contact=>normalizeName(contact.title)===normalized);
+  return named.length===1?named[0].id:undefined;
  };
  const add=(id:string|undefined,row:ClientHistoryRow,origin?:ClientOrigin)=>{const h=id?histories.get(resolve(id)!):undefined;if(!h)return;if(origin)h.origins.add(origin);if(!h.rows.some(r=>r.id===row.id))h.rows.push(row);};
  const purchaseById=new Map(data.purchases.map(p=>[p.id,p]));

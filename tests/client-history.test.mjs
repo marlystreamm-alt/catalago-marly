@@ -19,3 +19,25 @@ test("inactivity is one calendar month without assignment, not last recharge or 
  assert.equal(recentClientAssignment("2026-11-15",[],"2026-11-28"),true);
  assert.equal(recentClientAssignment("2026-09-01",[row("2026-11-27","Pedido Cyberdoc","Pendiente")],"2026-11-28"),false);
 });
+
+test("similar names and shared phone numbers never merge unrelated client histories",()=>{
+ const one={...contact("one","8441111111"),title:"María López"};
+ const two={...contact("two","8442222222"),title:"María López"};
+ const three={...contact("three","8443333333"),title:"Ana Díaz"};
+ const four={...contact("four","8443333333"),title:"Pedro Díaz"};
+ const data={accounts:[{id:"a1",client_id:"one"},{id:"a2",client_id:"two"}],purchases:[],stock:[],released:[],
+  orders:[
+   {id:"different-phone",source_key:"cyberdocsmx_bot",whatsapp:"8442222222",client_name:"María López",status:"completed",service_name:"Prueba",created_at:"2026-11-20"},
+   {id:"unknown-phone",source_key:"cyberdocsmx_bot",whatsapp:"",client_name:"María López",status:"completed",service_name:"Prueba",created_at:"2026-11-20"},
+   {id:"shared-phone",source_key:"cyberdocsmx_bot",whatsapp:"8443333333",client_name:"",status:"completed",service_name:"Prueba",created_at:"2026-11-20"},
+   {id:"shared-named",source_key:"cyberdocsmx_bot",whatsapp:"8443333333",client_name:"Ana Díaz",status:"completed",service_name:"Prueba",created_at:"2026-11-20"},
+  ],replacements:[]};
+ const histories=buildClientHistories([one,two,three,four],data);
+ assert.equal(histories.size,4);
+ assert.deepEqual(histories.get("one").accounts.map(a=>a.id),["a1"]);
+ assert.deepEqual(histories.get("two").accounts.map(a=>a.id),["a2"]);
+ assert.deepEqual(histories.get("two").rows.map(r=>r.id),["order:different-phone"]);
+ assert.deepEqual(histories.get("three").rows.map(r=>r.id),["order:shared-named"]);
+ assert.equal(histories.get("one").rows.length,0);
+ assert.equal(histories.get("four").rows.length,0);
+});
