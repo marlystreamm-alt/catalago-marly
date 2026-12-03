@@ -1,7 +1,7 @@
 # Auditoría integral de Martgor
 
 Última actualización: 2026-12-03, hora de Monterrey  
-Estado: regla de vigencias unificada y publicada. Consultar el punto de reanudación para los pendientes operativos.
+Estado: vigencias, separación de pedidos y avisos por destino publicados. Activación por correo validada por la administradora.
 
 ## Protocolo permanente de continuidad entre cuentas de ChatGPT Work
 
@@ -17,6 +17,8 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 ## Continuidad entre cuentas de Work
 
 ### Punto de reanudación
+
+- **Producción actual:** `5e785141909c00ed6120d06e92bd5a1f18a5c677`, Netlify `6b1126809f7bb2a602e50da4`, PR #102, GitHub Actions #228 y vista previa correctas. El dominio sirve la misma versión y mantiene «Próximamente» para nuevas contrataciones. Las pruebas cubrieron la clasificación de encargos, el rechazo de reserva para un trámite, los reintentos de entrega, la reutilización de suscripciones push y los destinos Alexa separados. Los dispositivos y rutinas existentes no se modificaron desde producción. No se enviaron correos ni alertas de prueba. La primera recepción real de los nuevos avisos y la restauración completa de PostgreSQL siguen pendientes de observarse.
 
 - **Activación:** validada por la administradora. No reabrir pruebas ni crear usuarios de prueba salvo un cambio que afecte el flujo.
 - **Separación de Pedidos:** Agregar distingue solicitud de trámite, entrega manual de un producto fuera del inventario y asignación a cliente externo desde Stock. El filtro permite separar los tipos. Los trámites se entregan sin reservar un perfil o cuenta. La lista y el servidor rechazan vincular inventario a los encargos, conservando las operaciones históricas.
