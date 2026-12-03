@@ -395,10 +395,20 @@ const sessionOps=url(`import{createHash}from'node:crypto';export const hashToken
 let sessionSource=compile(await read('src/lib/customer/customer.server.ts'));
 for(const [name,target]of Object.entries({'@tanstack/react-start/server':cookieAPI,'@/lib/workspace/operations.server':sessionOps,'@/lib/appearance/theme':url(compile(await read('src/lib/appearance/theme.ts')))}))sessionSource=sessionSource.replaceAll(`'${name}'`,JSON.stringify(target)).replaceAll(`"${name}"`,JSON.stringify(target));
 const sessionAPI=await import(url(sessionSource));
-function sessionFixture(){return globalThis.__session={cookie:crypto.randomUUID()+crypto.randomUUID(),client:{id:crypto.randomUUID(),module:'clients',status:'active',title:'Fixture'},session:{account_id:crypto.randomUUID(),expires_at:new Date(Date.now()+60000).toISOString()},account:{id:crypto.randomUUID(),business_id:null,client_id:crypto.randomUUID(),active:true},set:null,insert:null};}
+function sessionFixture(){return globalThis.__session={cookie:crypto.randomUUID()+crypto.randomUUID(),client:{id:crypto.randomUUID(),module:'clients',status:'active',title:'Fixture',data:{}},session:{account_id:crypto.randomUUID(),expires_at:new Date(Date.now()+60000).toISOString()},account:{id:crypto.randomUUID(),business_id:null,client_id:crypto.randomUUID(),active:true},set:null,insert:null};}
 test('customer cookies are HttpOnly and persist only a SHA-256 token hash on the server',async()=>{const s=sessionFixture();await sessionAPI.customerSession(s.account.id);assert.equal(s.set.options.httpOnly,true);assert.equal(s.set.options.sameSite,'lax');assert.equal(s.set.options.path,'/');assert.equal(s.set.value.length,72);assert.equal(s.insert.value.token_hash.length,64);assert.equal(JSON.stringify(s.insert).includes(s.set.value),false);});
 test('customer session validation rejects missing, expired, suspended and other-shop sessions',async()=>{let s=sessionFixture();s.cookie='';await assert.rejects(sessionAPI.customerContext('ma2'),/Inicia sesión/);s=sessionFixture();s.session.expires_at='2000-01-01';await assert.rejects(sessionAPI.customerContext('ma2'),/sesión terminó/);s=sessionFixture();s.account.business_id=crypto.randomUUID();await assert.rejects(sessionAPI.customerContext('ma2'),/esta tienda/);s=sessionFixture();s.account.active=false;await assert.rejects(sessionAPI.customerContext('ma2'),/esta tienda/);s=sessionFixture();s.client.status='inactive';await assert.rejects(sessionAPI.customerContext('ma2'),/suspendido/);});
 test('an active customer session resolves the server-side account and client',async()=>{const s=sessionFixture();const ctx=await sessionAPI.customerContext('ma2');assert.equal(ctx.client.id,s.client.id);assert.equal(ctx.account.id,s.account.id);assert.equal(ctx.shop.id,null);});
+
+test("a customer session also requires the contact record to belong to its shop", async () => {
+  const fixture = sessionFixture();
+  const shop = { id: crypto.randomUUID() };
+  fixture.account.business_id = shop.id;
+  fixture.client.data.shopId = shop.id;
+  assert.equal((await sessionAPI.customerContextForShop(shop)).client.id, fixture.client.id);
+  fixture.client.data.shopId = crypto.randomUUID();
+  await assert.rejects(sessionAPI.customerContextForShop(shop), /acceso está suspendido/);
+});
 
 test("main shop recovery ignores the original template phone number",async()=>{const s=sessionFixture();s.config=[{status:"active",data:{whatsapp:"5215500000000"}}];assert.equal((await sessionAPI.customerShop("ma2")).whatsapp,"528443852364");s.config=[{status:"active",data:{whatsapp:"844 385 2364"}}];assert.equal((await sessionAPI.customerShop("ma2")).whatsapp,"844 385 2364");});
 test("main store uses independent validated appearance",async()=>{const s=sessionFixture();s.config=[{status:"active",data:{storeAppearance:JSON.stringify({logoImage:"https://example.invalid/logo.png",pageImage:"javascript:bad",cardOpacity:60})}}];const shop=await sessionAPI.customerShop("ma2");assert.equal(shop.logoUrl,"https://example.invalid/logo.png");assert.equal(shop.appearance.pageImage,"");assert.equal(shop.appearance.cardOpacity,60);});

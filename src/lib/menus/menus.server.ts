@@ -200,7 +200,7 @@ export async function loadPublicMenu(slug: string) {
     .order("sort_index", { ascending: true });
   const visibleSpaces = (visibleSpaceRows ?? []).map((r) => rowToSpace(r as Row)).filter(s=>shopAllowsSpace(business,s.kind));
   if (!matchedSpaceSlug && (!selectedSpace || selectedSpace.hidden || !shopAllowsSpace(business,selectedSpace.kind))) selectedSpace = visibleSpaces[0] ?? null;
-  if (business.accessSuspended || status === "apagado" || status === "vencido" || !selectedSpace || selectedSpace.hidden || !shopAllowsSpace(business,selectedSpace.kind) || !visibleSpaces.length) {
+  if ((business.strictModules && business.accessSuspended) || status === "apagado" || status === "vencido" || !selectedSpace || selectedSpace.hidden || !shopAllowsSpace(business,selectedSpace.kind) || !visibleSpaces.length) {
     return {
       unavailable: true as const,
       status,
