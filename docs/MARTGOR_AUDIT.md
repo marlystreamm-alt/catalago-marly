@@ -16,6 +16,15 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 
 ## Continuidad entre cuentas de Work
 
+### Unificación visual de MA² · primera fase
+
+- Referencia de interfaz: captura de «Resumen de MA²» y paleta existente «Turquesa y lavanda · MA²». El flyer incorpora colores semánticos y superficies sólidas de la tienda activa, sin cambiar su encabezado, logo, menú ni selector de tema.
+- El formulario funcional de reportes muestra la ayuda debajo del servicio seleccionado, con incidencias según el título y modalidad identificable, ampliación, guía escrita, pasos y advertencia visible. El aviso sobre posible pérdida de garantía exige revisión y evidencia. Se conservan las reglas de recepción, respaldo, reemplazo y envío vigentes.
+- En Soporte → Configuración → Ayuda visual de reportes, MA² puede sustituir u ocultar el flyer y editar la guía, pasos y advertencia. En Reportes de clientes, el propietario comercial autorizado tiene el mismo editor. El ámbito se obtiene de la sesión. Se utiliza el registro cifrado existente y un identificador por tienda, sin migración ni nuevos permisos. La visibilidad controla el flyer. Las instrucciones y el aviso permanecen disponibles.
+- Validación local: compilación de producción, pruebas automatizadas y revisión de la guía con datos ficticios en Chromium con tamaños iPhone 13 y Pixel 7. Se comprobaron ampliación, lectura de incidencias, aviso e inexistencia de desbordamiento horizontal. Pendiente el recorrido autenticado en Safari y Android reales, y el guardado y lectura en un piloto de pruebas. No se usaron servicios ni datos de clientes reales.
+- Pendientes: formulario de reporte estructurado con fecha de falla, incidencia validada en servidor, evidencia y tres confirmaciones con su versión. Quedan por integrar las guías individuales en Configuración y Entregas, los permisos de acceso Netflix por cuenta, la bandeja de solicitudes de acceso y las demás mejoras de automatización y paridad. Las láminas de diseño son referencias para esa implementación. La publicación de esta fase queda sujeta al resultado de GitHub y Netlify.
+
+
 ### Métodos, pagos manuales y sesiones por tienda
 
 - **PR #107:** `daff6e2dc06c1d846df786eaece065d1e49633e1`, Netlify `6b11b17dc47ca6625faf913f`, GitHub Actions #242 y vista previa aprobados. La biblioteca «Métodos» conserva edición y exportación a documento, PDF e imagen. Usa el mismo componente de MA² con identidad comercial propia y guarda los registros nuevos cifrados en un canal exclusivo del identificador del negocio. Las lecturas y cambios requieren sesión vigente y su interruptor.
