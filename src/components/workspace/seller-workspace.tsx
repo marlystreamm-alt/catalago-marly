@@ -1,3 +1,4 @@
+import { ReportAccountProvider, SupportPanel } from "./support-panel";
 import { groupPlatforms } from "@/lib/stock/master-products";
 import { UnifiedClients } from "./unified-clients";
 import { WebOrders } from "@/components/customer/web-orders";
@@ -81,7 +82,7 @@ const SECTIONS = [
   ["finance", "💰", "Finanzas"],
   ["calculator", "🧮", "Calculadora"],
   ["shop", "🏷️", "Productos y precios"],
-  ["reports", "🛠️", "Reportes"],
+  ["reports", "🛠️", "Soporte"],
   ["questions", "💬", "Dudas de clientes"],
   ["clients", "👥", "Clientes"],
   ["web-shops", "🏪", "Tiendas web"],
@@ -387,26 +388,24 @@ export function SellerHome({summary,records,onNavigate,onPlatform}:{summary:Summ
   const activeReports = records.filter(record => record.module === "reports" && record.status !== "resolved").length;
   const todaySales = summary.daily.at(-1);
   const lowStock=groupPlatforms(summary.platforms,plan=>plan.platform).filter(({items})=>items.some(plan=>plan.available<=summary.minimumPerPlatform)).sort((a,b)=>a.name.localeCompare(b.name,"es"));
+  const fresh = summary.backup.lastAttempt &&
+    Date.now() - Date.parse(summary.backup.lastAttempt) <= 36 * 60 * 60 * 1000;
+  const backup = summary.backup.status === "failed" ? { label: "Falló", dot: "bg-red-500" }
+    : summary.backup.status === "completed" && fresh ? { label: "Completo", dot: "bg-emerald-500" }
+      : { label: summary.backup.status === "unavailable" ? "Sin conexión" :
+          summary.backup.status === "completed" ? "Sin confirmación reciente" : "Por confirmar", dot: "bg-amber-500" };
   return <div className="space-y-4">
-      {summary.backup.status === "unknown" &&
-        <section role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-          Aún no hay resultados registrados del respaldo automático.
-        </section>}
-      {(summary.backup.status === "failed" || summary.backup.status === "unavailable") &&
-        <section role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-          {summary.backup.status === "failed"
-            ? "Falló el respaldo automático más reciente. Revisa la copia antes de continuar."
-            : "No se pudo consultar el estado del respaldo automático."}
-        </section>}
-      {summary.backup.status === "completed" && summary.backup.lastAttempt &&
-        Date.now() - Date.parse(summary.backup.lastAttempt) > 36 * 60 * 60 * 1000 &&
-        <section role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-          No hay confirmación reciente del respaldo automático.
-        </section>}
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Accesos del panel principal">
-        <Button type="button" variant="outline" onClick={() => onNavigate("documents")}>Bóveda de documentos</Button>
-        <Button type="button" variant="outline" onClick={() => onNavigate("methods")}>Métodos</Button>
+      <div className="flex justify-end">
+        <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span aria-hidden="true" className={`size-2 rounded-full ${backup.dot}`}/>
+          Respaldo · {backup.label}
+        </span>
       </div>
+      {summary.backup.status === "failed" && (
+        <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
+          Falló el respaldo automático más reciente.
+        </p>
+      )}
       <div className="seller-grid items-start">
         <details className="seller-disclosure">
           <summary className="text-sm font-semibold">
@@ -478,6 +477,7 @@ export function SellerWorkspace() {
   const [error, setError] = useState("");
   const [tab, setTab] = useState("main");
   const [inventoryView,setInventoryView]=useState<"stock"|"deliveries"|"vigencias"|"combos"|"closed">("stock");
+  const [selectedSupportId,setSelectedSupportId]=useState("");
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [stockPlatformFilter, setStockPlatformFilter] = useState<{ key: string; platform: string } | null>(null);
   const [assignClient, setAssignClient] = useState<OpsRecord | null>(null);
@@ -632,13 +632,14 @@ export function SellerWorkspace() {
   else if (section === "reports")
     content = (
       <div className="space-y-3">
-        <div className="seller-tabs" aria-label="Reportes">
+        <div className="seller-tabs" aria-label="Soporte">
           <button type="button" className={tab === "main" ? "active" : ""} aria-pressed={tab === "main"}
-            onClick={() => setTab("main")}>Bandeja</button>
+            onClick={() => setTab("main")}>Cuentas reportadas</button>
+          <button type="button" className={tab==="customer"?"active":""} aria-pressed={tab==="customer"} onClick={()=>setTab("customer")}>Reportes de clientes</button>
           <button type="button" className={tab === "settings" ? "active" : ""} aria-pressed={tab === "settings"}
             onClick={() => setTab("settings")}>Ajustes</button>
         </div>
-        {tab === "settings" ? <ReportSettingsPanel /> : resource("reports")}
+        {tab === "settings" ? <ReportSettingsPanel /> : tab === "customer" ? resource("reports",records.filter(r=>!r.supportStockId)) : <SupportPanel records={records} initialId={selectedSupportId} reload={load}/>}
       </div>
     );
   else if (section === "questions")
@@ -719,6 +720,7 @@ export function SellerWorkspace() {
     );
   else content = resource(section as Module);
   return (
+    <ReportAccountProvider onReported={id=>{setSelectedSupportId(id);navigate("reports");void load();}}>
     <SellerLayout
       section={section}
       appearance={savedDesign}
@@ -752,5 +754,6 @@ export function SellerWorkspace() {
         {content}
       </div>
     </SellerLayout>
+    </ReportAccountProvider>
   );
 }

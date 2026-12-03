@@ -123,6 +123,7 @@ export const opsSave = createServerFn({ method: "POST" })
     }
     if (data.id) {
       const old = await s.readRecord(data.id);
+      if (old.supportStockId) throw new Error("Los reportes de inventario se editan desde Soporte.");
       if (old.module !== data.module || old.version !== data.version)
         throw new Error("El registro cambió. Actualiza antes de guardar.");
       if (old.module === "clients") {
@@ -170,6 +171,7 @@ export const opsArchive = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const s = await gate(data.code);
     const r = await s.readRecord(data.id);
+    if (r.supportStockId) throw new Error("El historial de Soporte se conserva.");
     if (r.version !== data.version) throw new Error("Actualiza el registro antes de retirarlo");
     if(r.module==="requests"&&(r.data.comboStockIds||r.data.manualStockId))throw new Error("La entrega y sus movimientos deben conservarse en el historial");
     if (r.module === "clients") {

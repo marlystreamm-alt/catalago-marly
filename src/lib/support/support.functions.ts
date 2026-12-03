@@ -1,0 +1,468 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+
+const admin = z.object({ code: z.string().min(4) });
+const caseAuth = admin.extend({ caseId: z.string().uuid() });
+const evidenceTypes = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+  "video/mp4",
+  "video/quicktime",
+  "video/webm",
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+];
+
+async function access(code: string) {
+  const { requireAdminCode } = await import("@/lib/notify/notify.server");
+  await requireAdminCode(code);
+  return import("@/lib/workspace/operations.server");
+}
+
+export const supportTargets = createServerFn({ method: "POST" })
+  .validator((v: unknown) =>
+    admin
+      .extend({
+        clientId: z.string().uuid().optional(),
+        provider: z.string().max(160).optional(),
+        stockId: z.string().uuid().optional(),
+      })
+      .parse(v),
+  )
+  .handler(async ({ data }) => {
+    const ops = await access(data.code);
+    const db = ops.opsDB();
+    let phone = "";
+    let purchases = new Set<string>();
+    if (data.clientId) {
+      const client = await ops.readRecord(data.clientId);
+      if (client.module !== "clients" || (client.data.shopId && client.data.shopId !== "main"))
+        throw new Error("Cliente no disponible.");
+      const { phoneNumber } = await import("@/lib/workspace/model");
+      const number = phoneNumber(client.data.whatsapp || "");
+      const contacts = await ops.readRecords("clients");
+      if (
+        number &&
+        contacts.filter(
+          (c) =>
+            (!c.data.shopId || c.data.shopId === "main") &&
+            phoneNumber(c.data.whatsapp || "") === number,
+        ).length === 1
+      )
+        phone = number;
+      const result = await db
+        .from("ma2_customer_orders")
+        .select("id")
+        .eq("client_id", client.id)
+        .is("business_id", null);
+      if (result.error) throw new Error("No se pudo consultar las cuentas del cliente.");
+      purchases = new Set((result.data || []).map((r: { id: string }) => r.id));
+    }
+    const choices: { id: string; version: string; label: string }[] = [];
+    const { phoneNumber } = await import("@/lib/workspace/model");
+    for (let from = 0; ; from += 500) {
+      let query = db
+        .from("stock_items")
+        .select(
+          "id,platform,account_type,provider,client_name,client_whatsapp,related_order_id,status,updated_at",
+        )
+        .is("business_id", null)
+        .neq("account_type", "split_parent")
+        .order("platform")
+        .order("id")
+        .range(from, from + 499);
+      if (data.stockId) query = query.eq("id", data.stockId);
+      const result = await query;
+      if (result.error) throw new Error("No se pudo consultar el inventario.");
+      for (const item of result.data || []) {
+        if (
+          data.provider &&
+          item.provider?.trim().toLowerCase() !== data.provider.trim().toLowerCase()
+        )
+          continue;
+        if (
+          data.clientId &&
+          !purchases.has(item.related_order_id) &&
+          (!phone || phoneNumber(item.client_whatsapp || "") !== phone)
+        )
+          continue;
+        choices.push({
+          id: item.id,
+          version: item.updated_at,
+          label:
+            [item.platform, item.account_type, item.client_name].filter(Boolean).join(" · ") +
+            " · " +
+            item.id.slice(-6),
+        });
+      }
+      if ((result.data || []).length < 500) break;
+    }
+    return choices;
+  });
+
+export const supportCreate = createServerFn({ method: "POST" })
+  .validator((v: unknown) =>
+    admin
+      .extend({
+        stockId: z.string().uuid(),
+        version: z.string().min(5).max(100),
+        failure: z.string().trim().min(3).max(1000),
+        failedOn: z.string().date(),
+        notes: z.string().trim().max(3000),
+      })
+      .parse(v),
+  )
+  .handler(async ({ data }) => {
+    const ops = await access(data.code);
+    const db = ops.opsDB();
+    const { businessToday } = await import("@/lib/stock/duration");
+    if (data.failedOn > businessToday())
+      throw new Error("La fecha de falla no puede estar en el futuro.");
+    const result = await db
+      .from("stock_items")
+      .select("*")
+      .eq("id", data.stockId)
+      .is("business_id", null)
+      .maybeSingle();
+    if (result.error || !result.data) throw new Error("Cuenta no disponible.");
+    if (result.data.support_case_id) return { id: String(result.data.support_case_id) };
+    const { rowToStock, listStockHistory } = await import("@/lib/stock/stock.server");
+    const item = await rowToStock(result.data);
+    let parent;
+    if (item.parentStockId) {
+      const root = await db
+        .from("stock_items")
+        .select("*")
+        .eq("id", item.parentStockId)
+        .is("business_id", null)
+        .maybeSingle();
+      if (root.error || !root.data)
+        throw new Error("No se pudo identificar la cuenta principal del perfil.");
+      parent = await rowToStock(root.data);
+    }
+    const providers = await ops.readRecords("providers");
+    const provider = providers.find(
+      (p) => p.title.trim().toLowerCase() === item.provider.trim().toLowerCase(),
+    );
+    const clientPhone = item.clientWhatsapp;
+    const payload = {
+      platform: item.platform,
+      accountType: item.accountType,
+      provider: item.provider,
+      clientName: item.clientName,
+      supportClientPhone: clientPhone,
+      providerPhone: provider?.data.whatsapp || "",
+      failure: data.failure,
+      failedOn: data.failedOn,
+      notes: data.notes,
+    };
+    const crypto = await import("@/lib/deliveries/deliveries.server");
+    const response = await db.rpc("ma2_create_stock_support", {
+      p_stock: item.id,
+      p_version: data.version,
+      p_case: globalThis.crypto.randomUUID(),
+      p_title: [item.platform, item.accountType].filter(Boolean).join(" · ").slice(0, 160),
+      p_payload: await crypto.encryptPayload(payload),
+      p_snapshot: await crypto.encryptPayload({
+        ...item,
+        warranty: provider?.data.notes || "",
+        originalHistory: await listStockHistory(item.id, null),
+        ...(parent
+          ? {
+              username: parent.username,
+              password: parent.password,
+              panelUrl: parent.panelUrl,
+              panelUsername: parent.panelUsername,
+              panelPassword: parent.panelPassword,
+            }
+          : {}),
+      }),
+    });
+    if (response.error) throw new Error(response.error.message || "No se pudo reportar.");
+    return { id: String(response.data) };
+  });
+
+export const supportDetails = createServerFn({ method: "POST" })
+  .validator((v: unknown) => caseAuth.parse(v))
+  .handler(async ({ data }) => {
+    const ops = await access(data.code);
+    const report = await ops.readRecord(data.caseId);
+    if (!report.supportStockId || report.module !== "reports")
+      throw new Error("Reporte no disponible.");
+    const db = ops.opsDB();
+    const [result, files] = await Promise.all([
+      db
+        .from("notification_log")
+        .select("detail")
+        .eq("channel", "support_snapshot:" + report.id)
+        .maybeSingle(),
+      db
+        .from("notification_log")
+        .select("id,kind,created_at")
+        .eq("channel", "support_evidence:" + report.id)
+        .order("created_at"),
+    ]);
+    if (result.error || !result.data || files.error)
+      throw new Error("No se pudieron consultar los datos del reporte.");
+    const { decryptPayload } = await import("@/lib/deliveries/deliveries.server");
+    const { listStockHistory } = await import("@/lib/stock/stock.server");
+    const snapshot = await decryptPayload<
+      import("@/lib/stock/types").StockItem & {
+        warranty: string;
+        originalHistory?: Awaited<ReturnType<typeof listStockHistory>>;
+      }
+    >(result.data.detail);
+    return {
+      snapshot,
+      evidence: files.data as { id: string; kind: string; created_at: string }[],
+      history: snapshot.originalHistory ?? (await listStockHistory(report.supportStockId, null)),
+    };
+  });
+
+export const supportSaveEvidence = createServerFn({ method: "POST" })
+  .validator((v: unknown) =>
+    caseAuth
+      .extend({
+        fileId: z.string().uuid(),
+        name: z.string().trim().min(1).max(160),
+        type: z.enum(evidenceTypes),
+        contents: z.string().max(4_200_000),
+      })
+      .parse(v),
+  )
+  .handler(async ({ data }) => {
+    const ops = await access(data.code);
+    const report = await ops.readRecord(data.caseId);
+    if (!report.supportStockId || report.module !== "reports")
+      throw new Error("Reporte no disponible.");
+    const prefix = "data:" + data.type + ";base64,";
+    if (
+      !data.contents.startsWith(prefix) ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(data.contents.slice(prefix.length))
+    )
+      throw new Error("El formato del archivo no coincide.");
+    const { encryptPayload } = await import("@/lib/deliveries/deliveries.server");
+    const result = await ops
+      .opsDB()
+      .from("notification_log")
+      .upsert(
+        {
+          id: data.fileId,
+          channel: "support_evidence:" + report.id,
+          kind: data.name,
+          status: "active",
+          detail: await encryptPayload({
+            type: data.type,
+            contents: data.contents,
+            name: data.name,
+          }),
+        },
+        { onConflict: "id", ignoreDuplicates: true },
+      );
+    if (result.error) throw new Error("No se pudo guardar el archivo.");
+    return { ok: true as const };
+  });
+
+export const supportOpenEvidence = createServerFn({ method: "POST" })
+  .validator((v: unknown) => caseAuth.extend({ fileId: z.string().uuid() }).parse(v))
+  .handler(async ({ data }) => {
+    const ops = await access(data.code);
+    const result = await ops
+      .opsDB()
+      .from("notification_log")
+      .select("detail")
+      .eq("channel", "support_evidence:" + data.caseId)
+      .eq("id", data.fileId)
+      .maybeSingle();
+    if (result.error || !result.data) throw new Error("Archivo no disponible.");
+    const { decryptPayload } = await import("@/lib/deliveries/deliveries.server");
+    return decryptPayload<{ name: string; type: string; contents: string }>(result.data.detail);
+  });
+
+const actions = {
+  client_replace: "Reemplazo por entregar",
+  client_solve: "Solucionada para el cliente",
+  provider_replace: "Reemplazo de proveedor",
+  provider_credit: "Saldo a favor del proveedor",
+  provider_reject: "Rechazada por el proveedor",
+  note: "Observación agregada",
+  failed: "Cerrada con cuenta bloqueada",
+} as const;
+
+export const supportUpdate = createServerFn({ method: "POST" })
+  .validator((v: unknown) =>
+    caseAuth
+      .extend({
+        action: z.enum([
+          "client_replace",
+          "client_solve",
+          "provider_replace",
+          "provider_credit",
+          "provider_reject",
+          "note",
+          "failed",
+        ]),
+        note: z.string().trim().max(3000).optional(),
+      })
+      .parse(v),
+  )
+  .handler(async ({ data }) => {
+    const ops = await access(data.code);
+    const report = await ops.readRecord(data.caseId);
+    if (!report.supportStockId || report.module !== "reports")
+      throw new Error("Reporte no disponible.");
+    const previous: { at: string; text: string; note?: string }[] = JSON.parse(
+      report.data.supportEvents || "[]",
+    );
+    const label = actions[data.action];
+    const payload = {
+      ...report.data,
+      ...(data.action.startsWith("client_") ? { clientOutcome: label } : {}),
+      ...(data.action.startsWith("provider_") ? { providerOutcome: label } : {}),
+      supportEvents: JSON.stringify([
+        ...previous,
+        { at: new Date().toISOString(), text: label, note: data.note },
+      ]),
+    };
+    const { encryptPayload } = await import("@/lib/deliveries/deliveries.server");
+    let document: string | null = null;
+    if (data.action === "failed") {
+      const current = await ops
+        .opsDB()
+        .from("stock_items")
+        .select("protected_delivery_id")
+        .eq("id", report.supportStockId)
+        .eq("support_case_id", report.id)
+        .is("business_id", null)
+        .single();
+      if (current.error) throw new Error("No se pudo comprobar la entrega vinculada al reporte.");
+      const { stockRevocationPayload } = await import("@/lib/stock/stock.server");
+      document = await stockRevocationPayload(
+        current.data.protected_delivery_id,
+        "Cuenta sin servicio confirmada en Soporte",
+      );
+    }
+    const result = await ops.opsDB().rpc("ma2_update_stock_support", {
+      p_case: report.id,
+      p_version: report.version,
+      p_payload: await encryptPayload(payload),
+      p_resolution:
+        data.action === "client_solve" ? "solved" : data.action === "failed" ? "failed" : "keep",
+      p_event: label,
+      p_document: document,
+    });
+    if (result.error) throw new Error(result.error.message || "No se pudo actualizar Soporte.");
+    return { ok: true as const };
+  });
+
+export const supportPrepareReplacement = createServerFn({ method: "POST" })
+  .validator((v: unknown) =>
+    caseAuth
+      .extend({
+        username: z.string().trim().min(1).max(250),
+        password: z.string().min(1).max(1000),
+        pin: z.string().trim().max(60),
+        note: z.string().trim().max(1000),
+      })
+      .parse(v),
+  )
+  .handler(async ({ data }) => {
+    const ops = await access(data.code);
+    const report = await ops.readRecord(data.caseId);
+    if (!report.supportStockId || report.module !== "reports" || report.status === "resolved")
+      throw new Error("Reporte no disponible.");
+    if (!report.data.clientName && !report.data.supportClientPhone)
+      throw new Error("La cuenta reportada no tiene cliente asignado.");
+    const crypto = await import("@/lib/deliveries/deliveries.server");
+    const db = ops.opsDB();
+    if (report.data.replacementDocumentId)
+      throw new Error("Ya hay una reposición en este reporte. Puedes copiarla desde Más acciones.");
+    const stored = await db
+      .from("notification_log")
+      .select("detail")
+      .eq("channel", "support_snapshot:" + report.id)
+      .maybeSingle();
+    if (stored.error || !stored.data)
+      throw new Error("No se pudo consultar la vigencia de la entrega original.");
+    const snapshot = await crypto.decryptPayload<import("@/lib/stock/types").StockItem>(
+      stored.data.detail,
+    );
+    const { businessToday } = await import("@/lib/stock/duration");
+    if (snapshot.expiresOn && snapshot.expiresOn < businessToday())
+      throw new Error("La entrega original ya venció.");
+    const id = globalThis.crypto.randomUUID();
+    const date = new Date();
+    const now = date.toISOString();
+    const expiresAt = new Date(
+      Math.min(
+        date.getTime() + 3 * 86400000,
+        snapshot.expiresOn ? Date.parse(snapshot.expiresOn + "T23:59:59-06:00") : Infinity,
+      ),
+    ).toISOString();
+    const token = crypto.randomToken();
+    const accessPassword = crypto.randomToken().slice(0, 12);
+    const document: import("@/lib/deliveries/types").ProtectedDeliveryPrivate = {
+      id,
+      token,
+      accessPassword,
+      protectedWithPassword: true,
+      createdAt: now,
+      updatedAt: now,
+      expiresAt,
+      platform: report.title,
+      client: report.data.clientName,
+      whatsapp: report.data.supportClientPhone,
+      username: data.username,
+      password: data.password,
+      link: "",
+      imageCount: 0,
+      images: [],
+      attachment: null,
+      maxViews: null,
+      viewCount: 0,
+      lastViewedAt: null,
+      status: "active",
+      notes: [data.pin ? "PIN del perfil: " + data.pin : "", data.note].filter(Boolean).join("\n"),
+      history: [{ at: now, kind: "created", detail: "Reposición preparada desde Soporte" }],
+    };
+    const previous: { at: string; text: string; note?: string }[] = JSON.parse(
+      report.data.supportEvents || "[]",
+    );
+    const payload = {
+      ...report.data,
+      replacementDocumentId: id,
+      clientOutcome: "Reposición preparada",
+      supportEvents: JSON.stringify([...previous, { at: now, text: "Reposición preparada" }]),
+    };
+    const result = await db.rpc("ma2_support_add_replacement", {
+      p_case: report.id,
+      p_version: report.version,
+      p_payload: await crypto.encryptPayload(payload),
+      p_document_id: id,
+      p_document: await crypto.encryptPayload(document),
+    });
+    if (result.error) throw new Error(result.error.message || "No se pudo guardar la reposición.");
+    return { id, token, accessPassword };
+  });
+
+export const supportReplacementLink = createServerFn({ method: "POST" })
+  .validator((v: unknown) => caseAuth.parse(v))
+  .handler(async ({ data }) => {
+    const ops = await access(data.code);
+    const report = await ops.readRecord(data.caseId);
+    if (!report.supportStockId || report.module !== "reports" || !report.data.replacementDocumentId)
+      throw new Error("No hay una reposición disponible.");
+    const delivery = await import("@/lib/deliveries/deliveries.server");
+    const row = await delivery.getDeliveryRow(report.data.replacementDocumentId);
+    if (!row || row.status !== "active") throw new Error("La reposición ya no está disponible.");
+    const { id, token, accessPassword, expiresAt } = await delivery.decryptPayload<
+      import("@/lib/deliveries/types").ProtectedDeliveryPrivate
+    >(String(row.detail));
+    if (expiresAt && Date.parse(expiresAt) <= Date.now())
+      throw new Error("La reposición ya venció.");
+    return { id, token, accessPassword };
+  });

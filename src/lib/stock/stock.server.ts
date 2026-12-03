@@ -11,7 +11,7 @@ export async function rowToStock(row: Row): Promise<StockItem>{
   let panelPassword="";
   const panelCipher=s(row["panel_password_cipher"]);
   if(panelCipher){ try { const d=await import("@/lib/deliveries/deliveries.server"); panelPassword=(await d.decryptPayload<{password:string}>(panelCipher)).password ?? ""; } catch { panelPassword=""; } }
-  return { durationMonths:Number(row["duration_months"]||1), startsOnSale:row["starts_on_sale"]!==false, id:s(row["id"]), businessId: row["business_id"] ? s(row["business_id"]) : null, platform:s(row["platform"]), accountType:s(row["account_type"]), stockKind:(s(row["stock_kind"]) === "profile" ? "profile" : "complete"), parentStockId:row["parent_stock_id"]?s(row["parent_stock_id"]):null, username:s(row["username"]), password, profilePin:s(row["profile_pin"]), profileName:s(row["profile_name"]), providerExpiresOn:row["provider_expires_on"]?s(row["provider_expires_on"]):null, panelUrl:s(row["panel_url"]), panelUsername:s(row["panel_username"]), panelPassword, provider:s(row["provider"]), catalogRef:s(row["catalog_ref"]), clientName:s(row["client_name"]), clientWhatsapp:s(row["client_whatsapp"]), status:s(row["status"]) as StockStatus, acquiredOn:row["acquired_on"]?s(row["acquired_on"]):null, deliveredOn:row["delivered_on"]?s(row["delivered_on"]):null, expiresOn:row["expires_on"]?s(row["expires_on"]):null, notes:s(row["notes"]), cost:Number(row["cost"]??0)||0, salePrice:Number(row["sale_price"]??0)||0, relatedOrderId:s(row["related_order_id"]), renewalStatus:s(row["renewal_status"]), renewalNotifiedAt:row["renewal_notified_at"]?s(row["renewal_notified_at"]):null, protectedDeliveryId:s(row["protected_delivery_id"]), createdAt:s(row["created_at"]), updatedAt:s(row["updated_at"]) };
+  return { supportCaseId:s(row["support_case_id"]), durationMonths:Number(row["duration_months"]||1), startsOnSale:row["starts_on_sale"]!==false, id:s(row["id"]), businessId: row["business_id"] ? s(row["business_id"]) : null, platform:s(row["platform"]), accountType:s(row["account_type"]), stockKind:(s(row["stock_kind"]) === "profile" ? "profile" : "complete"), parentStockId:row["parent_stock_id"]?s(row["parent_stock_id"]):null, username:s(row["username"]), password, profilePin:s(row["profile_pin"]), profileName:s(row["profile_name"]), providerExpiresOn:row["provider_expires_on"]?s(row["provider_expires_on"]):null, panelUrl:s(row["panel_url"]), panelUsername:s(row["panel_username"]), panelPassword, provider:s(row["provider"]), catalogRef:s(row["catalog_ref"]), clientName:s(row["client_name"]), clientWhatsapp:s(row["client_whatsapp"]), status:s(row["status"]) as StockStatus, acquiredOn:row["acquired_on"]?s(row["acquired_on"]):null, deliveredOn:row["delivered_on"]?s(row["delivered_on"]):null, expiresOn:row["expires_on"]?s(row["expires_on"]):null, notes:s(row["notes"]), cost:Number(row["cost"]??0)||0, salePrice:Number(row["sale_price"]??0)||0, relatedOrderId:s(row["related_order_id"]), renewalStatus:s(row["renewal_status"]), renewalNotifiedAt:row["renewal_notified_at"]?s(row["renewal_notified_at"]):null, protectedDeliveryId:s(row["protected_delivery_id"]), createdAt:s(row["created_at"]), updatedAt:s(row["updated_at"]) };
 }
 export async function listStock(businessId: string | null){
  const db=await admin(); let q=db.from("stock_items").select("*").order("created_at",{ascending:false}); q=businessId ? q.eq("business_id",businessId) : q.is("business_id",null); const {data,error}=await q; if(error) throw new Error(error.message); const out=[] as StockItem[]; for(const r of data??[]) out.push(await rowToStock(r as Row)); return out;
@@ -84,6 +84,17 @@ export async function logStockHistory(stockId:string,businessId:string|null,acti
  const db=await admin(); const {error}=await db.from("stock_history").insert({stock_id:stockId,business_id:businessId,action,detail}); if(error) throw new Error(error.message);
 }
 
+export async function stockRevocationPayload(documentId: string | null, reason: string) {
+  if (!documentId) return null;
+  const deliveries = await import("@/lib/deliveries/deliveries.server");
+  const row = await deliveries.getDeliveryRow(documentId);
+  if (!row) return null;
+  const payload = await deliveries.decryptPayload<ProtectedDeliveryPrivate>(String(row.detail));
+  const now = new Date().toISOString();
+  return deliveries.encryptPayload({ ...payload, status: "revoked", updatedAt: now,
+    history: [...payload.history, { at: now, kind: "revoked", detail: reason }].slice(-100) });
+}
+
 export async function reviewStock(id: string, businessId: string | null, version: string, action: "nonrenewal" | "release" | "expire" | "verified_release" | "verified_invalid" | "early_cancel", expiresOn?: string, reason?: string, verifyRenewedUnit = false) {
   const db = await admin();
   let query = db.from("stock_items").select("id,updated_at,protected_delivery_id,status,expires_on").eq("id", id);
@@ -91,17 +102,7 @@ export async function reviewStock(id: string, businessId: string | null, version
   const { data, error } = await query.maybeSingle();
   if (error || !data || data.updated_at !== version) throw new Error("La cuenta cambió. Actualiza el inventario.");
   const closing = action !== "nonrenewal" || data.status === "expired" || Boolean(data.expires_on && data.expires_on < businessToday());
-  const ds = await import("@/lib/deliveries/deliveries.server");
-  let document: string | null = null;
-  if (closing && data.protected_delivery_id) {
-    const row = await ds.getDeliveryRow(data.protected_delivery_id);
-    if (row) {
-      const payload = await ds.decryptPayload<ProtectedDeliveryPrivate>(String(row.detail));
-      const now = new Date().toISOString();
-      document = await ds.encryptPayload({ ...payload, status: "revoked", updatedAt: now,
-        history: [...payload.history, { at: now, kind: "revoked", detail: "Cuenta sin renovación" }].slice(-100) });
-    }
-  }
+  const document = closing ? await stockRevocationPayload(data.protected_delivery_id, "Cuenta sin renovación") : null;
   const {opsDB}=await import("@/lib/workspace/operations.server");
   const dbRpc = opsDB();
   const result = verifyRenewedUnit

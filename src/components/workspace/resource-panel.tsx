@@ -1,3 +1,4 @@
+import { ReportAccountButton } from "./support-panel";
 import { orderFlowLabels, type ManualOrderFlow } from "@/lib/customer/order-flow";
 import { OrderDocumentButton } from "@/components/catalog/order-document-button";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -14,7 +15,7 @@ import {
   Archive,
   Trash2,
   RefreshCw,
-  Settings,
+  Settings, Globe, Wallet, History,
 } from "lucide-react";
 import {InventoryFilterMenu} from "./inventory-filter-menu";
 import {DropdownMenu,DropdownMenuContent,DropdownMenuItem,DropdownMenuTrigger} from "@/components/ui/dropdown-menu";
@@ -203,7 +204,7 @@ export function ResourcePanel({
   reload: () => Promise<void>;
   onAssign?: (id: string) => void;
   onWallet?: (id: string, debt?: boolean) => void;
-  clientExtras?:(record:OpsRecord, section:"access"|"history")=>ReactNode;
+  clientExtras?:(record:OpsRecord, section:"access"|"history"|"payments"|"options")=>ReactNode;
   clientOrigin?:(record:OpsRecord)=>string[];
   clientMatch?:(record:OpsRecord,query:string)=>boolean;
   clientActivity?:(record:OpsRecord)=>boolean;
@@ -375,7 +376,28 @@ export function ResourcePanel({
                 </p>
               ) : null}
               {r.data.filename ? <p className="my-2 text-sm">📎 {r.data.filename}</p> : null}
-              {module==="clients"&&<><div className="grid grid-cols-[1fr_1fr_auto] gap-2 mt-2">{(["access","history","options"] as const).map(section=><Button key={section} size="sm" variant={clientSections[r.id]===section?"default":"outline"} aria-expanded={clientSections[r.id]===section} aria-label={section==="options"?"Más opciones":section==="access"?"Acceso web":"Historial"} className="h-auto min-w-0 flex-col gap-1 py-2" onClick={()=>setClientSections(prev=>({...prev,[r.id]:prev[r.id]===section?"":section}))}>{section==="options"?<Settings className="size-5"/>:section==="access"?<>🌐<span className="text-xs">Acceso web</span></>:<>◷<span className="text-xs">Historial</span></>}</Button>)}</div>{clientSections[r.id]==="access"&&clientExtras?.(r,"access")}{clientSections[r.id]==="history"&&clientExtras?.(r,"history")}</>}
+              {module === "clients" && <>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  {([
+                    ["access","Acceso web",Globe],["payments","Abonos",Wallet],
+                    ["history","Historial",History],["options","Configuración",Settings],
+                  ] as const).map(([section,label,Icon]) => (
+                    <Button key={section} size="sm" type="button"
+                      variant={clientSections[r.id]===section?"default":"outline"}
+                      aria-expanded={clientSections[r.id]===section}
+                      className="h-auto min-w-0 flex-col gap-1 py-2"
+                      onClick={()=>setClientSections(prev=>({...prev,[r.id]:prev[r.id]===section?"":section}))}>
+                      <Icon className="size-4"/><span className="text-xs">{label}</span>
+                    </Button>
+                  ))}
+                </div>
+                {clientSections[r.id]==="access"&&clientExtras?.(r,"access")}
+                {clientSections[r.id]==="history"&&clientExtras?.(r,"history")}
+                {clientSections[r.id]==="payments"&&clientExtras?.(r,"payments")}
+                {clientSections[r.id]==="options"&&clientExtras?.(r,"options")}
+              </>}
+              {module==="clients"&&clientSections[r.id]==="history"&&<ReportAccountButton clientId={r.id}/>}
+              {module==="providers"&&<ReportAccountButton provider={r.title}/>}
               <ClientActionGroup compact={module==="clients"} visible={module!=="clients"||clientSections[r.id]==="options"}><div className={module==="clients"?"grid grid-cols-4 gap-1 [&_button]:min-w-0 [&_button]:px-1 [&_button]:text-xs [&_a]:min-w-0 [&_a]:px-1 [&_a]:text-xs":"seller-actions"}>
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => void edit(r)}>
                   <Pencil className="size-3.5" />
@@ -395,9 +417,6 @@ export function ResourcePanel({
                 ) : null}
                 {module === "clients" ? (
                   <>
-                    <Button size="sm" variant="outline" onClick={() => onWallet?.(r.id)}>
-                      <span>Saldo/crédito</span>
-                    </Button>
                     <Button
                       size="sm"
                       variant="outline"
