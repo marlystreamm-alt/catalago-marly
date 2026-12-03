@@ -822,7 +822,7 @@ export function StockManagerDialog({
   let suggestedProviderExpiry: string | null = null;
   if (form.acquiredOn && !form.providerExpiresOn && !form.startsOnSale) {
     try {
-      suggestedProviderExpiry = expiresAfterMonths(form.acquiredOn, form.durationMonths);
+      suggestedProviderExpiry = expiresAfterMonths(form.acquiredOn, form.durationMonths || 1);
     } catch {
       // Leave the estimate blank until the operator enters a valid purchase date.
     }

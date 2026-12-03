@@ -27,7 +27,7 @@ const auth = url(
   `export const requireAdminCode=async code=>{if(code!=='ma2s_valid')throw new Error('Unauthorized')};`,
 );
 const ctx = url(
-  `export const customerContext=async slug=>{if(!globalThis.__customer.allowed)throw new Error('Denied');return globalThis.__customer.context;};export const customerRecords=async()=>globalThis.__customer.records;export const customerShop=async()=>globalThis.__customer.context.shop;export const customerThrottle=async()=>{};export const customerOwner=async token=>{if(token!=='owner_valid')throw new Error('Unauthorized owner');return{business:{id:globalThis.__customer.context.shop.id}}};export const customerLogoutSession=async()=>{};`,
+  `export const customerContext=async slug=>{if(!globalThis.__customer.allowed)throw new Error('Denied');return globalThis.__customer.context;};export const customerRecords=async()=>globalThis.__customer.records;export const customerShop=async()=>globalThis.__customer.context.shop;export const customerThrottle=async()=>{};export const customerOwner=async token=>{if(token!=='owner_valid')throw new Error('Unauthorized owner');return{business:{id:globalThis.__customer.context.shop.id,features:globalThis.__customer.ownerFeatures}}};export const customerLogoutSession=async()=>{};`,
 );
 const ops = url(
   `export const opsDB=()=>({from:table=>{const calls=globalThis.__customer.calls;calls.push({table});const q={select:()=>q,eq:(key,value)=>{calls.push({key,value});return q;},is:(key,value)=>{calls.push({key,value});return q;},not:()=>q,neq:()=>q,gt:()=>q,order:()=>q,limit:()=>q,update:value=>{calls.push({update:value});return q;},insert:value=>{calls.push({table,insert:value});return q;},delete:()=>{calls.push({table,delete:true});return q;},in:()=>q,maybeSingle:async()=>{const by=globalThis.__customer.byTable||{};const has=Object.prototype.hasOwnProperty.call(by,table);return{data:has?by[table]:globalThis.__customer.single,error:null};},single:async()=>({data:globalThis.__customer.single,error:null}),then:(resolve,reject)=>Promise.resolve({data:table==='stock_items'?globalThis.__customer.stock:[],error:null}).then(resolve,reject)};return q;},rpc:async(name,data)=>{globalThis.__customer.calls.push({name,data});if(name==='ma2_customer_prices')return{data:globalThis.__customer.stock.map(v=>({stock_id:v.id,price_cents:globalThis.__customer.context.account.price_tier==='reseller'?v.reseller_cents:Math.round(v.sale_price*100)})),error:null};return{data:'request-id',error:null}}});export const walletEntries=async()=>[];export const readRecords=async()=>globalThis.__customer.records;export const readRecord=async id=>globalThis.__customer.recordsById?.[id]??globalThis.__customer.record;export const changeRecord=async(record,patch)=>{globalThis.__customer.calls.push({changeRecord:patch});Object.assign(record,patch);record.version=(record.version||0)+1;return record};export const totals=()=>({balance:0,debt:0});export const createRecord=async(module,title,status,data)=>{globalThis.__customer.calls.push({module,title,status,data})};`,
@@ -39,6 +39,8 @@ const purchaseIdentity = url(`export const purchaseRecordId=()=> "00000000-0000-
 const reportSettings = url(compile(await read("src/lib/reports/settings.ts")));
 const mockReportSettings = url(`import { DEFAULT_REPORT_SETTINGS } from "${reportSettings}";
 export const loadReportSettings=async()=>globalThis.__customer.reportSettings ?? DEFAULT_REPORT_SETTINGS;`);
+const visualHelp = url(compile(await read("src/lib/reports/visual-help.ts")));
+const customerIntake = url(compile(await read("src/lib/reports/customer-intake.ts")).replaceAll('"./visual-help"', JSON.stringify(visualHelp)));
 async function moduleAt(path) {
   let s = compile(await read(path));
   for (const [name, target] of Object.entries({
@@ -52,6 +54,7 @@ async function moduleAt(path) {
     "./purchase-identity.server": purchaseIdentity,
     "@/lib/stock/duration": date,
     "@/lib/reports/settings": reportSettings,
+    "@/lib/reports/customer-intake": customerIntake,
     "@/lib/reports/settings.server": mockReportSettings,
     "./purchase-notify.server": purchaseNotice,
   }))
@@ -234,12 +237,16 @@ test("merchant customer recharges never use the main shop mailbox or references"
 });
 test("customer reports cannot forge another client or privileged reply", async () => {
   const s = fixture();
+  s.today = "2026-12-03";
   await api.customerSubmit({
     data: {
       slug: "ma2",
       module: "reports",
       title: "Fixture",
       message: "Fixture",
+      evidence: "data:image/jpeg;base64,/9j/2Q==",
+      failure: { date: "2026-12-03", incident: "other", version: "customer-report-v1",
+        confirmations: { readGuide: true, checkedService: true, understandsWarranty: true } },
       clientId: "forged",
       reply: "forged",
     },
@@ -436,12 +443,25 @@ test("reports link paid web purchases to the verified customer and reject missin
   await assert.rejects(api.customerSubmit({data}), /compra de tu cuenta/);
   state.byTable.ma2_wallet_entries = { note: "Pedido web por encargo · Canva" };
   state.calls.length = 0;
-  await api.customerSubmit({data});
+  state.today = "2026-12-03";
+  const report = { ...data, evidence: "data:image/jpeg;base64,/9j/2Q==", failure: {
+    date: "2026-12-03", incident: "inviteMissing", version: "customer-report-v1",
+    confirmations: { readGuide: true, checkedService: true, understandsWarranty: true },
+  } };
+  await assert.rejects(api.customerSubmit({ data: { ...report, failure: { ...report.failure, date: "2026-12-04" } } }), /fecha de falla/);
+  await assert.rejects(api.customerSubmit({ data: { ...report, failure: { ...report.failure, incident: "panel" } } }), /incidencia correspondiente/);
+  await assert.rejects(api.customerSubmit({ data: { ...report, failure: { ...report.failure, version: "anterior" } } }), /tres confirmaciones/);
+  await assert.rejects(api.customerSubmit({ data: { ...report, evidence: undefined } }), /Adjunta una captura/);
+  assert.equal(state.calls.some(call => call.module === "reports"), false);
+  await api.customerSubmit({data: report});
   assert.ok(state.calls.some(call=>call.key==="client_id" && call.value===state.context.client.id));
   const saved = state.calls.find(call=>call.module==="reports");
   assert.equal(saved.data.orderId, orderId);
   assert.equal(saved.data.purchaseTitle, "Canva por invitación · 1 mes");
   assert.equal(saved.data.platform, saved.data.purchaseTitle);
+  assert.equal(saved.data.failureDate, "2026-12-03");
+  assert.equal(saved.data.incident, "inviteMissing");
+  assert.equal(saved.data.reportConfirmationVersion, "customer-report-v1");
 });
 
 test("customer sessions keep independent cookies for MA² and two commercial shops", async () => {
@@ -471,4 +491,20 @@ test("a valid legacy commercial session is scoped without replacing the MA² coo
   assert.equal(fixture.set.value, fixture.cookie);
   assert.ok(fixture.set.options.maxAge <= 60);
   assert.equal(fixture.deletedCookie, undefined);
+});
+
+test("report evidence is returned only to the authorized store", async () => {
+  const state = fixture(), a = crypto.randomUUID(), b = crypto.randomUUID(), report = crypto.randomUUID();
+  state.context.shop.id = a;
+  state.ownerFeatures = { customer_support: true };
+  const attachment = "data:image/jpeg;base64,/9j/2Q==";
+  state.recordsById[report] = { module: "reports", data: { shopId: a, attachment } };
+  const load = () => manage.customerManageReportEvidence({ data: { ownerToken: "owner_valid", id: report } });
+  assert.equal((await load()).image, attachment);
+  state.context.shop.id = b;
+  await assert.rejects(load(), /no disponible en esta tienda/);
+  await assert.rejects(manage.customerManageReportEvidence({ data: { code: "ma2s_valid", id: report } }), /no disponible en esta tienda/);
+  state.context.shop.id = a;
+  state.ownerFeatures.customer_support = false;
+  await assert.rejects(load(), /no está autorizado/);
 });

@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { REPORT_CONFIRMATION_VERSION, REPORT_CONFIRMATIONS, reportIncidentDetails, reportIncidentOptions, validFailureDate } from "@/lib/reports/customer-intake";
 import { reportAvailability, reportClosedMessage } from "@/lib/reports/settings";
 const shop = z.object({ slug: z.string().regex(/^[a-z0-9-]{1,100}$/) });
 const password = z
@@ -395,7 +396,15 @@ export const customerSubmit = createServerFn({ method: "POST" })
       .extend({
         module: z.enum(["reports", "questions", "requests"]),
         title: z.string().trim().min(2).max(160),
-        message: z.string().trim().min(2).max(2000),
+        message: z.string().trim().max(2000),
+        failure: z.object({
+          date: z.string().max(10),
+          incident: z.string().max(30),
+          confirmations: z.object({
+            readGuide: z.boolean(), checkedService: z.boolean(), understandsWarranty: z.boolean(),
+          }),
+          version: z.string().max(40),
+        }).optional(),
         orderId: z.string().uuid().optional(),
         evidence: z.string().max(1_800_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/).optional(),
       })
@@ -443,15 +452,44 @@ export const customerSubmit = createServerFn({ method: "POST" })
       }
       if (!purchaseTitle) throw new Error("Selecciona una compra de tu cuenta");
     }
+    const isReport = data.module === "reports";
+    let title = data.title;
+    let message = data.message;
+    let reportFields: Record<string, string> = {};
+    if (isReport) {
+      const { businessToday } = await import("@/lib/stock/duration");
+      const failure = data.failure;
+      if (!failure) throw new Error("Actualiza la página y completa los datos de la falla.");
+      if (!validFailureDate(failure.date, businessToday())) throw new Error("Indica una fecha de falla válida que no sea futura.");
+      const incident = reportIncidentOptions(purchaseTitle).find(option => option === failure.incident);
+      if (!incident) throw new Error("Selecciona una incidencia correspondiente al servicio.");
+      if (!data.evidence) throw new Error("Adjunta una captura de la falla para enviar tu reporte.");
+      if (failure.version !== REPORT_CONFIRMATION_VERSION ||
+          Object.keys(REPORT_CONFIRMATIONS).some(key => !failure.confirmations[key as keyof typeof failure.confirmations]))
+        throw new Error("Lee y marca las tres confirmaciones para enviar tu reporte.");
+      if (message.length > 500 || (incident === "other" && message.length < 2))
+        throw new Error("Describe la incidencia en un máximo de 500 caracteres.");
+      const [incidentLabel] = reportIncidentDetails(incident);
+      title = incidentLabel;
+      reportFields = {
+        failureDate: failure.date, incident, incidentLabel, observations: message,
+        reportConfirmationVersion: REPORT_CONFIRMATION_VERSION,
+        reportConfirmations: JSON.stringify(failure.confirmations),
+      };
+      message = [`Fecha de falla: ${failure.date.split("-").reverse().join("/")}`, `Incidencia: ${incidentLabel}`, message].filter(Boolean).join("\n");
+    } else if (message.length < 2) {
+      throw new Error("Describe lo que necesitas.");
+    }
     const records = await c.customerRecords(ctx.client.id);
     if (records.filter((r) => r.module === data.module && r.status === "pending").length >= 20)
       throw new Error("Espera la atención de tus solicitudes pendientes");
     if(data.module==="reports" && data.orderId && records.some(r=>r.module==="reports" && r.data.orderId===data.orderId && ["pending","in_progress"].includes(r.status)))
       throw new Error("Esta compra ya tiene un reporte pendiente. Consulta su seguimiento en Mis reportes.");
-    const record=await s.createRecord(data.module, data.title, "pending", {
+    const record=await s.createRecord(data.module, title, "pending", {
+      ...reportFields,
       clientId: ctx.client.id,
       shopId: ctx.shop.id || "main",
-      message: data.message,
+      message,
       ...(data.module==="requests"?{platform:data.title}:{}),
       orderId: data.orderId || "",
       purchaseTitle,
@@ -477,7 +515,7 @@ export const customerSubmit = createServerFn({ method: "POST" })
       try{
         const notify=await import("@/lib/notify/notify.server"),db=await notify.admin();
         const isReport=data.module==="reports";
-        const {data:row,error}=await db.from("orders").upsert({id:record.id,catalog_id:isReport?"customer-report":"customer-request",catalog_name:isReport?"Página web MA² · Reportes":"Página web MA² · Por encargo",service_name:replaced?"Reposición automática · "+purchaseTitle:data.title,total:0,items:[{name:data.title,price:0}],message:"Cliente: "+ctx.client.title+"\n"+(replaced?"Reposición realizada sin cobro":isReport?"Reporte de falla: "+data.message+(purchaseAgeDays!==null&&purchaseAgeDays>=19&&purchaseAgeDays<=25?"\nGarantía: revisar saldo manualmente (día "+purchaseAgeDays+")":""):"Solicitud por encargo: "+data.message),link:"/?panel=1",recipient:"",...(replaced?{status:"atendido" as const,attended_at:new Date().toISOString()}:{})},{onConflict:"id",ignoreDuplicates:true}).select("*").maybeSingle();
+        const {data:row,error}=await db.from("orders").upsert({id:record.id,catalog_id:isReport?"customer-report":"customer-request",catalog_name:isReport?"Página web MA² · Reportes":"Página web MA² · Por encargo",service_name:replaced?"Reposición automática · "+purchaseTitle:title,total:0,items:[{name:title,price:0}],message:"Cliente: "+ctx.client.title+"\n"+(replaced?"Reposición realizada sin cobro":isReport?"Reporte de falla: "+message+(purchaseAgeDays!==null&&purchaseAgeDays>=19&&purchaseAgeDays<=25?"\nGarantía: revisar saldo manualmente (día "+purchaseAgeDays+")":""):"Solicitud por encargo: "+data.message),link:"/?panel=1",recipient:"",...(replaced?{status:"atendido" as const,attended_at:new Date().toISOString()}:{})},{onConflict:"id",ignoreDuplicates:true}).select("*").maybeSingle();
         if(error)throw error;
         if(row){const settings=await notify.loadSettings();if(settings.enabled&&notify.withinSchedule(settings))await notify.notifyOrder(notify.rowToOrder(row as Record<string,unknown>),settings);}
       }catch{/* La solicitud está guardada; no volver a crearla por un fallo de aviso. */}

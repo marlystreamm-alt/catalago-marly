@@ -1,3 +1,5 @@
+import { REPORT_CONFIRMATION_VERSION, REPORT_CONFIRMATIONS, emptyReportConfirmations, reportIncidentDetails, reportIncidentOptions, validFailureDate, type ReportIncident } from "@/lib/reports/customer-intake";
+import { businessToday } from "@/lib/stock/duration";
 import { StoreSignInFields, StoreSignInLayout } from "./store-sign-in";
 import { ReportVisualGuide } from "./report-visual-guide";
 import { StoreInvitation } from "@/components/sales/store-invitation";
@@ -132,6 +134,18 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
     [reportEvidence, setReportEvidence] = useState(""),
     [evidenceLoading, setEvidenceLoading] = useState(false),
     [reportKind, setReportKind] = useState<"reports" | "questions" | "requests">("reports");
+  const reportUpload = useRef(0);
+  const [failureDate, setFailureDate] = useState(businessToday);
+  const [reportIncident, setReportIncident] = useState<ReportIncident | "">("");
+  const [reportConfirmations, setReportConfirmations] = useState(emptyReportConfirmations);
+  useEffect(() => {
+    reportUpload.current += 1;
+    setEvidenceLoading(false);
+    setFailureDate(businessToday());
+    setReportIncident("");
+    setReportConfirmations(emptyReportConfirmations);
+    setReportEvidence("");
+  }, [reportOrder, reportKind]);
   const requests = useRef(new Map<string, string>());
   useMa2Appearance(shop?.appearance);
   const load = useCallback(async () => {
@@ -273,6 +287,12 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
     const interval = window.setInterval(() => setReportTime(new Date()), 1000 * 15);
     return () => window.clearInterval(interval);
   }, [tab, data?.reportSettings]);
+  const reporting = reportKind === "reports";
+  const serviceTitle = [...(data?.orders ?? []), ...(data?.webOrders ?? [])].find(order => order.id === reportOrder)?.title ?? "";
+  const incidentOptions = reportIncidentOptions(serviceTitle);
+  const validReport = reportIncident !== "" && incidentOptions.includes(reportIncident) &&
+    validFailureDate(failureDate, businessToday()) && Boolean(reportEvidence) &&
+    Object.values(reportConfirmations).every(Boolean) && (Boolean(reportOrder) || reportTitle.trim().length >= 2) && (reportIncident !== "other" || reportMessage.trim().length >= 2);
   const reportSettings = reportKind === "reports" ? data?.reportSettings : null;
   const reportWindow = reportSettings && reportAvailability(reportSettings, reportTime);
   const reportsClosed = reportWindow?.open === false;
@@ -736,22 +756,28 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                   className="seller-card space-y-3"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    if (reportsClosed) return;
+                    if (reportsClosed || (reporting && !validReport)) return;
                     void action(async () => {
                       await customerSubmit({
                         data: {
                           slug,
                           module: reportKind,
-                          title: reportTitle,
+                          title: reporting && reportOrder ? "Reporte de falla" : reportTitle,
                           message: reportMessage,
                           ...(reportOrder ? { orderId: reportOrder } : {}),
-                          ...(reportKind === "reports" && reportEvidence ? { evidence: reportEvidence } : {}),
+                          ...(reporting ? {
+                            evidence: reportEvidence,
+                            failure: { date: failureDate, incident: reportIncident, confirmations: reportConfirmations, version: REPORT_CONFIRMATION_VERSION },
+                          } : {}),
                         },
                       });
                       setReportTitle("");
                       setReportMessage("");
                       setReportEvidence("");
                       setReportOrder("");
+                      setFailureDate(businessToday());
+                      setReportIncident("");
+                      setReportConfirmations(emptyReportConfirmations);
                       await load();
                       toast.success(reportKind === "reports" ? "Reporte enviado. Puedes consultar la respuesta aquí." : "Solicitud enviada al negocio");
                     });
@@ -794,43 +820,85 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                     key={slug}
                     slug={slug}
                     appearance={shop.appearance}
-                    service={[...data.orders, ...data.webOrders].find((order) => order.id === reportOrder)?.title || ""}
+                    service={serviceTitle}
                   />}
-                  <label className="seller-field">
-                    <span>Asunto</span>
-                    <Input
-                      required
-                      minLength={2}
-                      maxLength={160}
-                      value={reportTitle}
-                      onChange={(e) => setReportTitle(e.target.value)}
-                    />
-                  </label>
-                  <label className="seller-field">
-                    <span>Describe lo que necesitas</span>
-                    <Textarea
-                      required
-                      minLength={2}
-                      maxLength={2000}
-                      value={reportMessage}
-                      onChange={(e) => setReportMessage(e.target.value)}
-                    />
-                  </label>
+                  {reporting ? (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {!reportOrder && reportSettings?.allowManual !== false && <label className="seller-field sm:col-span-2">
+                        <span>Nombre del servicio</span>
+                        <Input required minLength={2} maxLength={160} value={reportTitle} onChange={event => setReportTitle(event.target.value)} />
+                      </label>}
+                      <label className="seller-field">
+                        <span>Fecha de falla</span>
+                        <Input className="min-w-0 max-w-full" type="date" required max={businessToday()}
+                          value={failureDate} onChange={event => setFailureDate(event.target.value)} />
+                      </label>
+                      <label className="seller-field">
+                        <span>Incidencia</span>
+                        <select className="buyer-select" required value={reportIncident}
+                          onChange={event => setReportIncident(event.target.value as ReportIncident | "")}>
+                          <option value="">Selecciona una incidencia</option>
+                          {incidentOptions.map(value => <option key={value} value={value}>{reportIncidentDetails(value)[0]}</option>)}
+                        </select>
+                      </label>
+                      {reportIncident && <p className="rounded-lg border bg-muted/40 p-2 text-sm sm:col-span-2">
+                        {reportIncidentDetails(reportIncident)[1]}
+                      </p>}
+                    </div>
+                  ) : (
+                    <>
+                      <label className="seller-field">
+                        <span>Asunto</span>
+                        <Input required minLength={2} maxLength={160} value={reportTitle} onChange={e => setReportTitle(e.target.value)} />
+                      </label>
+                      <label className="seller-field">
+                        <span>Describe lo que necesitas</span>
+                        <Textarea required minLength={2} maxLength={2000} value={reportMessage} onChange={e => setReportMessage(e.target.value)} />
+                      </label>
+                    </>
+                  )}
                   {reportKind === "reports" && <div className="space-y-2">
-                    <label className="seller-field"><span>Captura de la falla{reportSettings?.requireEvidence ? " (obligatoria)" : " (opcional)"}</span>
+                    <label className="seller-field"><span>Captura de la falla (obligatoria)</span>
                       <Input type="file" accept="image/*" disabled={busy || evidenceLoading} onChange={async event => {
                         const file = event.currentTarget.files?.[0];
                         event.currentTarget.value = "";
                         if (!file) return;
+                        const upload = ++reportUpload.current;
+                        setReportEvidence("");
                         setEvidenceLoading(true);
-                        try { setReportEvidence((await prepareGalleryImage(file)).image); }
-                        catch (error) { toast.error(error instanceof Error ? error.message : "No se pudo agregar la captura"); }
-                        finally { setEvidenceLoading(false); }
+                        try {
+                          const evidence = (await prepareGalleryImage(file)).image;
+                          if (reportUpload.current === upload) setReportEvidence(evidence);
+                        } catch (error) {
+                          if (reportUpload.current === upload) toast.error(error instanceof Error ? error.message : "No se pudo agregar la captura");
+                        } finally {
+                          if (reportUpload.current === upload) setEvidenceLoading(false);
+                        }
                       }} />
                     </label>
                     {reportEvidence && <Button type="button" variant="ghost" size="sm" onClick={()=>setReportEvidence("")}>Quitar captura</Button>}
                   </div>}
-                  <Button disabled={busy || evidenceLoading || reportsClosed || (reportSettings?.requireEvidence && !reportEvidence)}>{reportKind === "reports" ? "Enviar reporte" : "Enviar solicitud"}</Button>
+                  {reporting && <>
+                    <label className="seller-field">
+                      <span>Observaciones {reportIncident === "other" ? "" : "(opcional)"}</span>
+                      <Textarea required={reportIncident === "other"} maxLength={500} value={reportMessage}
+                        onChange={event => setReportMessage(event.target.value)} />
+                    </label>
+                    <fieldset className="space-y-2 rounded-xl border p-3">
+                      <legend className="px-1 text-sm font-semibold">Confirmaciones</legend>
+                      {Object.entries(REPORT_CONFIRMATIONS).map(([name, label]) => {
+                        const key = name as keyof typeof reportConfirmations;
+                        return (
+                          <label key={key} className="flex items-start gap-2 text-sm">
+                            <input type="checkbox" required className="mt-1 size-4 shrink-0 accent-primary" checked={reportConfirmations[key]}
+                              onChange={event => setReportConfirmations(current => ({ ...current, [key]: event.target.checked }))} />
+                            <span>{label}</span>
+                          </label>
+                        );
+                      })}
+                    </fieldset>
+                  </>}
+                  <Button disabled={busy || evidenceLoading || reportsClosed || (reporting && !validReport)}>{reportKind === "reports" ? "Enviar reporte" : "Enviar solicitud"}</Button>
                 </form>
                 <div className="mt-4 space-y-3">
                   {data.records
