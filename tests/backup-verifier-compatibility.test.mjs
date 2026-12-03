@@ -27,8 +27,10 @@ test("recovery verifier accepts current and prior backups and rejects incomplete
     });
   }
   try {
-    const legacy = BACKUP_TABLES.filter(name => !name.startsWith("martgor_finance_") && !name.startsWith("martgor_shop_finance_"));
+    const previous = BACKUP_TABLES.filter(name => !name.startsWith("ma2_pos_") && name !== "martgor_shop_expiry_notices");
+    const legacy = previous.filter(name => !name.startsWith("martgor_finance_") && !name.startsWith("martgor_shop_finance_"));
     assert.equal((await check(BACKUP_TABLES)).status, 0);
+    assert.equal((await check(previous)).status, 0);
     assert.equal((await check(legacy)).status, 0);
     assert.notEqual((await check(legacy.slice(1))).status, 0);
   } finally {

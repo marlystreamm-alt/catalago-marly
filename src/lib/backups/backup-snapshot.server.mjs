@@ -21,6 +21,10 @@ export const BACKUP_TABLES = Object.freeze([
   "ma2_ops_records",
   "ma2_paid_document_claims",
   "ma2_platform_gallery",
+  "ma2_pos_products",
+  "ma2_pos_registers",
+  "ma2_pos_sales",
+  "ma2_pos_shifts",
   "ma2_product_prices",
   "ma2_recharge_config",
   "ma2_recharge_events",
@@ -32,6 +36,7 @@ export const BACKUP_TABLES = Object.freeze([
   "ma2_wallet_entries",
   "martgor_finance_automation_settings",
   "martgor_finance_period_reports",
+  "martgor_shop_expiry_notices",
   "martgor_shop_finance_accounts",
   "martgor_shop_finance_cuts",
   "martgor_shop_finance_debts",
@@ -57,7 +62,7 @@ export const BACKUP_TABLES = Object.freeze([
   "system_activity",
 ]);
 export async function readSnapshot(db) {
-  const { data, error } = await db.rpc("ma2_backup_snapshot_v2");
+  const { data, error } = await db.rpc("ma2_backup_snapshot_v3");
   if (error || !data || typeof data !== "object" || Array.isArray(data))
     throw new Error("Snapshot unavailable");
   const keys = Object.keys(data).sort();

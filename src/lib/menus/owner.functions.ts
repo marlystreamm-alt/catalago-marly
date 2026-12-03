@@ -21,8 +21,16 @@ export const ownerLoad = createServerFn({ method: "POST" })
     const { requireOwnerCtx, loadMenu } = await import("./menus.server");
     const { business, actor, kind } = await requireOwnerCtx(data.token);
     const menu = await loadMenu(business.id);
+    const expiry = kind === "dueno" && business.expiresOn
+      ? await (await import("@/lib/workspace/operations.server")).opsDB()
+          .from("martgor_shop_expiry_notices").select("days_before,expires_on")
+          .eq("business_id", business.id).eq("expires_on", business.expiresOn)
+          .order("days_before", { ascending: true }).limit(1).maybeSingle()
+      : null;
+    const notice = expiry?.data;
     return {
       ...menu,
+      expiryNotice: notice ? { daysBefore: notice.days_before, expiresOn: notice.expires_on } : undefined,
       features: business.features,
       mustChangePassword: kind === "dueno" ? business.accessTemp : false,
       actorName: actor,
