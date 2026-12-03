@@ -55,7 +55,7 @@ export const customerSignUp = createServerFn({ method: "POST" })
       throw new Error(
         "No se pudo crear la cuenta. Si ya te registraste en esta tienda, inicia sesión.",
       );
-    await c.customerSession(String(r.data));
+    await c.customerSession(String(r.data), store.slug);
     return { ok: true };
   });
 export const customerSignIn = createServerFn({ method: "POST" })
@@ -110,13 +110,15 @@ export const customerSignIn = createServerFn({ method: "POST" })
         .update({ attempts: 0 }).eq("key", attemptKey);
       if (cleared.error) throw new Error("No se pudo abrir la sesión. Intenta más tarde.");
     }
-    await c.customerSession(a.id);
+    await c.customerSession(a.id, store.slug);
     return {ok:true as const,role:(!store.id&&a.price_tier==="reseller"?"reseller":"customer") as "reseller"|"customer"};
   });
-export const customerSignOut = createServerFn({ method: "POST" }).handler(async () => {
-  await (await server()).customerLogoutSession();
-  return { ok: true };
-});
+export const customerSignOut = createServerFn({ method: "POST" })
+  .validator((data: unknown) => shop.parse(data))
+  .handler(async ({ data }) => {
+    await (await server()).customerLogoutSession(data.slug);
+    return { ok: true };
+  });
 async function readCustomerDashboard(ctx: Awaited<ReturnType<typeof import("./customer.server").customerContext>>) {
   const [c, s] = await Promise.all([server(), ops()]);
   const ordersQuery = s.opsDB().from("ma2_customer_orders")
@@ -200,7 +202,7 @@ export const customerBootstrap = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const c = await server();
     const currentShop = await c.customerShop(data.slug);
-    if (!c.hasCustomerSessionCookie()) return { shop: currentShop, customer: null, sessionError: "" };
+    if (!c.hasCustomerSessionCookie(currentShop.slug)) return { shop: currentShop, customer: null, sessionError: "" };
     try {
       const context = await c.customerContextForShop(currentShop);
       return { shop: currentShop, customer: await readCustomerDashboard(context), sessionError: "" };
@@ -519,7 +521,7 @@ export const customerChangePassword = createServerFn({ method: "POST" })
       throw new Error(
         "Contraseña guardada, pero no se pudieron cerrar las sesiones. Contacta a soporte",
       );
-    await c.customerSession(ctx.account.id);
+    await c.customerSession(ctx.account.id, ctx.shop.slug);
     return { ok: true };
   });
 export const customerRechargeLoad = createServerFn({ method: "POST" })
