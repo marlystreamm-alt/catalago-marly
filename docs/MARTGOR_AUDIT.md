@@ -338,3 +338,9 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 
 - La revisión posterior detectó que la vista agrupaba clientes solo por nombre y podía mostrar juntos sus saldos e historial. Cada ficha conserva ahora sus propios registros y cartera. Los pedidos asociados por identificador siguen vinculados; las asociaciones sin identificador requieren teléfono único o teléfono y nombre que identifiquen una sola ficha. Los casos ambiguos permanecen sin asignación automática para revisar.
 - Con datos ficticios se comprobaron dos personas de igual nombre y distintos teléfonos, dos contactos que comparten teléfono, pedidos sin teléfono y cuentas independientes. No se modificaron registros ni saldos existentes.
+
+## Publicaciones de avisos y seguridad de clientes
+
+- PR #93 publicó plantillas editables para los avisos de WhatsApp, con GitHub Actions #201 y revisión autenticada con datos ficticios. Cada plantilla se guarda en el dispositivo donde se edita; no se envió ningún mensaje de prueba.
+- PR #94 publicó los candidatos de inventario en Conciliación, con GitHub Actions #203. Una sesión administrativa ficticia abrió la sección y su acceso a movimientos. Los candidatos no se convierten automáticamente en pagos.
+- PR #95 publicó la separación de fichas e historiales de clientes, con GitHub Actions #205. Un pedido que solo coincidía por nombre o cuyo teléfono es ambiguo permanece en Pedidos y deja de asociarse automáticamente a una ficha. La comprobación usó datos ficticios y no modificó carteras ni clientes de producción.
