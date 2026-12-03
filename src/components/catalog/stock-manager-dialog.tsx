@@ -409,6 +409,9 @@ export function StockManagerDialog({
     const splitting = !bulkMode && form.stockKind === "complete" && form.status === "available" && splitOnSave;
     const count = Number(profileCount);
     if (splitting && (!can("stock_edit") || !can("stock_add"))) return toast.error("Necesitas permiso para agregar y editar stock");
+    if (splitting && [form.expiresOn, form.providerExpiresOn].some(date => date && date < businessToday())) {
+      return toast.error("Revisa el vencimiento antes de dividir la cuenta: la fecha capturada ya pasó.");
+    }
     if (splitting && (!Number.isInteger(count) || count < 1 || count > 10)) return toast.error("Indica entre 1 y 10 perfiles");
     if (!window.confirm(splitting ? `¿Guardar esta cuenta y convertirla en ${count} perfiles?` : "¿Está seguro de guardar estos cambios?")) return;
     setBusy(true);
@@ -464,7 +467,10 @@ export function StockManagerDialog({
   }
 
   async function convertToProfiles(x: StockItem) {
-    if (busy || x.stockKind === "profile" || x.status !== "available") return;
+    if (busy || x.stockKind === "profile" || x.status !== "available" || isContainer(x)) return;
+    if ([x.expiresOn, x.providerExpiresOn].some(date => date && date < businessToday())) {
+      return toast.error("Revisa el vencimiento antes de dividir la cuenta: la fecha registrada ya pasó.");
+    }
     if (!can("stock_edit") || !can("stock_add")) return toast.error("Necesitas permiso para agregar y editar stock");
     const raw = window.prompt("¿Cuántos perfiles quieres sacar de esta cuenta completa?", "5");
     if (raw === null) return;
@@ -801,7 +807,7 @@ export function StockManagerDialog({
           {can("stock_add") && <Button size="sm" className="h-10 shrink-0 gap-1 px-2.5" aria-label="Agregar stock" onClick={() => {
             setForm(blank()); setSplitOnSave(false); setBulkMode(false); setFormOpen(true);
           }}><Plus className="size-4" /><span>Agregar<span className="hidden sm:inline"> stock</span></span></Button>}
-          {compact&&<InventoryFilterMenu count={Number(Boolean(platformFilter))+Number(Boolean(familyFilter))+Number(Boolean(initialClient)&&kindFilter!=="all")+Number(availability!=="all")+Number(Boolean(providerFilter))+Number(dataGap!=="all")} onClear={()=>{setPlatformFilter(null);setFamilyFilter("");setKindFilter(compact&&!initialClient?kindFilter:"all");setAvailability("all");setProviderFilter("");setDataGap("all");setStockTab("available");}}>
+          {compact&&<InventoryFilterMenu count={Number(Boolean(platformFilter))+Number(Boolean(familyFilter))+Number(Boolean(initialClient)&&kindFilter!=="all")+Number(availability!=="all")+Number(!initialClient&&stockTab!=="available")+Number(Boolean(providerFilter))+Number(dataGap!=="all")} onClear={()=>{setPlatformFilter(null);setFamilyFilter("");setKindFilter(compact&&!initialClient?kindFilter:"all");setAvailability("all");setProviderFilter("");setDataGap("all");setStockTab("available");}}>
             {platformFilter&&<div className="flex items-center justify-between gap-1 text-xs"><span>{platformFilter.platform}</span><Button size="sm" variant="ghost" onClick={()=>setPlatformFilter(null)}>Quitar</Button></div>}
             <label className="grid gap-1.5 text-xs font-medium"><span>Plataforma</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={familyFilter} onChange={e=>setFamilyFilter(e.target.value)}><option value="">Todas</option>{groupPlatforms(items,x=>x.platform).sort((a,b)=>a.name.localeCompare(b.name,"es")).map(group=><option key={group.name}>{group.name}</option>)}</select></label>
             {initialClient&&<label className="grid gap-1.5 text-xs font-medium"><span>Tipo de cuenta</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={kindFilter} onChange={e=>setKindFilter(e.target.value as typeof kindFilter)}><option value="all">Todos</option><option value="profile">Perfiles</option><option value="complete">Cuentas completas</option></select></label>}
@@ -810,6 +816,7 @@ export function StockManagerDialog({
               const next=e.target.value as StockDataGap; setDataGap(next); setStockTab(next==="all"?"available":"all");
               setKindFilter(next==="profile_name"||next==="profile_pin"?"profile":"all");
             }}><option value="all">Todos</option><option value="profile_name">Perfiles sin nombre ({dataGapCounts.profileName})</option><option value="profile_pin">Perfiles sin PIN ({dataGapCounts.profilePin})</option><option value="provider_expiry">Sin vigencia del proveedor ({dataGapCounts.providerExpiry})</option><option value="client_expiry">Asignadas sin vigencia del cliente ({dataGapCounts.clientExpiry})</option></select></label>}
+            {!initialClient&&<label className="grid gap-1.5 text-xs font-medium"><span>Estado del inventario</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={stockTab} onChange={e=>{setStockTab(e.target.value as StockTab);setAvailability("all");}}><option value="available">Disponibles</option><option value="all">Todos</option><option value="sold">Vendidas</option><option value="expiring">Por vencer</option><option value="review">Validar cuenta</option><option value="expired">Vencidas / bajas</option></select></label>}
             {!initialClient&&<label className="grid gap-1.5 text-xs font-medium"><span>Disponibilidad</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={availability} onChange={e=>setAvailability(e.target.value as typeof availability)}><option value="all">Todas</option><option value="ready">Listas para vender</option><option value="incomplete">Datos incompletos</option></select></label>}
           </InventoryFilterMenu>}
           <DropdownMenu><DropdownMenuTrigger asChild><Button type="button" variant="outline" size="icon" className="size-10 shrink-0" aria-label="Opciones de inventario" title="Opciones de inventario"><Settings className="size-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-56 rounded-xl">
@@ -956,7 +963,13 @@ export function StockManagerDialog({
                   <div className="seller-disclosure-body space-y-2"><p className="text-xs text-muted-foreground">{root.provider} · Proveedor: {root.providerExpiresOn||"Sin fecha registrada"} · Vigencia base: {root.expiresOn||"Sin fecha"}</p><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={()=>setToolsItem(root)}>Datos de la cuenta</Button>{!initialClient&&admin&&can("stock_edit")&&children.some(child=>child.status!=="expired")&&<Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={()=>void cancelFamily(root)}>Dar de baja toda la cuenta</Button>}</div>{units.length?units.map(renderUnit):<p className="text-xs text-muted-foreground">Ningún perfil coincide con los filtros.</p>}{!initialClient&&stockTab==="available"&&children.some(child=>!units.some(unit=>unit.id===child.id))&&<details className="rounded-lg border p-2"><summary className="cursor-pointer text-xs font-medium">Otros perfiles de esta cuenta ({children.filter(child=>!units.some(unit=>unit.id===child.id)).length})</summary>{children.filter(child=>!units.some(unit=>unit.id===child.id)).map(renderUnit)}</details>}</div>
                 </details>;
               })}
-              {!tabItems.length ? <p className="p-6 text-center text-sm text-muted-foreground">No hay cuentas para esta búsqueda.</p> : null}
+              {!tabItems.length && <div className="space-y-2 p-6 text-center text-sm text-muted-foreground">
+                <p>No hay cuentas para esta búsqueda.</p>
+                {compact && !initialClient && stockTab === "available" && (q.trim() || familyFilter || platformFilter) &&
+                  <Button size="sm" variant="outline" onClick={() => { setStockTab("all"); setKindFilter("all"); setAvailability("all"); }}>
+                    Buscar en todo el inventario
+                  </Button>}
+              </div>}
             </div>
           </div>
 

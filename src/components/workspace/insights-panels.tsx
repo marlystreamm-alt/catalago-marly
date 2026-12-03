@@ -15,7 +15,7 @@ import { InventoryFilterMenu } from "./inventory-filter-menu";
 import { Input } from "@/components/ui/input";
 import { stockAdminList, stockAdminCorrectDeliveryExpiry, stockAdminRenewal, stockAdminReactivate, stockAdminReview, stockAdminVerifyFamily, stockAdminVerifyUnit, stockAdminReleasedSales, stockAdminNoRenewal } from "@/lib/stock/stock.functions";
 import { businessToday, expiresAfterMonths } from "@/lib/stock/duration";
-import { deliveryDateKey } from "@/lib/stock/delivery-sort";
+import { compareDeliveries, deliveryDateKey, newestDeliveryFirst } from "@/lib/stock/delivery-sort";
 import { daysRemaining, renewalTone, TONE_CLASSES, DEFAULT_RENEWAL_LIMITS, type RenewalLimits } from "@/lib/stock/traffic-light";
 import { getSavedCode } from "@/lib/notify/client";
 import type { StockItem } from "@/lib/stock/types";
@@ -28,7 +28,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
   const [items, setItems] = useState<StockItem[]>([]);
   const [pendingOrderIds,setPendingOrderIds]=useState<Set<string>>(new Set());
   const [completedOrders, setCompletedOrders] = useState<CyberDocsOrder[]>([]);
-  const [deliveryOrder, setDeliveryOrder] = useState<"oldest" | "newest">("oldest");
+  const [deliveryOrder, setDeliveryOrder] = useState<"oldest" | "newest">(newestDeliveryFirst);
   const orderDeliveryDates = Object.fromEntries(completedOrders.map(order => [order.id, order.finalizedAt || order.deliveredOn || ""]));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
@@ -139,10 +139,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
           !web.search.toLowerCase().includes(query.trim().toLowerCase())) continue;
       entries.push({ id: web.id, group: [], web, date: deliveryDateKey(web.createdAt) });
     }
-    entries.sort((a, b) => {
-      const missingDate = Number(a.date.startsWith("9999")) - Number(b.date.startsWith("9999"));
-      return missingDate || (deliveryOrder === "oldest" ? 1 : -1) * a.date.localeCompare(b.date) || a.id.localeCompare(b.id);
-    });
+    entries.sort((a, b) => compareDeliveries(a, b, deliveryOrder));
   }
   if(scope==="vigencias"){
     for(const order of externalVigenciaOrders){
@@ -224,7 +221,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
       <div className="flex items-center gap-1.5">
         <Input className="h-10 min-w-0 flex-1" aria-label="Buscar ventas o vencimientos" value={query}
           onChange={(event) => setQuery(event.target.value)} placeholder="Buscar…" />
-        {!sales&&<InventoryFilterMenu count={Number(Boolean(platform))+Number(kind!=="all")+Number(days!=="all")} onClear={()=>{setPlatform("");setKind("all");setDays("all");}}>
+        {!sales&&<InventoryFilterMenu count={Number(Boolean(platform))+Number(kind!=="all")+Number(days!=="all")+Number(scope==="deliveries"&&deliveryOrder!=="newest")} onClear={()=>{setPlatform("");setKind("all");setDays("all");setDeliveryOrder(newestDeliveryFirst);}}>
           {scope&&<>
             <label className="grid gap-1.5 text-xs font-medium"><span>Plataforma</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={platform} onChange={e=>setPlatform(e.target.value)}><option value="">Todas</option>{[...new Set([...assigned.filter(inScope).map(r=>platformFamily(r.platform)),...(scope==="deliveries"?manualRecords.map(r=>platformFamily(r.data.platform||r.title)):[]),...(scope==="vigencias"?externalVigenciaOrders.map(order=>platformFamily(order.serviceName)):[])])].sort((a,b)=>a.localeCompare(b,"es")).map(name=><option key={name}>{name}</option>)}</select></label>
             <label className="grid gap-1.5 text-xs font-medium"><span>Tipo de cuenta</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={kind} onChange={e=>setKind(e.target.value)}><option value="all">Todos</option><option value="complete">Completas</option><option value="profile">Perfiles</option></select></label>

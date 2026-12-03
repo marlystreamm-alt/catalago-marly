@@ -20,6 +20,7 @@ export async function deliverAvailableStock(
   if (item.status !== "available") throw new Error("Esta cuenta ya no está disponible; revisa su entrega en el historial");
   const now = new Date().toISOString();
   const deliveredOn = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Monterrey",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(now));
+  if (item.expiresOn && item.expiresOn < deliveredOn) throw new Error("La vigencia registrada de este inventario ya terminó.");
   if (new Date(input.expiresAt).getTime() <= Date.now()) throw new Error("La vigencia del documento debe ser futura");
   const finalExpiry = input.stockExpiresOn || item.expiresOn || (item.durationMonths ? (await import("./duration")).expiresAfterMonths(deliveredOn,item.durationMonths) : null);
   if (finalExpiry && finalExpiry < deliveredOn) throw new Error("El vencimiento no puede ser anterior a la entrega");
