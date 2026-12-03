@@ -790,7 +790,7 @@ function SupportCard({
                   <span>Entrega: {detail.snapshot.deliveredOn || "—"}</span>
                   <span>Vigencia: {detail.snapshot.expiresOn || "—"}</span>
                   <span>Vigencia proveedor: {detail.snapshot.providerExpiresOn || "—"}</span>
-                  <span>Costo: {money(detail.snapshot.cost)}</span>
+                  <span>Costo: {detail.snapshot.cost == null ? "Sin capturar" : money(detail.snapshot.cost)}</span>
                   <span>Venta: {money(detail.snapshot.salePrice)}</span>
                 </div>
                 {info.warrantyUntil && <p>Garantía hasta {info.warrantyUntil}</p>}
