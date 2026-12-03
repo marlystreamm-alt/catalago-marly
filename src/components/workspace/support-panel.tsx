@@ -30,7 +30,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { copyText } from "@/lib/browser/clipboard";
 import { getSavedCode } from "@/lib/notify/client";
 import { ProviderCreditDialog } from "./provider-support";
+import { DeliveryDates } from "./delivery-dates";
 import { supportProviderDraft } from "@/lib/support/provider-support.functions";
+import { deliveryDateLabel } from "@/lib/stock/delivery-sort";
 import { businessToday } from "@/lib/stock/duration";
 import { money, phoneNumber, validWhatsApp, type OpsRecord } from "@/lib/workspace/model";
 import {
@@ -39,6 +41,7 @@ import {
   supportOpenEvidence,
   supportPrepareReplacement,
   supportReplacementOptions,
+  supportReplacementSummary,
   supportReplacementLink,
   supportSaveEvidence,
   supportTargets,
@@ -321,6 +324,10 @@ function SupportCard({
   const [busy, setBusy] = useState(false);
   const [detailError, setDetailError] = useState("");
   const [replacement, setReplacement] = useState(false);
+  const [original, setOriginal] = useState<Awaited<
+    ReturnType<typeof supportReplacementSummary>
+  > | null>(null);
+  const [originalError, setOriginalError] = useState("");
   const [replacementSource, setReplacementSource] = useState<"credentials" | "stock">(
     "credentials",
   );
@@ -432,6 +439,8 @@ function SupportCard({
             onClick={async () => {
               setReplacementSource("credentials");
               setReplacementResult("");
+              setOriginal(null);
+              setOriginalError("");
               if (info.replacementDocumentId) {
                 try {
                   setReplacementResult(
@@ -446,6 +455,15 @@ function SupportCard({
                 }
               }
               setReplacement(true);
+              if (!info.replacementDocumentId) {
+                try {
+                  setOriginal(await supportReplacementSummary({
+                    data: { code: code(), caseId: report.id },
+                  }));
+                } catch (error) {
+                  setOriginalError(errorText(error));
+                }
+              }
             }}
           >
             <RotateCw />
@@ -477,10 +495,9 @@ function SupportCard({
           >
             <DialogContent className="max-h-[90dvh] overflow-y-auto">
               <DialogHeader>
-                <DialogTitle>Preparar reposición</DialogTitle>
+                <DialogTitle>Registrar reemplazo</DialogTitle>
                 <DialogDescription>
-                  Crea una entrega protegida para el cliente. La cuenta original conserva su reporte
-                  y permanece bloqueada.
+                  Conserva la vigencia y la garantía registradas en el reporte original.
                 </DialogDescription>
               </DialogHeader>
               {replacementResult ? (
@@ -500,10 +517,10 @@ function SupportCard({
                 </div>
               ) : (
                 <form
-                  className="grid gap-2"
+                  className="grid min-w-0 gap-2"
                   onSubmit={async (event) => {
                     event.preventDefault();
-                    if (busy) return;
+                    if (busy || !original) return;
                     const values = new FormData(event.currentTarget);
                     setBusy(true);
                     try {
@@ -540,6 +557,12 @@ function SupportCard({
                     }
                   }}
                 >
+                  <div className="rounded-lg border bg-muted/35 p-2">
+                    <p className="break-words text-sm font-semibold">{report.title}</p>
+                    <p className="break-words text-xs text-muted-foreground">
+                      {[info.clientName || info.supportClientPhone, "Reporte #" + report.id.slice(-8)].filter(Boolean).join(" · ")}
+                    </p>
+                  </div>
                   <div aria-label="Origen de la reposición" className="grid grid-cols-2 gap-2">
                     <Button
                       type="button"
@@ -563,7 +586,7 @@ function SupportCard({
                       Cuenta disponible
                       <select
                         name="stock"
-                        className="buyer-select"
+                        className="buyer-select min-w-0 max-w-full truncate"
                         required
                         disabled={!stockChoices?.length}
                       >
@@ -627,11 +650,32 @@ function SupportCard({
                     Indicaciones al cliente
                     <Textarea name="note" maxLength={1000} rows={2} />
                   </label>
+                  {original ? (
+                    <>
+                      <DeliveryDates
+                        deliveredOn={original.replacementOn}
+                        expiresOn={original.expiresOn}
+                        deliveryLabel="Fecha de reemplazo"
+                        expiryLabel="Vigencia original"
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        Garantía registrada · {deliveryDateLabel(original.warrantyUntil) || "Sin fecha"}
+                      </p>
+                    </>
+                  ) : originalError ? (
+                    <p className="text-xs text-destructive" role="alert">{originalError}</p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground" role="status">Consultando vigencia original…</p>
+                  )}
+                  <p className="flex justify-between rounded-lg border bg-muted/35 p-2 text-sm">
+                    <span>Ingreso por reemplazo</span>
+                    <strong>{money(0)}</strong>
+                  </p>
                   <Button
                     size="sm"
-                    disabled={busy || (replacementSource === "stock" && !stockChoices?.length)}
+                    disabled={busy || !original || (replacementSource === "stock" && !stockChoices?.length)}
                   >
-                    Preparar entrega
+                    Confirmar reemplazo
                   </Button>
                 </form>
               )}
@@ -746,7 +790,7 @@ function SupportCard({
                   <span>Entrega: {detail.snapshot.deliveredOn || "—"}</span>
                   <span>Vigencia: {detail.snapshot.expiresOn || "—"}</span>
                   <span>Vigencia proveedor: {detail.snapshot.providerExpiresOn || "—"}</span>
-                  <span>Costo: {money(detail.snapshot.cost)}</span>
+                  <span>Costo: {detail.snapshot.cost == null ? "Sin capturar" : money(detail.snapshot.cost)}</span>
                   <span>Venta: {money(detail.snapshot.salePrice)}</span>
                 </div>
                 {info.warrantyUntil && <p>Garantía hasta {info.warrantyUntil}</p>}
