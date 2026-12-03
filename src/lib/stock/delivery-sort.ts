@@ -12,3 +12,14 @@ export function deliveryDateKey(date?: string | null, time?: string): string {
   if (date && Number.isFinite(Date.parse(date))) return clock.format(new Date(date));
   return "9999-99-99";
 }
+
+export const newestDeliveryFirst = "newest" as const;
+
+export function compareDeliveries(
+  a: { id: string; date: string },
+  b: { id: string; date: string },
+  order: "oldest" | "newest" = newestDeliveryFirst,
+) {
+  const missingDate = Number(a.date.startsWith("9999")) - Number(b.date.startsWith("9999"));
+  return missingDate || (order === "oldest" ? 1 : -1) * a.date.localeCompare(b.date) || a.id.localeCompare(b.id);
+}

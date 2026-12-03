@@ -89,14 +89,14 @@ async function exportPng(items: InstructionMethod[]) {
   downloadBlob(blob, "image/png", `metodos-ma2-${new Date().toISOString().slice(0,10)}.png`);
 }
 
-export function MethodsDialog() {
+export function MethodsDialog({ embedded = false }: { embedded?: boolean } = {}) {
   const code = getSavedCode();
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [items, setItems] = useState<InstructionMethod[]>([]);
   const [selected, setSelected] = useState<string[]>([]), [editingId, setEditingId] = useState<string | null>(null), [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(blank()); const fileRef = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(async () => { setBusy(true); try { setItems(await methodsList({ data: { code } })); } catch (e) { toast.error(friendlyServerError(e, "No se pudieron cargar los métodos")); } finally { setBusy(false); } }, [code]);
-  useEffect(() => { if (open) void refresh(); }, [open, refresh]);
+  useEffect(() => { if (embedded || open) void refresh(); }, [embedded, open, refresh]);
   const chosen = useMemo(() => items.filter((m) => selected.includes(m.id)), [items, selected]);
   const resetForm = () => { setForm(blank()); setEditingId(null); setShowForm(false); };
   const edit = (m: InstructionMethod) => { setEditingId(m.id); setForm({ name:m.name, instruction:m.instruction, notes:m.notes, link:m.link, image:m.image, active:m.active, sortOrder:m.sortOrder }); setShowForm(true); };
@@ -106,10 +106,7 @@ export function MethodsDialog() {
   const exportDoc = () => { if (!requireChosen()) return; downloadBlob(exportHtml(chosen, false), "application/msword;charset=utf-8", `metodos-ma2-${new Date().toISOString().slice(0,10)}.doc`); toast.success("Documento generado"); };
   const exportPdf = () => { if (!requireChosen()) return; const win = window.open("", "_blank"); if (!win) return toast.error("Permite ventanas emergentes para exportar PDF"); win.document.write(exportHtml(chosen, true)); win.document.close(); setTimeout(()=>{ win.focus(); win.print(); }, 450); };
 
-  return <Dialog open={open} onOpenChange={(v)=>{setOpen(v); if(!v) resetForm();}}>
-    <DialogTrigger asChild><Button variant="outline"><BookOpenCheck className="size-4"/>Métodos</Button></DialogTrigger>
-    <DialogContent className="max-h-[94vh] w-[calc(100vw-1rem)] max-w-5xl overflow-y-auto rounded-3xl">
-      <DialogHeader><DialogTitle>Métodos · checklist maestro</DialogTitle><DialogDescription>Agrega y edita instrucciones. Marca uno o varios métodos y expórtalos juntos en un mismo documento, PDF o imagen.</DialogDescription></DialogHeader>
+  const contents = <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
         <Button onClick={()=>{setEditingId(null);setForm({...blank(),sortOrder:items.length});setShowForm(true)}}><Plus className="size-4"/>Agregar método</Button>
         <Button variant="outline" onClick={()=>setSelected(items.map(x=>x.id))} disabled={!items.length}>Seleccionar todos</Button>
@@ -139,6 +136,13 @@ export function MethodsDialog() {
       </section>
 
       <section className="rounded-2xl border bg-muted/20 p-3"><p className="mb-2 text-sm font-semibold">Exportar seleccionados</p><div className="grid grid-cols-3 gap-2"><Button variant="outline" onClick={exportDoc}><FileText className="size-4"/>Documento</Button><Button variant="outline" onClick={exportPdf}><Printer className="size-4"/>PDF</Button><Button variant="outline" onClick={()=>{if(requireChosen())void exportPng(chosen).then(()=>toast.success("Imagen generada")).catch(e=>toast.error(e instanceof Error?e.message:"No se pudo exportar"))}}><FileImage className="size-4"/>Imagen</Button></div><p className="mt-2 text-xs text-muted-foreground">Si marcas 3 métodos, los 3 salen juntos en el mismo archivo.</p></section>
+    </div>;
+  if (embedded) return <section className="seller-card" aria-label="Métodos">{contents}</section>;
+  return <Dialog open={open} onOpenChange={value => { setOpen(value); if (!value) resetForm(); }}>
+    <DialogTrigger asChild><Button variant="outline"><BookOpenCheck className="size-4"/>Métodos</Button></DialogTrigger>
+    <DialogContent className="max-h-[94vh] w-[calc(100vw-1rem)] max-w-5xl overflow-y-auto rounded-3xl">
+      <DialogHeader><DialogTitle>Métodos · checklist maestro</DialogTitle><DialogDescription>Agrega y edita instrucciones. Marca uno o varios métodos y expórtalos juntos en un mismo documento, PDF o imagen.</DialogDescription></DialogHeader>
+      {contents}
     </DialogContent>
   </Dialog>;
 }

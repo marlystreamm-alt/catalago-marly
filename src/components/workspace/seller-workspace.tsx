@@ -92,6 +92,7 @@ const SECTIONS = [
   ["appearance", "🎨", "Apariencia"],
   ["settings", "⚙️", "Configuración"],
   ["documents", "🗂️", "Bóveda de documentos"],
+  ["methods", "📖", "Métodos"],
   ["subscription", "💳", "Planes y suscripciones"],
   ["gallery", "🖼️", "Guías de ingreso"],
   ["extras","✨","Extras"],
@@ -110,7 +111,9 @@ const NAV_GROUPS: {main:Section; label?:string; children:Section[]}[] = [
   {main:"gallery",children:[]},
   {main:"notices",children:[]},
   {main:"settings",label:"Ajustes",children:["appearance","subscription"]},
-  {main:"extras",children:["documents","songs","games","memory"]},
+  {main:"documents",children:[]},
+  {main:"methods",children:[]},
+  {main:"extras",children:["songs","games","memory"]},
 ];
 type Summary = Awaited<ReturnType<typeof adminDashboard>>;
 export function SellerLayout({
@@ -658,7 +661,6 @@ export function SellerWorkspace() {
         {([
           ["Cuenta de administración", <AdminBar showCatalogTools={false} showLogout={false} />],
           ["Sistema", <SystemStatusDialog />],
-          ["Métodos", <MethodsDialog />],
           ["Contacto, mensajes y semáforo de vigencias", resource("config")],
         ] as const).map(([label, body]) => (
           <details key={label} className="seller-disclosure">
@@ -669,6 +671,7 @@ export function SellerWorkspace() {
         <Button type="button" variant="secondary" onClick={store.logout}>Cerrar sesión</Button>
       </div>
     );
+  else if (section === "methods") content = <MethodsDialog embedded />;
   else if (section === "extras") content = <div className="seller-card">{sectionLinks("extras")}</div>;
   else if (section === "subscription")
     content = (
