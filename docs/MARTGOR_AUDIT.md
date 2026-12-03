@@ -279,3 +279,8 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 - La ficha compacta abre cerrada. La cabecera reúne plataforma y tipo, cliente, fecha de vencimiento, precio a la derecha y contador. Al abrirla, Editar lleva al editor existente de su origen y Credenciales conserva el acceso a los documentos protegidos. La ficha de inventario muestra el selector de vigencia separado de Renovó, Liberar y Sin suscripción.
 - WhatsApp aparece con un número registrado y válido. Abre un borrador editable para próximo vencimiento, servicio vencido, renovación o mensaje personalizado. La persona revisa el texto y decide si lo envía en WhatsApp.
 - Se verificó la ficha con una sesión autenticada y un caso ficticio. El navegador comprobó el encabezado, el estado cerrado, los controles visibles y sin solapamientos a 320, 390 y 1280 píxeles, la apertura del editor y del formulario de renovación y los cuatro borradores. No se enviaron mensajes de prueba ni se alteró producción.
+
+## Ajustes de la ficha en móvil
+
+- El selector de vigencia se limita al ancho interior de la tarjeta. El botón de contacto usa el icono de WhatsApp y mantiene el diálogo de mensajes.
+- La ficha quita del texto mostrado los sufijos genéricos de tipo ya incluidos en nombres antiguos y muestra el tipo real del inventario. La normalización se aplica únicamente a la presentación y conserva los registros.

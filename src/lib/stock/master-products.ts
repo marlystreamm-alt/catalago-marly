@@ -65,6 +65,11 @@ export function stockPlatform(name: string) {
     : { key: `custom:${normalized(label)}`, label };
 }
 
+// Old stock can include its original sale type in the platform name.
+export function deliveryPlatformLabel(name: string) {
+  return name.replace(/(?:\s*[·|–—-]\s*|\s+)(?:cuenta\s+)?(?:complet[ao]|perfiles?|perfil\s+individual)\s*$/i, "").trim() || name;
+}
+
 // Display families only. Checkout and assignment still use the selected product key.
 const brands: [RegExp, string][] = [
   [/\b(?:hbo|max)\b/, "HBO Max"], [/\bparamount\b/, "Paramount+"],
