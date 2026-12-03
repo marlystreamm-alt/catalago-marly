@@ -295,3 +295,8 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 
 - La tarea diaria registra en el historial existente el resultado de su ejecución, con etapa y código generales si falla. El panel principal mostrará una alerta cuando el último intento haya fallado, cuando no pueda consultar el estado o cuando el último éxito registrado tenga más de 36 horas.
 - El estado empezará a registrarse con la siguiente ejecución programada. La alerta se consulta en el panel de administración. El registro no guarda claves, credenciales ni contenido de las copias y no crea servicios adicionales.
+
+## Cobertura financiera de los respaldos
+
+- La revisión posterior a Finanzas detectó que las seis tablas agregadas para tiendas y cortes automáticos no se habían incorporado a la copia. El snapshot se amplía de 48 a 54 tablas, incluyendo cuentas, movimientos, cortes y deudas de tiendas, horario y reportes automáticos. El contenido existente y el cifrado se conservan.
+- En PostgreSQL aislado se creó una fila ficticia en cada una de las 54 tablas, se ejecutó el SQL de snapshot, se cifró y recuperó el resultado completo. Se comprobaron además copias ficticias con los 48 nombres anteriores y se rechazó una copia incompleta. La restauración completa de una copia real con esquema y restricciones de PostgreSQL aún está pendiente.
