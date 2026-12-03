@@ -1,6 +1,5 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
-import { stockDashboardSummary, DEFAULT_STOCK_MINIMUM, type DashboardStock } from './dashboard-summary';
 
 const adminCode = z.string().min(4).max(200);
 
@@ -29,29 +28,8 @@ export const adminDashboard = createServerFn({ method: 'POST' })
     await authorizeAdmin(data.code);
     const { admin } = await import('@/lib/notify/notify.server');
     const db = await admin();
-    const rows: DashboardStock[] = [];
-    for (let from = 0; ; from += 1000) {
-      const result = await db.from('stock_items')
-        .select('id,platform,status,parent_stock_id,expires_on,delivered_on,cost,sale_price,renewal_status')
-        .is('business_id', null).order('id').range(from, from + 999);
-      if (result.error) throw new Error('No se pudo cargar el resumen de stock');
-      rows.push(...(result.data ?? []) as DashboardStock[]);
-      if ((result.data?.length ?? 0) < 1000) break;
-    }
-    const { opsDB } = await import('@/lib/workspace/operations.server');
-    const ops = opsDB();
-    const alertSettings = await ops.from('stock_alert_settings').select('minimum_per_platform').eq('business_key','main').maybeSingle();
-    if (alertSettings.error) throw new Error('No se pudo cargar la configuración de alertas de stock');
-    const configuredMinimum = Number(alertSettings.data?.minimum_per_platform ?? DEFAULT_STOCK_MINIMUM);
-    const minimumPerPlatform = Number.isFinite(configuredMinimum)
-      ? Math.max(1, Math.min(999, Math.floor(configuredMinimum)))
-      : DEFAULT_STOCK_MINIMUM;
-    for (let from = 0; ; from += 1000) {
-      const result = await ops.from('ma2_released_stock_sales').select('id,platform,parent_stock_id,expires_on,delivered_on,cost,sale_price').is('business_id',null).order('id').range(from,from+999);
-      if (result.error) throw new Error('No se pudo cargar el historial de ventas');
-      rows.push(...(result.data ?? []).map(row=>({...row,status:'expired',archived_sale:true})) as DashboardStock[]);
-      if ((result.data?.length ?? 0) < 1000) break;
-    }
+    const { loadStockDashboard } = await import("./dashboard.server");
+    const stock = await loadStockDashboard(null);
     const orders = await db.from('cyberdocs_orders').select('id', { count: 'exact', head: true })
       .in('status', ['new', 'in_process']);
     if (orders.error) throw new Error('No se pudo cargar el resumen de pedidos');
@@ -60,6 +38,22 @@ export const adminDashboard = createServerFn({ method: 'POST' })
     const backup = backupResult.error ? { status: 'unavailable' as const, lastAttempt: null } :
       backupResult.data ? { status: backupResult.data.status === 'completed' ? 'completed' as const : 'failed' as const,
         lastAttempt: String(backupResult.data.created_at) } : { status: 'unknown' as const, lastAttempt: null };
-    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Monterrey', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-    return { ...stockDashboardSummary(rows, today, minimumPerPlatform), pending: orders.count ?? 0, backup, updatedAt: new Date().toISOString() };
+    return { ...stock, pending: orders.count ?? 0, backup, updatedAt: new Date().toISOString() };
+  });
+
+export const ownerDashboard = createServerFn({ method: "POST" })
+  .validator((input: unknown) => z.object({ token: z.string().min(10).max(500) }).parse(input))
+  .handler(async ({ data }) => {
+    const { requireOwnerCtx } = await import("@/lib/menus/menus.server");
+    const { business, kind } = await requireOwnerCtx(data.token);
+    if (business.serviceKind !== "store" || business.slug === "ma2") throw new Error("Resumen no disponible.");
+    const features = business.features;
+    const canReadAmounts = kind === "dueno" && features.finance;
+    const { loadStockDashboard, countShopCases } = await import("./dashboard.server");
+    const [stock, pending, reports] = await Promise.all([
+      features.stock_manager ? loadStockDashboard(business.id, canReadAmounts) : null,
+      features.customer_portal && features.customer_requests ? countShopCases(business.id, "requests") : null,
+      features.customer_portal && features.customer_support ? countShopCases(business.id, "reports") : null,
+    ]);
+    return { stock, pending, reports, canReadAmounts };
   });

@@ -16,6 +16,15 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 
 ## Continuidad entre cuentas de Work
 
+### Inicio compartido para tiendas contratadas
+
+- Inicio comercial reutiliza el mismo componente que MA² para entregas de inventario del día, alertas de stock, vencimientos, pedidos y reportes. Los accesos llevan al inventario filtrado y a los módulos autorizados. «Mi contratación» permanece en Inicio.
+- El servidor deriva el negocio y los permisos de la sesión. El resumen usa inventario, ventas históricas y casos de esa tienda. Los importes y los movimientos rápidos de Finanzas quedan reservados al propietario con permiso financiero. El indicador de respaldo global queda en MA² mientras no haya restauración por tienda.
+- La tarjeta de Finanzas reutiliza el mismo formulario de MA² con las cuentas y el libro propios de la tienda. Las entradas y salidas usan el guardado idempotente existente. El modo claro u oscuro se conserva por tienda en el navegador.
+- Validación local: pruebas dirigidas a la consulta por tienda y permisos, simulación de MA² y dos tiendas con datos ficticios y recorrido de Inicio y Finanzas en Chromium con tamaños iPhone 13 y Pixel 7. Compilación de producción. No se emitieron claves ni se escribieron datos en la piloto.
+- Pendientes de paridad: recorrido autenticado de la piloto, activación y recuperación por tienda, inventario y vigencias con automatización financiera, reportes estructurados, soporte avanzado, garantías, saldos a favor y guías de acceso. Se conserva «Próximamente» en contratación pública.
+
+
 ### Unificación visual de MA² · primera fase
 
 - Referencia de interfaz: captura de «Resumen de MA²» y paleta existente «Turquesa y lavanda · MA²». El flyer incorpora colores semánticos y superficies sólidas de la tienda activa, sin cambiar su encabezado, logo, menú ni selector de tema.

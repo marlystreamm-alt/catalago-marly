@@ -67,6 +67,10 @@ async function snapshot(ctx: Awaited<ReturnType<typeof owner>>): Promise<ShopFin
   return { accounts, moves, cuts, debts };
 }
 
+export const shopFinanceListAccounts = createServerFn({ method: "POST" })
+  .validator((input: unknown) => session.parse(input))
+  .handler(async ({ data }) => list<FinanceAccount>(await owner(data.token), tables.accounts, "id,name,opening_cents,created_at"));
+
 export const shopFinanceLoad = createServerFn({ method: "POST" })
   .validator((input: unknown) => session.parse(input))
   .handler(async ({ data }) => snapshot(await owner(data.token)));
