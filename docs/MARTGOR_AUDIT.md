@@ -1,7 +1,7 @@
 # Auditoría integral de Martgor
 
 Última actualización: 2026-12-03, hora de Monterrey  
-Estado: altas de servicios separadas y Martgor Piloto publicada. Contratación pública en «Próximamente».
+Estado: acceso de Martgor Piloto corregido en producción. Paridad integral pendiente. Contratación pública en «Próximamente».
 
 ## Protocolo permanente de continuidad entre cuentas de ChatGPT Work
 
@@ -16,9 +16,17 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 
 ## Continuidad entre cuentas de Work
 
+### Acceso y navegación de Martgor Piloto comercial
+
+- **Producción:** PR #106, `bc70a46be9a6e708229b039ed2edd2af805197e2`, Netlify `6b113d09b31f68558e6628f7`, publicado a las 03:58 de Monterrey. GitHub Actions #239 y vista previa de Netlify `6b113cb25c765af316cbaf67` aprobadas. Se verificaron en el dominio la redirección de la ruta antigua, las tres entradas y el regreso al acceso de esa tienda al abrir su panel sin sesión.
+- La grabación apuntaba a `/martgor-piloto-comercial`, procesada como catálogo antiguo. La tienda comercial vacía carecía de las secciones que ese servicio requiere, de ahí «Servicio no disponible». La URL redirige a `/tienda/martgor-piloto-comercial`. Acceso de propietarios en `/acceso?tienda=martgor-piloto-comercial` y clientes en `/tienda/martgor-piloto-comercial?vista=cuenta`. El formulario comparte componentes de MA² y el navegador guarda la sesión comercial por tienda. El servidor exige una sesión válida para la tienda del enlace.
+- **Administración:** Tiendas contratadas y servicios → Martgor Piloto → menú de la ficha. Reúne enlaces, permisos, recuperación administrada, emisión temporal, contratación, renovación, activación y suspensión. La operación de renovación registra el pago introducido por la administradora y no ejecuta cobros externos. Se registró el nombre de Marla en la ficha de la piloto comercial; la contraseña temporal se emite desde el panel privado, dura 24 horas y la propietaria debe sustituirla por su propia contraseña. El acceso con esa clave y la revisión autenticada desde Safari de iPhone siguen pendientes.
+- **Alcance de producción:** solo la piloto comercial recibió permisos adicionales para administrar catálogo, menú y directorio, visibilidad, avisos, eliminación y exportación de su propio inventario. Tiene 34 permisos activos, contratación de $0 y ninguna fecha de vencimiento registrada. Continúa vacía de productos, secciones opcionales, inventario, cuentas de cliente y renovaciones. La piloto anterior conserva sus 54 productos, su enlace y su vigencia. La contratación pública se comprobó en «Próximamente».
+- **Siguiente bloque de paridad:** recuperación de propietarios y clientes por correo con verificación y ámbito de tienda; soporte avanzado, reemplazos, garantías, proveedores y saldo a favor requieren trasladar consultas y transacciones de MA² al ámbito comercial de la sesión. Quedan también métodos de pago y recargas por tienda, Cyberdoc, funciones de revendedor, notificaciones operativas y restauración individual completa. Antes de habilitarlos se debe verificar el aislamiento de sus registros, documentos, credenciales y pagos con fixtures de dos tiendas. La paridad completa y el recorrido autenticado de la piloto siguen abiertos.
+
 ### Separación de servicios y piloto comercial
 
-- **Producción actual:** `f6dd0d2054b5a2bf906382f69d9537a4bb9ebcfb`, PR #105, GitHub Actions #237 y Netlify `6b113858c1bd90f0a7544735`. Supabase registró `20261203093714 private_shop_provisioning`. Las operaciones de alta y renovación son exclusivas del servidor y se confirmó el bloqueo de perfiles de otra tienda.
+- **Publicación anterior:** `f6dd0d2054b5a2bf906382f69d9537a4bb9ebcfb`, PR #105, GitHub Actions #237 y Netlify `6b113858c1bd90f0a7544735`. Supabase registró `20261203093714 private_shop_provisioning`. Las operaciones de alta y renovación son exclusivas del servidor y se confirmó el bloqueo de perfiles de otra tienda.
 - Se creó **Martgor Piloto** en `/tienda/martgor-piloto-comercial`. Supabase confirmó cero secciones opcionales, productos, unidades de inventario, clientes, compras, documentos, cuentas financieras y renovaciones. El importe contratado es cero. Se autorizaron para revisión el inventario, entregas protegidas, clientes y compras, solicitudes y reportes de clientes, abonos manuales, finanzas, documentos, personalización y colaboradores. Catálogo, menú y directorio requieren autorización cuando se vayan a revisar. La piloto anterior no se modificó.
 - El navegador mostró el portal propio de Martgor Piloto y su formulario de acceso del comprador. El portal de contratación sigue en «Próximamente». Dos sesiones ficticias del servidor verificaron suspensión independiente, contraseña inicial y cierre de sesión. Falta la revisión autenticada completa en iPhone. La propietaria aún no tiene credenciales emitidas. En Tiendas contratadas y servicios → Martgor Piloto → Acceso de propietario puede generar una clave temporal y establecer su contraseña en `/acceso`.
 
