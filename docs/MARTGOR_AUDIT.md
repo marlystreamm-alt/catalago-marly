@@ -1,7 +1,7 @@
 # Auditoría integral de Martgor
 
 Última actualización: 2026-12-03, hora de Monterrey  
-Estado: publicada la corrección de Liberar cuentas renovadas. El lote del 2 de diciembre sigue verificado y la conciliación bancaria permanece pendiente.
+Estado: correcciones publicadas cerradas. El trabajo pendiente está a la espera de los datos, el acceso o el evento indicados en el punto de reanudación.
 
 ## Protocolo permanente de continuidad entre cuentas de ChatGPT Work
 
@@ -15,6 +15,15 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 6. **Guardar el punto de reanudación.** Actualizar este archivo en GitHub con los commits, ramas o PR, el despliegue real, las pruebas, los bloqueos y el próximo paso concreto. Mantener la continuidad incluso si un pendiente queda bloqueado y avanzar con los demás trabajos autorizados. Usar los recursos existentes, sin contratar servicios, comprar créditos ni generar gastos adicionales.
 
 ## Continuidad entre cuentas de Work
+
+### Punto de reanudación
+
+- Cerrar como entregadas las correcciones publicadas, incluida **Liberar**. Al comparar GitHub y Netlify, el despliegue activo seguía en `b33a9b0` y solo había documentación posterior. Conservar todo lo publicado y las evidencias previas. No repetir las pruebas ni reabrir esos trabajos por defecto.
+- **Esperar datos de la usuaria:** contraseña confirmada de Universal+ de David, vigencia de Max Platino, referencias bancarias del lote del 2 de diciembre y otro buzón autorizado de prueba para la activación del PR #44. Mantener los registros existentes y separar la conciliación de las entregas ya confirmadas.
+- **Esperar acceso en Drive:** lectura del manifiesto y las partes cifradas para `mmarlaarleth@gmail.com` en la carpeta de respaldo activa. Las claves se quedan en su entorno autorizado.
+- **Esperar condición operativa:** observar el primer aviso de vencimiento de una tienda elegible. La última revisión confirmó actividad del programador y cero tiendas elegibles.
+- Al cerrar esta revisión no quedaron mejoras autorizadas listas para ejecutar. Retomar cuando cambie una dependencia o haya un avance confirmado en GitHub, Netlify o esta bitácora.
+
 
 - **Producción:** [Martgor en Netlify](https://app.netlify.com/projects/martgor), despliegue `6b1116c5400d8e4ca986b6a2`, estado `ready`, publicado a las 01:14 de Monterrey desde `b33a9b0c0e26789765a3df51092569ec80633eee`.
 - **Supabase:** proyecto activo MA2-Connect. El listado devolvió 57 tablas públicas y 92 migraciones. Última migración registrada `20261203042933 shop_finance_permission`. Las consultas de esta revisión fueron de solo lectura.
