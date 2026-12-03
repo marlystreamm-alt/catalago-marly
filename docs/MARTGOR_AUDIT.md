@@ -313,3 +313,7 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 ## Resumen del día
 
 - El panel principal reutiliza el resumen de stock y la lista de reportes existentes. Muestra las entregas de inventario del día con su importe registrado, pedidos pendientes, renovaciones e incidencias abiertas. El conteo de incidencias dirige al módulo existente de reportes y se actualiza al cargar el panel.
+
+## Claridad antes de solicitar
+
+- La tarjeta y el formulario identifican los servicios por encargo e informan el plazo disponible antes de confirmar el pago. Los campos configurados se agrupan bajo Datos necesarios. Las ventas de inventario continúan mostrando entrega inmediata.
