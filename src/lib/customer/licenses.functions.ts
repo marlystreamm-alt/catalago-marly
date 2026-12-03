@@ -54,6 +54,7 @@ export const activateMonthlyShop = createServerFn({ method: "POST" })
     const { DEFAULT_FEATURES } = await import("@/lib/menus/types");
     const features = {
       ...DEFAULT_FEATURES,
+      finance: false,
       edit_prices: true,
       edit_item_text: true,
       edit_photos: true,

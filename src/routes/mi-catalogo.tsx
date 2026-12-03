@@ -1013,7 +1013,7 @@ function OwnerPanel() {
             ))}
           </div>
         </section>
-        {data.actorKind === "dueno" && !data.mustChangePassword && data.business.slug !== "ma2" && (
+        {data.actorKind === "dueno" && !data.mustChangePassword && data.business.slug !== "ma2" && can("finance") && (
           <details onToggle={event => setFinanceOpen(event.currentTarget.open)} className="rounded-3xl border bg-card p-4">
             <summary className="cursor-pointer font-semibold">Finanzas</summary>
             {financeOpen && <div className="mt-3"><ShopFinancePanel token={token} /></div>}

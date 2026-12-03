@@ -39,7 +39,7 @@ const tables = {
 async function owner(token: string) {
   const { requireOwnerCtx } = await import("@/lib/menus/menus.server");
   const { business, kind } = await requireOwnerCtx(token);
-  if (kind !== "dueno" || business.accessTemp || business.slug === "ma2") {
+  if (kind !== "dueno" || business.accessTemp || business.slug === "ma2" || !business.features.finance) {
     throw new Error("Finanzas está disponible para el propietario con acceso vigente.");
   }
   const { opsDB } = await import("./operations.server");
