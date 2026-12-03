@@ -22,7 +22,7 @@ export async function readWebOrderDelivery(clientId: string, orderId: string) {
   if (paymentError || !payment?.note.startsWith("Pedido web por encargo · ")) throw new Error("Entrega no disponible");
 
   const [order, request] = await Promise.all([
-    db.from("cyberdocs_orders").select("id, protected_delivery_id, expires_on")
+    db.from("cyberdocs_orders").select("id, protected_delivery_id, expires_on, delivered_on, finalized_at")
       .eq("notification_order_id", orderId).eq("source_key", "web_catalog").eq("status", "completed").maybeSingle(),
     db.from("orders").select("service_name").eq("id", orderId).eq("catalog_id", "store-ma2").maybeSingle(),
   ]);
@@ -43,6 +43,7 @@ export async function readWebOrderDelivery(clientId: string, orderId: string) {
   return {
     id: orderId, title, username: payload?.username || "", password: payload?.password || "",
     profilePin: payload?.notes?.match(/^Perfil \/ PIN:\s*(.*)$/im)?.[1] || "", expiresOn: order.data.expires_on as string | null,
+    deliveredOn: (order.data.delivered_on || order.data.finalized_at) as string | null,
     link: /^https?:\/\//i.test(link) ? link : "",
     notes: payload?.notes || (invitation ? "Revisa el correo que usaste en tu pedido, incluida la carpeta de spam, y acepta la invitación de Canva." : !payload && !images.length ? "Contacta a soporte para consultar los datos de acceso." : ""),
     guides: (images.length ? images : payload?.images || []).slice(0, 2).map((image, i)=>({title:`Paso ${i+1}`,image})),

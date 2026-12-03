@@ -300,13 +300,13 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
             <strong className="text-3xl">{rows.length}</strong>
           </article>
           <article className="seller-card">
-            <p>Ingresos registrados</p>
+            <p>Importe de ventas</p>
             <strong className="text-3xl">{money(rows.reduce((s, r) => s + r.salePrice, 0))}</strong>
             <p className="text-xs text-muted-foreground">
-              {rows.filter((r) => !r.salePrice).length} ventas sin precio.
+              {rows.filter((r) => !r.salePrice).length} ventas sin precio. Los cobros se consultan en Finanzas.
             </p>
           </article>
-          <article className="seller-card"><p>Ganancia estimada</p><strong className="text-3xl">{money(rows.filter(r=>r.cost>0&&r.salePrice>0&&!r.parentStockId).reduce((n,r)=>n+r.salePrice-r.cost,0))}</strong><p className="text-xs text-muted-foreground">Solo ventas con costo individual registrado; no incluye gastos.</p></article>
+          <article className="seller-card"><p>Ganancia estimada</p><strong className="text-3xl">{money(rows.filter(r=>r.cost!=null&&r.cost>0&&r.salePrice>0&&!r.parentStockId).reduce((n,r)=>n+r.salePrice-(r.cost??0),0))}</strong><p className="text-xs text-muted-foreground">Solo ventas con costo individual registrado; no incluye gastos.</p></article>
         </div>
       ) : null}
       {!loaded ? (
@@ -320,7 +320,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
       ) : (
         <div className="seller-record-grid items-start">
           {entries.map(({id,group,manual,external,web,date}) => {
-          if (web) return <DeliveryCard key={id} platform={web.platform || "Servicio"} client={web.client}
+          if (web) return <DeliveryCard key={id} deliveredOn={date} platform={web.platform || "Servicio"} client={web.client}
             expiry={web.expiresOn} amount={web.amount} phone={web.whatsapp} countdown={countdownText(web.expiresOn)}
             daysLeft={daysRemaining(web.expiresOn ?? null, today)} tone={TONE_CLASSES[renewalTone(daysRemaining(web.expiresOn ?? null, today), limits)]}
             edit={() => setDialog({ title: "Pedido de la tienda", content: web.content })}
@@ -329,7 +329,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
             const daysLeft = daysRemaining(external.expiresOn, today);
             const expiry = unitExpiries[id] || "";
             const closed = ["No renovó", "Sin suscripción", "Baja anticipada"].includes(external.renewalStatus);
-            return <DeliveryCard key={id} platform={external.serviceName} client={external.clientName} phone={external.whatsapp}
+            return <DeliveryCard key={id} deliveredOn={date} platform={external.serviceName} client={external.clientName} phone={external.whatsapp}
               expiry={external.expiresOn} countdown={closed ? external.renewalStatus : countdownText(external.expiresOn)} daysLeft={daysLeft}
               tone={TONE_CLASSES[renewalTone(daysLeft, limits)]} edit={() => openExternalOrder(external)}
               onMark={closed ? undefined : () => markExternalNotice(external)}
@@ -347,7 +347,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
             const daysLeft = daysRemaining(expiry, today);
             const documentId = manual.data.orderDocumentId || (!manual.data.deliveryUrl ? id : undefined);
             const text = [manual.data.reply === "Entrega manual" ? "" : manual.data.reply, manual.data.deliveryUrl].filter(Boolean).join("\n");
-            return <DeliveryCard key={id} platform={manual.data.platform || manual.title} client={client?.title}
+            return <DeliveryCard key={id} deliveredOn={date} platform={manual.data.platform || manual.title} client={client?.title}
               phone={client?.data.whatsapp} expiry={expiry} amount={manual.data.amount ? Number(manual.data.amount) : undefined}
               countdown={countdownText(expiry)} daysLeft={daysLeft} tone={TONE_CLASSES[renewalTone(daysLeft, limits)]}
               edit={() => setEditorOrder(manual)}
@@ -393,7 +393,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               const setDate = (value: string) => setUnitExpiries(current => ({ ...current, [r.id]: value }));
               const release = () => familyContainer && root ? verifyFamily(root, family, true, currentDate) : verifyUnit(r, true);
               const close = () => familyContainer && root ? verifyFamily(root, family, false) : markNoRenewal(r);
-              return <DeliveryCard key={r.id} platform={deliveryPlatformLabel(label)} serviceType={r.stockKind === "profile" ? "Perfil" : "Completa"}
+              return <DeliveryCard key={r.id} deliveredOn={r.deliveredOn || date} platform={deliveryPlatformLabel(label)} serviceType={r.stockKind === "profile" ? "Perfil" : "Completa"}
                 footer={<ReportAccountButton stockId={r.id}/>}
                 client={r.clientName || linkedClient?.title} phone={phone} expiry={r.expiresOn} amount={webOrder?.amount ?? r.salePrice}
                 countdown={closed ? "Sin suscripción" : countdownText(r.expiresOn)} daysLeft={delta} tone={TONE_CLASSES[closed ? "expired" : color]}
@@ -480,7 +480,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
           const first = group[0];
           const expiry = first?.expiresOn;
           const daysLeft = daysRemaining(expiry || null, today);
-          return <DeliveryCard key={id} platform={combo.title} serviceType="Combo" client={first?.clientName}
+          return <DeliveryCard key={id} deliveredOn={date} platform={combo.title} serviceType="Combo" client={first?.clientName}
             phone={first?.clientWhatsapp} amount={combo.data.amount ? Number(combo.data.amount) : undefined} expiry={expiry}
             countdown={countdownText(expiry)} daysLeft={daysLeft} tone={TONE_CLASSES[renewalTone(daysLeft, limits)]}
             edit={() => setEditorOrder(combo)} credentials={() => setDialog({

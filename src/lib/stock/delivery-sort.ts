@@ -13,6 +13,11 @@ export function deliveryDateKey(date?: string | null, time?: string): string {
   return "9999-99-99";
 }
 
+export function deliveryDateLabel(date: string | null | undefined) {
+  const key = deliveryDateKey(date);
+  return key === "9999-99-99" ? "" : key.slice(0, 10).split("-").reverse().join("/");
+}
+
 export const newestDeliveryFirst = "newest" as const;
 
 export function compareDeliveries(

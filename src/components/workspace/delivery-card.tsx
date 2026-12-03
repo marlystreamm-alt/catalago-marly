@@ -1,3 +1,5 @@
+import { deliveryDateLabel } from "@/lib/stock/delivery-sort";
+import { DeliveryDates } from "./delivery-dates";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { defaultNoticeTemplates, noticeKinds, noticeTemplateKey, readNoticeTemplates, renderNoticeTemplate, type NoticeKind } from "@/lib/workspace/notice-templates";
@@ -9,10 +11,6 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { money, phoneNumber, validWhatsApp } from "@/lib/workspace/model";
-
-export function deliveryDateLabel(date: string | null | undefined) {
-  return date ? date.slice(0, 10).split("-").reverse().join("/") : "";
-}
 
 export function WhatsAppNotice({ phone, client, service, expiry, daysLeft, onMark, ownerToken }: {
   ownerToken?: string;
@@ -118,7 +116,7 @@ export function WhatsAppNotice({ phone, client, service, expiry, daysLeft, onMar
   </>;
 }
 
-export function DeliveryCard({ platform, serviceType, client, phone = "", amount, expiry, countdown, tone, daysLeft,
+export function DeliveryCard({ platform, serviceType, client, phone = "", amount, expiry, deliveredOn, countdown, tone, daysLeft,
   edit, credentials, onMark, validity, footer,
 }: {
   platform: string;
@@ -127,6 +125,7 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
   phone?: string;
   amount?: number;
   expiry?: string | null;
+  deliveredOn?: string | null;
   countdown: string;
   tone: string;
   daysLeft?: number | null;
@@ -156,6 +155,7 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
         {credentials && <Button type="button" size="sm" variant="outline" onClick={credentials}><KeyRound />Credenciales</Button>}
         <WhatsAppNotice phone={phone} client={client} service={service} expiry={expiry} daysLeft={daysLeft} onMark={onMark} />
       </div>
+      {deliveredOn && <DeliveryDates deliveredOn={deliveredOn} expiresOn={expiry} />}
       {validity && <>
         <label className="delivery-reference-date">
           <span>{validity.dateLabel || "Vigencia verificada"}</span>
