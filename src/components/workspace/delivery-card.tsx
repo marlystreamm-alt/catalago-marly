@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { noticeTemplateKey, readNoticeTemplates, renderNoticeTemplate } from "@/lib/workspace/notice-templates";
+import { defaultNoticeTemplates, noticeKinds, noticeTemplateKey, readNoticeTemplates, renderNoticeTemplate, type NoticeKind } from "@/lib/workspace/notice-templates";
+import { noticeTemplatesLoad, noticeTemplateSave } from "@/lib/workspace/notice-templates.functions";
+import { getSavedCode } from "@/lib/notify/client";
 import { CalendarDays, KeyRound, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -12,21 +14,8 @@ export function deliveryDateLabel(date: string | null | undefined) {
   return date ? date.slice(0, 10).split("-").reverse().join("/") : "";
 }
 
-const noticeKinds = [
-  ["upcoming", "Próximo vencimiento"],
-  ["expired", "Servicio vencido"],
-  ["renewed", "Confirmación de renovación"],
-  ["custom", "Mensaje personalizado"],
-] as const;
-type NoticeKind = typeof noticeKinds[number][0];
-const defaultTemplates: Record<NoticeKind, string> = {
-  upcoming: "Hola, {cliente}. Te aviso que tu servicio de {servicio} vence el {vencimiento}. ¿Te gustaría renovar?",
-  expired: "Hola, {cliente}. Tu servicio de {servicio} venció el {vencimiento}. Si quieres renovar, avísame.",
-  renewed: "Hola, {cliente}. Te confirmo la renovación de tu servicio de {servicio}. Tu nueva vigencia es hasta el {vencimiento}.",
-  custom: "Hola, {cliente}. Te escribo sobre tu servicio de {servicio}.",
-};
-
-function WhatsAppNotice({ phone, client, service, expiry, daysLeft, onMark }: {
+export function WhatsAppNotice({ phone, client, service, expiry, daysLeft, onMark, ownerToken }: {
+  ownerToken?: string;
   phone: string;
   client?: string;
   service: string;
@@ -44,6 +33,9 @@ function WhatsAppNotice({ phone, client, service, expiry, daysLeft, onMark }: {
       case "custom": return `${hello} Te escribo sobre tu servicio de ${service}.`;
     }
   };
+  const auth = () => ownerToken
+    ? { portal: "shop" as const, credential: ownerToken }
+    : { portal: "main" as const, credential: getSavedCode() };
   const initialKind = daysLeft != null && daysLeft < 0 ? "expired" : "upcoming";
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<NoticeKind>(initialKind);
@@ -51,20 +43,30 @@ function WhatsAppNotice({ phone, client, service, expiry, daysLeft, onMark }: {
   const [templates, setTemplates] = useState<Record<string, string>>({});
   const [editingTemplate, setEditingTemplate] = useState(false);
   const [template, setTemplate] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const draft = (selected: NoticeKind, saved: Record<string, string>) => saved[selected]
     ? renderNoticeTemplate(saved[selected], { client, service, expiry: deliveryDateLabel(expiry) })
     : defaultDraft(selected);
   if (!validWhatsApp(phone)) return null;
   return <>
     <Button size="icon" type="button" className="delivery-whatsapp" aria-label="WhatsApp" title="WhatsApp"
-      onClick={() => {
+      onClick={async () => {
         let saved = {};
-        try { saved = readNoticeTemplates(localStorage.getItem(noticeTemplateKey)); } catch { /* Usar mensajes predeterminados. */ }
+        try { if (!ownerToken) saved = readNoticeTemplates(localStorage.getItem(noticeTemplateKey)); } catch { /* Usar mensajes predeterminados. */ }
         setTemplates(saved);
         setEditingTemplate(false);
         setKind(initialKind);
         setMessage(draft(initialKind, saved));
+        setLoading(true);
         setOpen(true);
+        try {
+          const remote = await noticeTemplatesLoad({ data: auth() });
+          const merged = { ...saved, ...remote };
+          setTemplates(merged);
+          setMessage(draft(initialKind, merged));
+        } catch { toast.error("No se pudieron consultar las plantillas compartidas."); }
+        finally { setLoading(false); }
       }}><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path d="M20.52 3.48A11.88 11.88 0 0 0 12.05 0C5.46 0 .1 5.36.1 11.95c0 2.11.55 4.17 1.6 5.99L0 24l6.2-1.63a11.96 11.96 0 0 0 5.84 1.49h.01c6.59 0 11.95-5.36 11.95-11.95 0-3.19-1.24-6.19-3.48-8.43ZM12.05 21.84a9.9 9.9 0 0 1-5.05-1.38l-.36-.21-3.68.96.98-3.59-.23-.37a9.91 9.91 0 0 1-1.53-5.3c0-5.45 4.43-9.88 9.88-9.88a9.82 9.82 0 0 1 6.99 2.9 9.82 9.82 0 0 1 2.89 6.99c0 5.45-4.43 9.88-9.89 9.88Zm5.42-7.39c-.3-.15-1.77-.87-2.04-.97-.28-.1-.48-.15-.68.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.18-.3-.02-.46.13-.61.14-.13.3-.35.45-.52.15-.18.2-.3.3-.5.1-.2.05-.37-.03-.52-.07-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.68-.51h-.58c-.2 0-.52.07-.79.37-.28.3-1.05 1.02-1.05 2.49s1.07 2.89 1.22 3.09c.15.2 2.1 3.21 5.08 4.5.71.31 1.26.49 1.69.63.71.22 1.35.19 1.86.11.57-.09 1.77-.73 2.02-1.42.25-.7.25-1.3.18-1.42-.08-.13-.28-.2-.58-.35Z" />
       </svg></Button>
@@ -72,7 +74,7 @@ function WhatsAppNotice({ phone, client, service, expiry, daysLeft, onMark }: {
       <DialogContent>
         <DialogHeader><DialogTitle>Avisar por WhatsApp</DialogTitle><DialogDescription>{client || "Cliente"} · {service}</DialogDescription></DialogHeader>
         <label className="grid gap-1 text-sm">Tipo de aviso
-          <select className="buyer-select" value={kind} onChange={event => {
+          <select className="buyer-select" disabled={loading || saving} value={kind} onChange={event => {
             const next = event.target.value as NoticeKind;
             setKind(next);
             setEditingTemplate(false);
@@ -80,32 +82,34 @@ function WhatsAppNotice({ phone, client, service, expiry, daysLeft, onMark }: {
           }}>{noticeKinds.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
         </label>
         <label className="grid gap-1 text-sm">Mensaje
-          <Textarea rows={4} value={message} onChange={event => setMessage(event.target.value)} />
+          <Textarea rows={4} readOnly={loading} value={message} onChange={event => setMessage(event.target.value)} />
         </label>
         {editingTemplate ? <div className="grid gap-2">
           <label className="grid gap-1 text-sm">Plantilla para este aviso
             <Textarea rows={4} value={template} maxLength={2000} onChange={event => setTemplate(event.target.value)} />
           </label>
-          <p className="text-xs text-muted-foreground">Usa {"{cliente}"}, {"{servicio}"} y {"{vencimiento}"}. La plantilla se guarda en este dispositivo.</p>
+          <p className="text-xs text-muted-foreground">Usa {"{cliente}"}, {"{servicio}"} y {"{vencimiento}"}. La plantilla se comparte con los dispositivos autorizados de la tienda.</p>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" disabled={!template.trim()} onClick={() => {
-              const next = { ...templates, [kind]: template.trim() };
+            <Button size="sm" variant="outline" disabled={loading || saving || !template.trim()} onClick={async () => {
+              setSaving(true);
               try {
-                localStorage.setItem(noticeTemplateKey, JSON.stringify(next));
+                const saved = await noticeTemplateSave({ data: { ...auth(), kind, text: template } });
+                const next = { ...templates, [kind]: saved.text };
                 setTemplates(next);
                 setMessage(draft(kind, next));
                 setEditingTemplate(false);
-                toast.success("Plantilla guardada");
-              } catch { toast.error("No se pudo guardar la plantilla en este dispositivo"); }
+                toast.success("Plantilla guardada para la tienda");
+              } catch { toast.error("No se pudo guardar la plantilla para la tienda"); }
+              finally { setSaving(false); }
             }}>Guardar plantilla</Button>
             <Button size="sm" variant="ghost" onClick={() => setEditingTemplate(false)}>Cancelar</Button>
           </div>
-        </div> : <Button size="sm" type="button" variant="ghost" onClick={() => {
-          setTemplate(templates[kind] || defaultTemplates[kind]);
+        </div> : <Button size="sm" type="button" variant="ghost" disabled={loading} onClick={() => {
+          setTemplate(templates[kind] || defaultNoticeTemplates[kind]);
           setEditingTemplate(true);
         }}>Editar plantilla</Button>}
         <div className="flex flex-wrap gap-2">
-          {message.trim() ? <Button asChild><a href={`https://wa.me/${phoneNumber(phone)}?text=${encodeURIComponent(message.trim())}`}
+          {!loading && message.trim() ? <Button asChild><a href={`https://wa.me/${phoneNumber(phone)}?text=${encodeURIComponent(message.trim())}`}
             target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a></Button> : <Button disabled>Abrir WhatsApp</Button>}
           {onMark && <Button variant="outline" onClick={() => { onMark(); setOpen(false); }}>Marcar avisado</Button>}
         </div>

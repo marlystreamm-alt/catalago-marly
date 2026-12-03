@@ -1,3 +1,4 @@
+import { WhatsAppNotice } from "@/components/workspace/delivery-card";
 import { isMicrosoftInvitation } from "@/lib/stock/delivery-panel";
 import { fileToAttachment } from "@/lib/deliveries/read-attachment";
 import { opsLoad } from "@/lib/workspace/operations.functions";
@@ -184,6 +185,7 @@ export function StockManagerDialog({
   onShowClosed,
   ownerToken,
   ownerFeatures,
+  ownerNoticeTemplates = false,
   whatsappTemplate = "Hola {cliente}, aquí tienes tu entrega: {link}",
 }: {
   embedded?: boolean;
@@ -199,6 +201,7 @@ export function StockManagerDialog({
   onShowClosed?: () => void;
   ownerToken?: string;
   ownerFeatures?: FeatureMap;
+  ownerNoticeTemplates?: boolean;
   whatsappTemplate?: string;
 }) {
   const admin = !ownerToken;
@@ -628,7 +631,7 @@ export function StockManagerDialog({
 
   async function setRenewalStatus(x: StockItem, renewalStatus: string) {
     try {
-      const saved = await persist({ ...x, renewalStatus }, `Renovación: ${renewalStatus}`);
+      const saved = await persist({ ...x, renewalStatus, ...(renewalStatus === "Avisado" && { renewalNotifiedAt: new Date().toISOString() }) }, `Renovación: ${renewalStatus}`);
       setToolsItem(saved);
     } catch (e) {
       toast.error(err(e));
@@ -1093,7 +1096,11 @@ export function StockManagerDialog({
                     } catch (error) { toast.error(err(error)); }
                     finally { setBusy(false); }
                   }}>Enviar a soporte</Button>}
-                {["assigned","expiring","expired"].includes(toolsItem.status) && (toolsItem.clientName || toolsItem.deliveredOn) && can("stock_edit") ? <><Button size="sm" onClick={() => void informClient(toolsItem)}><BellRing className="mr-1 size-3.5" />Informar al cliente</Button><Button size="sm" variant="outline" onClick={() => void setRenewalStatus(toolsItem, "Quiere renovar")}>Quiere renovar</Button><Button size="sm" variant="outline" onClick={() => void renew(toolsItem)}>Renovar</Button><Button size="sm" variant="outline" onClick={() => void noRenew(toolsItem)}>No renovó</Button></> : null}
+                {["assigned","expiring","expired"].includes(toolsItem.status) && (toolsItem.clientName || toolsItem.deliveredOn) && can("stock_edit") ? <>{ownerToken && ownerNoticeTemplates && validWhatsApp(toolsItem.clientWhatsapp) ? (
+                  <WhatsAppNotice ownerToken={ownerToken} phone={toolsItem.clientWhatsapp}
+                    client={toolsItem.clientName} service={toolsItem.platform} expiry={toolsItem.expiresOn}
+                    daysLeft={daysUntil(toolsItem.expiresOn)} onMark={() => void setRenewalStatus(toolsItem, "Avisado")} />
+                ) : <Button size="sm" onClick={() => void informClient(toolsItem)}><BellRing className="mr-1 size-3.5" />Informar al cliente</Button>}<Button size="sm" variant="outline" onClick={() => void setRenewalStatus(toolsItem, "Quiere renovar")}>Quiere renovar</Button><Button size="sm" variant="outline" onClick={() => void renew(toolsItem)}>Renovar</Button><Button size="sm" variant="outline" onClick={() => void noRenew(toolsItem)}>No renovó</Button></> : null}
                 {admin && can("stock_edit") && isContainer(toolsItem) && items.some(item=>item.parentStockId===toolsItem.id&&item.status!=="expired") ? <Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={()=>void cancelFamily(toolsItem)}>Dar de baja cuenta y perfiles</Button> : null}
                 {can("stock_edit") && toolsItem.status==="review" && <>{!isExpired(toolsItem)&&<Button size="sm" disabled={busy} onClick={()=>void resolveReview(toolsItem,"release")}>Funciona · Liberar</Button>}<Button size="sm" variant="outline" disabled={busy} onClick={()=>void resolveReview(toolsItem,"expire")}>Caducada</Button></>}
                 {can("stock_edit") && !isContainer(toolsItem) && toolsItem.status !== "expired" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void earlyCancel(toolsItem)}>Baja anticipada</Button> : null}
