@@ -51,7 +51,7 @@ import { money, phoneNumber, STATUS, validWhatsApp } from "@/lib/workspace/model
 import {customerIdentityOptions,customerRequestRecovery} from "@/lib/customer/identity.functions";
 import {isCyberdocLogin} from "@/lib/customer/identity-policy";
 import {
-  customerShopInfo,
+  customerBootstrap,
   customerSignUp,
   customerSignIn,
   customerSignOut,
@@ -87,7 +87,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
   useEffect(()=>{try{setDark(window.localStorage.getItem("ma2-buyer-theme")==="dark");}catch{}},[]);
   useEffect(()=>{const root=document.documentElement;const previous=root.classList.contains("dark");root.classList.toggle("dark",dark);return()=>{root.classList.toggle("dark",previous);};},[dark]);
   const toggleTheme=()=>{const next=!dark;setDark(next);try{window.localStorage.setItem("ma2-buyer-theme",next?"dark":"light");}catch{}};
-  const [shop, setShop] = useState<Awaited<ReturnType<typeof customerShopInfo>> | null>(null),
+  const [shop, setShop] = useState<Awaited<ReturnType<typeof customerBootstrap>>["shop"] | null>(null),
     [data, setData] = useState<View | null>(null),
     [tab, setTabState] = useState<string>(initialView),
     [menu, setMenu] = useState(false),
@@ -148,15 +148,26 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
     }
   }, [slug]);
   useEffect(() => {
+    let active = true;
+    setShop(null);
     setData(null);
+    setDelivery(null);
     setProducts([]);
     setLoading(true);
     setFatal("");
-    customerShopInfo({ data: { slug } })
-      .then(setShop)
-      .catch((e) => setFatal(err(e)));
-    void load();
-  }, [slug, load]);
+    setError("");
+    void customerBootstrap({ data: { slug } })
+      .then(({ shop: currentShop, customer, sessionError }) => {
+        if (!active) return;
+        setShop(currentShop);
+        setData(customer);
+        setError(sessionError);
+        if (customer?.mustChange) setTab("cuenta");
+      })
+      .catch((error) => { if (active) setFatal(err(error)); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [slug, setTab]);
   const loadProducts = useCallback(async () => {
     try {
       setProducts(await customerProducts({ data: { slug } }));
@@ -367,7 +378,6 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
               e.preventDefault();
               void action(async () => {
                 if (mode === "register") {
-                  if (password !== confirmation) throw new Error("Las contraseñas no coinciden");
                   await customerSignUp({ data: { slug, email, password, name, whatsapp: wa } });
                 } else {
                   const result = await customerSignIn({ data: { slug, email, password } });
@@ -408,7 +418,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
             {mode === "register" ? (
               <>
                 <label className="seller-field">
-                  <span>Tu nombre</span>
+                  <span>Nombre y apellido</span>
                   <Input
                     required
                     minLength={2}
@@ -454,24 +464,9 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                 onChange={(e) => setPassword(e.target.value)}
               /><button type="button" className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-muted-foreground" aria-label={showLoginPassword?"Ocultar contraseña":"Mostrar contraseña"} onClick={()=>setShowLoginPassword(v=>!v)}>{showLoginPassword?<EyeOff className="size-4"/>:<Eye className="size-4"/>}</button></div>
             </label>
-            {mode === "register" ? (
-              <>
-                <p className="text-xs text-muted-foreground">
-                  Al menos 10 caracteres con letras y números.
-                </p>
-                <label className="seller-field">
-                  <span>Confirmar contraseña</span>
-                  <Input
-                    required
-                    type="password"
-                    maxLength={128}
-                    autoComplete="new-password"
-                    value={confirmation}
-                    onChange={(e) => setConfirmation(e.target.value)}
-                  />
-                </label>
-              </>
-            ) : null}
+            {mode === "register" && (
+              <p className="text-xs text-muted-foreground">Usa al menos 10 caracteres, con letras y números. Puedes mostrar la contraseña para revisarla.</p>
+            )}
             {error && !/Inicia sesión|sesión terminó/i.test(error) ? (
               <p role="alert" className="text-sm text-destructive">
                 {error}

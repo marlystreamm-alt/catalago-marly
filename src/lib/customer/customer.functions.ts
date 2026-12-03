@@ -18,9 +18,6 @@ const credentials = shop.extend({
 });
 const server = () => import("./customer.server"),
   ops = () => import("@/lib/workspace/operations.server");
-export const customerShopInfo = createServerFn({ method: "GET" })
-  .validator((v: unknown) => shop.parse(v))
-  .handler(async ({ data }) => (await server()).customerShop(data.slug));
 export const customerSignUp = createServerFn({ method: "POST" })
   .validator((v: unknown) =>
     credentials
@@ -120,80 +117,101 @@ export const customerSignOut = createServerFn({ method: "POST" }).handler(async 
   await (await server()).customerLogoutSession();
   return { ok: true };
 });
+async function readCustomerDashboard(ctx: Awaited<ReturnType<typeof import("./customer.server").customerContext>>) {
+  const [c, s] = await Promise.all([server(), ops()]);
+  const ordersQuery = s.opsDB().from("ma2_customer_orders")
+    .select("id,title,amount_cents,expires_on,created_at")
+    .eq("client_id", ctx.client.id)
+    .order("created_at", { ascending: false })
+    .limit(100);
+  const scopedOrders = ctx.shop.id
+    ? ordersQuery.eq("business_id", ctx.shop.id)
+    : ordersQuery.is("business_id", null);
+  const [entries, orders, records, reportSettings] = await Promise.all([
+    s.walletEntries(ctx.client.id),
+    scopedOrders,
+    c.customerRecords(ctx.client.id, !ctx.shop.id),
+    ctx.shop.id ? null : import("@/lib/reports/settings.server").then((settings) => settings.loadReportSettings()).catch(() => null),
+  ]);
+  if (orders.error) throw new Error("No se pudieron cargar tus compras");
+  const webRequestIds = ctx.shop.id ? [] : entries.filter(entry=>entry.kind==="purchase" && entry.note.startsWith("Pedido web por encargo · ")).slice(0,100).map(entry=>entry.request_id);
+  const webOrders = [];
+  if (webRequestIds.length) {
+    const db = s.opsDB();
+    const [requests, fulfillment] = await Promise.all([
+      db.from("orders").select("id, service_name, total, status").eq("catalog_id","store-ma2").in("id",webRequestIds).order("created_at",{ascending:false}),
+      db.from("cyberdocs_orders").select("notification_order_id,status").eq("source_key","web_catalog").in("notification_order_id",webRequestIds),
+    ]);
+    if (requests.error || fulfillment.error) throw new Error("No se pudieron cargar tus pedidos por encargo");
+    const status = new Map((fulfillment.data || []).map(r=>[r.notification_order_id,r.status]));
+    webOrders.push(...(requests.data || []).map(r=>({id:String(r.id),title:String(r.service_name),total:Number(r.total),status:String(status.get(r.id) || (r.status==="atendido"?"completed":"new"))})));
+  }
+  const now = Date.now();
+  return {
+    shop: ctx.shop,
+    reportSettings,
+    name: ctx.client.title,
+    email: String(ctx.account.email),
+    clientReference:ctx.client.clientReference||"",
+    priceTier: !ctx.shop.id && ctx.account.price_tier === "reseller" ? "reseller" as const : "retail" as const,
+    mustChange: Boolean(ctx.account.must_change),
+    ...s.totals(entries),
+    entries: entries.slice(0, 100),
+    webOrders,
+    orders: orders.data as {
+      id: string;
+      title: string;
+      amount_cents: number;
+      expires_on: string | null;
+      created_at: string;
+    }[],
+    records: records
+      .filter(
+        (r) =>
+          ((r.data.clientId === ctx.client.id &&
+            ["reports", "questions", "requests", "documents", "codes"].includes(r.module)) ||
+            (!ctx.shop.id && ["notices", "faq"].includes(r.module) && r.status === "active")) &&
+          (!r.data.expiresAt || Date.parse(r.data.expiresAt) > now) &&
+          (!["documents", "codes"].includes(r.module) || r.status === "active"),
+      )
+      .map((r) => ({
+        id: r.id,
+        module: r.module,
+        title: r.title,
+        status: r.status,
+        message: r.data.message || "",
+        reply: r.data.reply || "",
+        deliveryUrl: r.data.deliveryUrl || "",
+        orderId: r.data.orderId || "",
+        purchaseTitle: r.data.purchaseTitle || "",
+        value: r.module === "codes" ? r.data.value || "" : "",
+        expiresAt: r.data.expiresAt || "",
+      })),
+  };
+}
+
 export const customerLoad = createServerFn({ method: "POST" })
   .validator((v: unknown) => shop.parse(v))
+  .handler(async ({ data }) => readCustomerDashboard(await (await server()).customerContext(data.slug)));
+
+export const customerBootstrap = createServerFn({ method: "POST" })
+  .validator((v: unknown) => shop.parse(v))
   .handler(async ({ data }) => {
-    const c = await server(),
-      s = await ops(),
-      ctx = await c.customerContext(data.slug);
-    const [entries, orders, records, reportSettings] = await Promise.all([
-      s.walletEntries(ctx.client.id),
-      s
-        .opsDB()
-        .from("ma2_customer_orders")
-        .select("id,title,amount_cents,expires_on,created_at")
-        .eq("client_id", ctx.client.id)
-        .order("created_at", { ascending: false })
-        .limit(100),
-      c.customerRecords(ctx.client.id, !ctx.shop.id),
-      ctx.shop.id ? null : import("@/lib/reports/settings.server").then((settings) => settings.loadReportSettings()).catch(() => null),
-    ]);
-    if (orders.error) throw new Error("No se pudieron cargar tus compras");
-    const webRequestIds = ctx.shop.id ? [] : entries.filter(entry=>entry.kind==="purchase" && entry.note.startsWith("Pedido web por encargo · ")).slice(0,100).map(entry=>entry.request_id);
-    const webOrders = [];
-    if (webRequestIds.length) {
-      const db = s.opsDB();
-      const [requests, fulfillment] = await Promise.all([
-        db.from("orders").select("id, service_name, total, status").eq("catalog_id","store-ma2").in("id",webRequestIds).order("created_at",{ascending:false}),
-        db.from("cyberdocs_orders").select("notification_order_id,status").eq("source_key","web_catalog").in("notification_order_id",webRequestIds),
-      ]);
-      if (requests.error || fulfillment.error) throw new Error("No se pudieron cargar tus pedidos por encargo");
-      const status = new Map((fulfillment.data || []).map(r=>[r.notification_order_id,r.status]));
-      webOrders.push(...(requests.data || []).map(r=>({id:String(r.id),title:String(r.service_name),total:Number(r.total),status:String(status.get(r.id) || (r.status==="atendido"?"completed":"new"))})));
+    const c = await server();
+    const currentShop = await c.customerShop(data.slug);
+    if (!c.hasCustomerSessionCookie()) return { shop: currentShop, customer: null, sessionError: "" };
+    try {
+      const context = await c.customerContextForShop(currentShop);
+      return { shop: currentShop, customer: await readCustomerDashboard(context), sessionError: "" };
+    } catch (error) {
+      return {
+        shop: currentShop,
+        customer: null,
+        sessionError: error instanceof Error ? error.message : "No se pudo cargar tu sesión.",
+      };
     }
-    const now = Date.now();
-    return {
-      shop: ctx.shop,
-      reportSettings,
-      name: ctx.client.title,
-      email: String(ctx.account.email),
-      clientReference:ctx.client.clientReference||"",
-      priceTier: !ctx.shop.id && ctx.account.price_tier === "reseller" ? "reseller" as const : "retail" as const,
-      mustChange: Boolean(ctx.account.must_change),
-      ...s.totals(entries),
-      entries: entries.slice(0, 100),
-      webOrders,
-      orders: orders.data as {
-        id: string;
-        title: string;
-        amount_cents: number;
-        expires_on: string | null;
-        created_at: string;
-      }[],
-      records: records
-        .filter(
-          (r) =>
-            ((r.data.clientId === ctx.client.id &&
-              ["reports", "questions", "requests", "documents", "codes"].includes(r.module)) ||
-              (!ctx.shop.id && ["notices", "faq"].includes(r.module) && r.status === "active")) &&
-            (!r.data.expiresAt || Date.parse(r.data.expiresAt) > now) &&
-            (!["documents", "codes"].includes(r.module) || r.status === "active"),
-        )
-        .map((r) => ({
-          id: r.id,
-          module: r.module,
-          title: r.title,
-          status: r.status,
-          message: r.data.message || "",
-          reply: r.data.reply || "",
-          deliveryUrl: r.data.deliveryUrl || "",
-          orderId: r.data.orderId || "",
-          purchaseTitle: r.data.purchaseTitle || "",
-          value: r.module === "codes" ? r.data.value || "" : "",
-          expiresAt: r.data.expiresAt || "",
-        })),
-    };
   });
+
 export const customerProducts = createServerFn({ method: "POST" })
   .validator((v: unknown) => shop.parse(v))
   .handler(async ({ data }) => {

@@ -89,8 +89,15 @@ export async function customerSession(accountId: string) {
   });
 }
 export async function customerContext(slug: string) {
-  const shop = await customerShop(slug),
-    token = getCookie(COOKIE) || "";
+  return customerContextForShop(await customerShop(slug));
+}
+
+export function hasCustomerSessionCookie() {
+  return (getCookie(COOKIE) || "").length === 72;
+}
+
+export async function customerContextForShop(shop: Awaited<ReturnType<typeof customerShop>>) {
+  const token = getCookie(COOKIE) || "";
   if (token.length !== 72) throw new Error("Inicia sesión para continuar");
   const { data: s, error } = await opsDB()
     .from("ma2_customer_sessions")
