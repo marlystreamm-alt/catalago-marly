@@ -48,6 +48,14 @@ export function movesForCut(moves: FinanceMove[], accountId: string, day: string
     (move.account_id === accountId || move.to_account_id === accountId)));
 }
 
+type StockPurchase = { id: string; platform: string; parent_stock_id: string | null; acquired_on: string | null; cost: number | null };
+
+export function stockExpenseSource(row: StockPurchase): FinanceSource | null {
+  const amount = Math.round(Number(row.cost) * 100);
+  if (row.parent_stock_id || !row.acquired_on || !Number.isSafeInteger(amount) || amount <= 0) return null;
+  return { key: `stock-cost:${row.id}`, kind: "expense", amount, date: row.acquired_on, category: "Compra de stock", title: row.platform };
+}
+
 /** Inventory records are review candidates until their source is linked to a live movement. */
 export function inventorySourcesToReview(sources: FinanceSource[], moves: FinanceMove[]) {
   const linked = new Set(moves.filter(move => !move.voided_at && move.source_key).map(move => move.source_key));
