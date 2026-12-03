@@ -170,6 +170,16 @@ export async function loadMenu(businessId: string) {
 }
 
 /** Espacio público por slug. También devuelve datos mínimos si el servicio está suspendido. */
+export async function loadCommercialSignIn(slug: string) {
+  const db = await admin();
+  const { data, error } = await db.from("menu_businesses").select("*")
+    .eq("slug", slug).eq("service_kind", "store").maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  const { name, appearance, logoUrl } = rowToBusiness(data as Row);
+  return { name, appearance, logoUrl };
+}
+
 export async function loadPublicMenu(slug: string) {
   const db = await admin();
   const { data: spaceRow } = await db.from("menu_spaces").select("*").eq("slug", slug).maybeSingle();
@@ -180,9 +190,11 @@ export async function loadPublicMenu(slug: string) {
     selectedSpace = rowToSpace(spaceRow as Row);
     const { data } = await db.from("menu_businesses").select("*").eq("id", selectedSpace.businessId).maybeSingle();
     businessRow = (data as Row | null) ?? null;
+    if (businessRow?.service_kind === "store" && businessRow.slug === slug) return { commercialSlug: slug };
   } else {
     const { data } = await db.from("menu_businesses").select("*").eq("slug", slug).maybeSingle();
     businessRow = (data as Row | null) ?? null;
+    if (businessRow?.service_kind === "store") return { commercialSlug: slug };
     if (businessRow) {
       const businessId = str(businessRow["id"]);
       const { data: firstSpace } = await db.from("menu_spaces").select("*").eq("business_id", businessId).order("sort_index", { ascending: true }).limit(1).maybeSingle();
@@ -376,12 +388,21 @@ export function requireFeature(business: MenuBusiness, key: FeatureKey) {
 }
 
 /** Valida contraseña del dueño (o de un administrador adicional) y devuelve su token. */
-export async function ownerLogin(username: string, password: string) {
+export async function ownerLogin(username: string, password: string, shopSlug?: string) {
   const db = await admin();
   const clean = username.trim().toLowerCase();
   const [businessLogin, helperName] = clean.split("/");
   let data;
-  if (helperName !== undefined) {
+  if (shopSlug) {
+    const lookup = await db.from("menu_businesses").select("*")
+      .eq("slug", shopSlug).eq("service_kind", "store").maybeSingle();
+    const row = lookup.data as Row | null;
+    if (row && (helperName === undefined
+      ? [str(row.access_username), str(row.owner_email).toLowerCase(), shopSlug].includes(clean)
+      : businessLogin === shopSlug && /^[a-z0-9][a-z0-9._-]{2,29}$/.test(helperName) && clean === `${shopSlug}/${helperName}`)) {
+      data = row;
+    }
+  } else if (helperName !== undefined) {
     if (!businessLogin || !/^[a-z0-9][a-z0-9._-]{2,29}$/.test(helperName) || clean !== `${businessLogin}/${helperName}`)
       throw new Error("Usuario o contraseña incorrectos");
     const lookup = await db.from("menu_businesses").select("*").eq("slug", businessLogin).maybeSingle();

@@ -1,10 +1,12 @@
+import { customerBusinessPath, ownerBusinessPath, publicBusinessPath } from "@/lib/menus/links";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ToolFrame } from '@/components/workspace/tool-frame';
 import { BusinessAppearanceEditor } from './appearance-editor';
 import { ImageLibraryPicker } from "@/components/catalog/image-library-picker";
 import { copyText } from "@/lib/browser/clipboard";
 /** Apartado "Menús" — solo visible dentro del modo administrador. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, Copy, DatabaseBackup, Eye, EyeOff, ImagePlus, Loader2, Plus, Store, Trash2, UtensilsCrossed } from "lucide-react";
+import { ChevronLeft, Copy, DatabaseBackup, Eye, EyeOff, ImagePlus, Loader2, MoreHorizontal, Plus, Store, Trash2, UtensilsCrossed } from "lucide-react";
 import { toast } from "sonner";
 import { friendlyServerError } from "@/lib/server-error";
 import { saveLibraryImage } from "@/lib/image-library";
@@ -39,6 +41,7 @@ import {
   menusExport,
   menusList,
   menusLoad,
+  menusRenewContract,
   menusSaveBusiness,
   menusSaveCategory,
   menusSaveItem,
@@ -64,6 +67,7 @@ const serviceLabels = {
   store:"Tienda contratada", catalog:"Catálogo digital", menu:"Menú digital", directory:"Directorio",
 } as const;
 type NewService = keyof typeof serviceLabels;
+type ShopSection = "owner" | "issue" | "permissions" | "contract" | "renew";
 
 const money = (n: number) =>
   new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format(n);
@@ -81,6 +85,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
   const [loadError, setLoadError] = useState("");
   const [businesses, setBusinesses] = useState<MenuBusiness[]>([]);
   const [counts, setCounts] = useState<Record<string, { cats: number; items: number }>>({});
+  const [shopSection, setShopSection] = useState<ShopSection | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [items, setItems] = useState<MenuItem[]>([]);
@@ -104,7 +109,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
   }, []);
 
   const openMenu = useCallback(
-    async (businessId: string) => {
+    async (businessId: string, section: ShopSection | null = null) => {
       setOwnerSetup(null);
       setBusy(true);
       try {
@@ -114,6 +119,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
         setSpaces(data.spaces);
         setSelectedSpaceId(data.spaces.find((space) => space.kind === "directory")?.id ?? data.spaces[0]?.id ?? "");
         setSelected(businessId);
+        setShopSection(section);
       } catch (e) {
         toast.error(errText(e));
       } finally {
@@ -362,6 +368,63 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
     setAccessPassword2("");
   }, [business?.id, business?.accessUsername]);
 
+  useEffect(() => {
+    if (!selected || !shopSection) return;
+    const frame = requestAnimationFrame(() => {
+      const target = document.getElementById(`shop-${shopSection}`);
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "start" });
+      setShopSection(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selected, shopSection]);
+
+  const renewContract = async (event: React.FormEvent<HTMLFormElement>, shop: MenuBusiness) => {
+    event.preventDefault();
+    if (busy) return;
+    const values = new FormData(event.currentTarget);
+    setBusy(true);
+    try {
+      const saved = await menusRenewContract({ data: {
+        code, id: shop.id, amount: Number(values.get("amount")), note: String(values.get("note") || ""),
+      } });
+      setBusinesses((prev) => prev.map((entry) => entry.id === saved.id ? saved : entry));
+      toast.success("Vigencia renovada");
+    } catch (e) {
+      toast.error(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const shopActions = (shop: MenuBusiness) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="icon" variant="ghost" className="size-8 shrink-0" aria-label={`Configurar ${shop.name}`}>
+          <MoreHorizontal className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem asChild><a href={publicBusinessPath(shop)} target="_blank" rel="noreferrer">Abrir tienda</a></DropdownMenuItem>
+        <DropdownMenuItem asChild><a href={ownerBusinessPath(shop)} target="_blank" rel="noreferrer">Acceso de propietario</a></DropdownMenuItem>
+        <DropdownMenuItem asChild><a href={customerBusinessPath(shop)} target="_blank" rel="noreferrer">Acceso de clientes</a></DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem disabled={busy} onSelect={() => void openMenu(shop.id, "permissions")}>Configurar permisos</DropdownMenuItem>
+        <DropdownMenuItem disabled={busy} onSelect={() => void openMenu(shop.id, "contract")}>Administrar contratación</DropdownMenuItem>
+        <DropdownMenuItem disabled={busy} onSelect={() => void openMenu(shop.id, "issue")}>
+          {shop.hasAccess ? "Recuperar acceso" : "Generar acceso"}
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={busy} onSelect={() => void openMenu(shop.id, "renew")}>Renovar vigencia</DropdownMenuItem>
+        <DropdownMenuItem disabled={busy} onSelect={() => {
+          if (!shop.active) void openMenu(shop.id, "contract");
+          else void patchAccess(shop, { suspended: !shop.accessSuspended });
+        }}>
+          {shop.active && !shop.accessSuspended ? "Suspender" : "Activar"}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
   const masterBackup = async () => {
     if (!businesses.length) return toast.error("Todavía no hay clientes para respaldar");
     setBusy(true);
@@ -454,7 +517,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
               </p>
             ) : (
               <ul className="space-y-2">
-                {businesses.map((b) => {
+                {[...businesses].sort((a, b) => Number(b.slug === "martgor-piloto-comercial") - Number(a.slug === "martgor-piloto-comercial")).map((b) => {
                   const status = businessStatus(b);
                   const c = counts[b.id] ?? { cats: 0, items: 0 };
                   return (
@@ -469,12 +532,12 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                           onClick={() => void openMenu(b.id)}
                           className="min-w-0 flex-1 text-left"
                         >
-                          <span className="block truncate text-sm font-semibold">{b.name}<small className="block text-muted-foreground">{b.serviceKind?serviceLabels[b.serviceKind]:"Registro anterior"}</small></span>
+                          <span className="block truncate text-sm font-semibold">{b.name}<small className="block text-muted-foreground">{b.slug === "martgor-piloto" ? "Piloto anterior" : b.slug === "martgor-piloto-comercial" ? "Piloto comercial" : b.serviceKind ? serviceLabels[b.serviceKind] : "Registro anterior"}</small></span>
                           <span className="block truncate text-xs text-muted-foreground">
                             {b.ownerName || "Sin dueño"} · {b.whatsapp || "sin WhatsApp"}
                           </span>
                         </button>
-                        {b.slug === "martgor-piloto" && <Badge variant="outline">Piloto</Badge>}
+                        {b.serviceKind === "store" && shopActions(b)}
                         <Badge
                           variant={status === "activo" ? "default" : "secondary"}
                           className="shrink-0 capitalize"
@@ -496,10 +559,10 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                           {c.items} productos · {c.cats} categorías
                         </span>
                         <span>·</span>
-                        <span>{b.hasAccess ? "Clave entregada" : "Sin clave"}</span>
+                        <span>{b.hasAccess ? b.accessTemp ? "Acceso temporal" : "Acceso configurado" : "Acceso pendiente"}</span>
                         {b.expiresOn ? <span>· vence {b.expiresOn}</span> : null}
                       </div>
-                      {b.slug ? (
+                      {b.slug && b.serviceKind !== "store" ? (
                         <div className="flex flex-wrap items-center gap-2">
                           <a
                             href={`/${b.slug}`}
@@ -566,7 +629,16 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
               </div>
             )}
 
-            <section className="card-soft space-y-3 rounded-2xl border border-border bg-card p-3">
+            <section id="shop-contract" tabIndex={-1} className="card-soft space-y-3 rounded-2xl border border-border bg-card p-3">
+              {business.serviceKind === "store" && <>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold">Administrar contratación</h3>
+                  {shopActions(business)}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {money(business.renewalPrice)} · {business.expiresOn ? `Vence el ${business.expiresOn.split("-").reverse().join("/")}` : "Sin vencimiento configurado"}
+                </p>
+              </>}
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label htmlFor="biz-name">Negocio</Label>
@@ -699,12 +771,12 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                 {business.slug ? (
                   <div className="flex flex-wrap items-center gap-2">
                     <a
-                      href={`/${business.slug}`}
+                      href={publicBusinessPath(business)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="min-w-0 break-all text-xs text-primary underline"
                     >
-                      {`${origin}/${business.slug}`}
+                      {`${origin}${publicBusinessPath(business)}`}
                     </a>
                     <Button
                       type="button"
@@ -712,7 +784,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                       variant="outline"
                       className="rounded-xl"
                       onClick={() => {
-                        void copyText(`${origin}/acceso?catalogo=${encodeURIComponent(business.slug)}`);
+                        void copyText(`${origin}${ownerBusinessPath(business)}`);
                         toast.success("Acceso para editar copiado");
                       }}
                     >
@@ -725,7 +797,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                       variant="outline"
                       className="rounded-xl"
                       onClick={() => {
-                        void copyText(`${origin}/${business.slug}`);
+                        void copyText(`${origin}${customerBusinessPath(business)}`);
                         toast.success("Link para cliente copiado");
                       }}
                     >
@@ -764,10 +836,16 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                   {businessStatus(business)}
                 </Badge>
               </div>
+              {business.serviceKind === "store" && <form key={business.id} className="grid items-end gap-2 border-t pt-3 sm:grid-cols-[8rem_1fr_auto]" onSubmit={(event) => void renewContract(event, business)}>
+                <label className="seller-field">Pago recibido<Input name="amount" required type="number" min="0" step="0.01" defaultValue="0" /></label>
+                <label className="seller-field">Nota de renovación<Input name="note" maxLength={300} /></label>
+                <Button id="shop-renew" type="submit" size="sm" disabled={busy}>Renovar vigencia</Button>
+              </form>}
             </section>
 
-            <section className="card-soft space-y-3 rounded-2xl border border-border bg-card p-3">
-              <h3 className="text-sm font-semibold">Lo que ve el público</h3>
+            <section id="shop-permissions" tabIndex={-1} className="card-soft space-y-3 rounded-2xl border border-border bg-card p-3">
+              <h3 className="text-sm font-semibold">Permisos</h3>
+              <h4 className="text-sm font-medium">Lo que ve el público</h4>
               <div className="grid gap-2 sm:grid-cols-2">
                 {VIEW_FEATURES.map((k) => (
                   <label key={k} className="flex items-center gap-2 text-sm">
@@ -797,10 +875,10 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
               </div>
             </section>
 
-            <section className="card-soft space-y-3 rounded-2xl border border-border bg-card p-3">
+            <section id="shop-owner" tabIndex={-1} className="card-soft space-y-3 rounded-2xl border border-border bg-card p-3">
               <h3 className="text-sm font-semibold">Acceso de propietario</h3>
               <p className="text-xs text-muted-foreground">
-                Tú eliges el usuario y la contraseña. No se genera ninguna clave predeterminada.
+                Genera una clave temporal para que la persona propietaria establezca su contraseña al entrar.
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
@@ -821,7 +899,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" disabled={busy} onClick={()=>void issueOwnerAccess(business)}>Generar acceso temporal</Button>
+                <Button id="shop-issue" type="button" size="sm" variant="outline" disabled={busy} onClick={()=>void issueOwnerAccess(business)}>Generar acceso temporal</Button>
                 <Button size="sm" className="rounded-xl" onClick={() => void saveCredentials(business)} disabled={!accessUsername.trim() || !accessPassword || accessPassword !== accessPassword2}>Guardar acceso</Button>
                 {business.hasAccess ? <>
                   <Button size="sm" variant="outline" className="rounded-xl" onClick={() => void patchAccess(business, { suspended: !business.accessSuspended })}>{business.accessSuspended ? "Reactivar acceso" : "Suspender acceso"}</Button>
@@ -833,7 +911,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                 <p className="mt-2 break-all">Usuario: {ownerSetup.username}</p>
                 <p className="break-all">Contraseña temporal: <code>{ownerSetup.password}</code></p>
                 <div className="mt-2 flex gap-2">
-                  <Button size="sm" variant="outline" onClick={()=>void copyText(`${origin}/acceso?usuario=${encodeURIComponent(ownerSetup.username)}\nContraseña temporal: ${ownerSetup.password}`)}>Copiar acceso</Button>
+                  <Button size="sm" variant="outline" onClick={()=>void copyText(`${origin}${ownerBusinessPath(business, ownerSetup.username)}\nContraseña temporal: ${ownerSetup.password}`)}>Copiar acceso</Button>
                   <Button size="sm" variant="ghost" onClick={()=>setOwnerSetup(null)}>Ocultar clave</Button>
                 </div>
               </div>}
