@@ -377,7 +377,9 @@ function SalesMetrics({summary,clients,onNavigate}:{summary:Summary;clients:numb
       </div>
   );
 }
-export function SellerHome({summary,onNavigate,onPlatform}:{summary:Summary;onNavigate:(section:NavigationTarget)=>void;onPlatform:(platform:{key:string;platform:string})=>void}) {
+export function SellerHome({summary,records,onNavigate,onPlatform}:{summary:Summary;records:OpsRecord[];onNavigate:(section:NavigationTarget)=>void;onPlatform:(platform:{key:string;platform:string})=>void}) {
+  const activeReports = records.filter(record => record.module === "reports" && record.status !== "resolved").length;
+  const todaySales = summary.daily.at(-1);
   const lowStock=groupPlatforms(summary.platforms,plan=>plan.platform).filter(({items})=>items.some(plan=>plan.available<=summary.minimumPerPlatform)).sort((a,b)=>a.name.localeCompare(b.name,"es"));
   return <div className="space-y-4">
       {summary.backup.status !== "completed" && summary.backup.status !== "unknown" &&
@@ -427,12 +429,15 @@ export function SellerHome({summary,onNavigate,onPlatform}:{summary:Summary;onNa
           </div>
         </details>
         <section className="seller-card">
-          <h2 className="font-bold">Pendientes del día</h2>
+          <h2 className="font-bold">Resumen del día</h2>
+          <p className="mt-2 text-sm">Entregas de inventario hoy <b>{todaySales?.count || 0}</b> · {money(todaySales?.total || 0)}</p>
+          <h3 className="mt-3 text-sm font-semibold">Pendientes</h3>
           <div className="mt-3 space-y-3">
             {[
               ["orders", "Pedidos pendientes", summary.pending],
               ["expiry", "Renovaciones hoy", summary.renewToday],
               ["expiry", "Próximos 7 días", summary.renewUpcoming],
+              ["reports", "Garantías e incidencias", activeReports],
               ["reports", "Reposiciones de stock", summary.replacements],
             ].map(([s, l, v]) => (
               <button
@@ -557,6 +562,7 @@ export function SellerWorkspace() {
       {summary && (
       <SellerHome
         summary={summary}
+        records={records}
         onNavigate={navigate}
         onPlatform={(platform) => { navigate("inventory"); setStockPlatformFilter(platform); }}
       />
