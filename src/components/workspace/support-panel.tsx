@@ -29,6 +29,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { copyText } from "@/lib/browser/clipboard";
 import { getSavedCode } from "@/lib/notify/client";
+import { ProviderCreditDialog } from "./provider-support";
+import { supportProviderDraft } from "@/lib/support/provider-support.functions";
 import { businessToday } from "@/lib/stock/duration";
 import { money, phoneNumber, validWhatsApp, type OpsRecord } from "@/lib/workspace/model";
 import {
@@ -36,30 +38,46 @@ import {
   supportDetails,
   supportOpenEvidence,
   supportPrepareReplacement,
+  supportReplacementOptions,
   supportReplacementLink,
   supportSaveEvidence,
   supportTargets,
   supportUpdate,
+  type SupportAction,
+  type SupportEvidenceType,
 } from "@/lib/support/support.functions";
 
 type Target = { stockId?: string; clientId?: string; provider?: string };
-const ReportContext = createContext<((target: Target) => void) | null>(null);
+const ReportContext = createContext<{
+  report: (target: Target) => void;
+  show: (id: string) => void;
+} | null>(null);
 const code = () => getSavedCode();
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : "No se pudo completar la operación.";
 
 export function ReportAccountButton({ stockId, clientId, provider }: Target) {
-  const open = useContext(ReportContext);
-  if (!open || (!stockId && !clientId && !provider)) return null;
+  const control = useContext(ReportContext);
+  if (!control || (!stockId && !clientId && !provider)) return null;
   return (
     <Button
       type="button"
       size="sm"
       variant="outline"
-      onClick={() => open({ stockId, clientId, provider })}
+      onClick={() => control.report({ stockId, clientId, provider })}
     >
       <Flag className="size-4" />
       Reportar cuenta
+    </Button>
+  );
+}
+
+export function SupportCaseLink({ id }: { id: string }) {
+  const control = useContext(ReportContext);
+  if (!control) return null;
+  return (
+    <Button size="sm" variant="ghost" onClick={() => control.show(id)}>
+      Abrir en Soporte
     </Button>
   );
 }
@@ -73,7 +91,7 @@ export function ReportAccountProvider({
 }) {
   const [target, setTarget] = useState<Target | null>(null);
   return (
-    <ReportContext.Provider value={setTarget}>
+    <ReportContext.Provider value={{ report: setTarget, show: onReported }}>
       {children}
       {target && (
         <ReportDialog
@@ -239,7 +257,7 @@ export function SupportPanel({
   const [search, setSearch] = useState("");
   const visible = cases.filter(
     (r) =>
-      (closed || r.status !== "resolved") &&
+      (closed || r.id === initialId || r.status !== "resolved") &&
       [r.title, r.data.provider, r.data.clientName, r.data.failure]
         .join(" ")
         .toLowerCase()
@@ -303,7 +321,28 @@ function SupportCard({
   const [busy, setBusy] = useState(false);
   const [detailError, setDetailError] = useState("");
   const [replacement, setReplacement] = useState(false);
+  const [replacementSource, setReplacementSource] = useState<"credentials" | "stock">(
+    "credentials",
+  );
+  const [stockChoices, setStockChoices] = useState<Awaited<
+    ReturnType<typeof supportReplacementOptions>
+  > | null>(null);
+  const [stockError, setStockError] = useState("");
+  async function loadReplacementStock() {
+    setReplacementSource("stock");
+    setStockError("");
+    setStockChoices(null);
+    try {
+      setStockChoices(
+        await supportReplacementOptions({ data: { code: code(), caseId: report.id } }),
+      );
+    } catch (e) {
+      setStockError(errorText(e));
+    }
+  }
   const [replacementResult, setReplacementResult] = useState("");
+  const [creditOpen, setCreditOpen] = useState(false);
+  const [draft, setDraft] = useState<Awaited<ReturnType<typeof supportProviderDraft>> | null>(null);
   const info = report.data;
   const open = report.status !== "resolved";
   const getDetails = async () => {
@@ -312,10 +351,7 @@ function SupportCard({
     setDetailError("");
     return result;
   };
-  const act = async (
-    action: Parameters<typeof supportUpdate>[0]["data"]["action"],
-    note?: string,
-  ) => {
+  const act = async (action: SupportAction, note?: string) => {
     if (busy) return;
     setBusy(true);
     try {
@@ -339,19 +375,20 @@ function SupportCard({
       : report.status === "in_progress"
         ? "En seguimiento"
         : "Pendiente";
-  const publicText = [
-    "Plataforma: " + report.title,
-    ...(info.failedOn ? ["Fecha de falla: " + info.failedOn] : []),
-    "Problema: " + info.failure,
-  ].join("\n");
-  const provider = validWhatsApp(info.providerPhone || "") ? phoneNumber(info.providerPhone) : "";
   const client = validWhatsApp(info.supportClientPhone || "")
     ? phoneNumber(info.supportClientPhone)
     : "";
-  const whatsapp = provider || client;
-  const whatsappText = provider
-    ? publicText
-    : `Hola ${info.clientName || ""}. Estoy dando seguimiento a tu servicio de ${report.title}.`;
+  async function openDraft() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      setDraft(await supportProviderDraft({ data: { code: code(), caseId: report.id } }));
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   const events: { at: string; text: string; note?: string }[] = JSON.parse(
     info.supportEvents || "[]",
   );
@@ -393,6 +430,7 @@ function SupportCard({
                 (!open || (!info.clientName && !info.supportClientPhone)))
             }
             onClick={async () => {
+              setReplacementSource("credentials");
               setReplacementResult("");
               if (info.replacementDocumentId) {
                 try {
@@ -416,7 +454,7 @@ function SupportCard({
           <Button
             size="sm"
             variant="outline"
-            disabled={busy || !open}
+            disabled={busy || !open || Boolean(info.replacementDocumentId)}
             onClick={() => {
               if (
                 confirm(
@@ -437,7 +475,7 @@ function SupportCard({
               if (!value && !busy) setReplacement(false);
             }}
           >
-            <DialogContent>
+            <DialogContent className="max-h-[90dvh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>Preparar reposición</DialogTitle>
                 <DialogDescription>
@@ -469,13 +507,26 @@ function SupportCard({
                     const values = new FormData(event.currentTarget);
                     setBusy(true);
                     try {
+                      const stock = stockChoices?.find((c) => c.id === values.get("stock"));
+                      if (replacementSource === "stock" && !stock)
+                        throw new Error("Selecciona una cuenta disponible.");
+                      const choice =
+                        replacementSource === "stock" && stock
+                          ? { source: "stock" as const, stockId: stock.id, version: stock.version }
+                          : {
+                              source: "credentials" as const,
+                              username: String(values.get("username") || ""),
+                              password: String(values.get("password") || ""),
+                              pin: String(values.get("pin") || ""),
+                              panelUrl: String(values.get("panelUrl") || ""),
+                              panelUsername: String(values.get("panelUsername") || ""),
+                              panelPassword: String(values.get("panelPassword") || ""),
+                            };
                       const result = await supportPrepareReplacement({
                         data: {
                           code: code(),
                           caseId: report.id,
-                          username: String(values.get("username") || ""),
-                          password: String(values.get("password") || ""),
-                          pin: String(values.get("pin") || ""),
+                          ...choice,
                           note: String(values.get("note") || ""),
                         },
                       });
@@ -489,29 +540,97 @@ function SupportCard({
                     }
                   }}
                 >
-                  <label className="seller-field">
-                    Usuario de reemplazo
-                    <Input required name="username" maxLength={250} />
-                  </label>
-                  <label className="seller-field">
-                    Contraseña de reemplazo
-                    <Input
-                      required
-                      name="password"
-                      type="password"
-                      maxLength={1000}
-                      autoComplete="off"
-                    />
-                  </label>
-                  <label className="seller-field">
-                    PIN del perfil
-                    <Input name="pin" maxLength={60} />
-                  </label>
+                  <div aria-label="Origen de la reposición" className="grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={replacementSource === "stock" ? "secondary" : "outline"}
+                      onClick={() => void loadReplacementStock()}
+                    >
+                      Desde Stock
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={replacementSource === "credentials" ? "secondary" : "outline"}
+                      onClick={() => setReplacementSource("credentials")}
+                    >
+                      Credenciales nuevas
+                    </Button>
+                  </div>
+                  {replacementSource === "stock" ? (
+                    <label className="seller-field">
+                      Cuenta disponible
+                      <select
+                        name="stock"
+                        className="buyer-select"
+                        required
+                        disabled={!stockChoices?.length}
+                      >
+                        <option value="">Selecciona una cuenta</option>
+                        {stockChoices?.map((choice) => (
+                          <option key={choice.id} value={choice.id}>
+                            {choice.label}
+                          </option>
+                        ))}
+                      </select>
+                      {stockError ||
+                        (!stockChoices
+                          ? "Consultando Stock…"
+                          : !stockChoices.length
+                            ? "No hay cuentas compatibles que cubran la vigencia."
+                            : "")}
+                    </label>
+                  ) : (
+                    <>
+                      <label className="seller-field">
+                        Usuario de reemplazo
+                        <Input required name="username" maxLength={250} />
+                      </label>
+                      <label className="seller-field">
+                        Contraseña de reemplazo
+                        <Input
+                          required
+                          name="password"
+                          type="password"
+                          maxLength={1000}
+                          autoComplete="off"
+                        />
+                      </label>
+                      <label className="seller-field">
+                        PIN del perfil
+                        <Input name="pin" maxLength={60} />
+                      </label>
+                      <details className="rounded-lg border px-2 py-1">
+                        <summary className="text-xs">Datos de panel (opcional)</summary>
+                        <label className="seller-field">
+                          Enlace del panel
+                          <Input name="panelUrl" type="url" pattern="https://.+" maxLength={2000} />
+                        </label>
+                        <label className="seller-field">
+                          Usuario del panel
+                          <Input name="panelUsername" maxLength={250} />
+                        </label>
+                        <label className="seller-field">
+                          Contraseña del panel
+                          <Input
+                            name="panelPassword"
+                            type="password"
+                            autoComplete="off"
+                            maxLength={1000}
+                          />
+                        </label>
+                      </details>
+                    </>
+                  )}
                   <label className="seller-field">
                     Indicaciones al cliente
                     <Textarea name="note" maxLength={1000} rows={2} />
                   </label>
-                  <Button size="sm" disabled={busy}>
+                  <Button
+                    size="sm"
+                    disabled={busy || (replacementSource === "stock" && !stockChoices?.length)}
+                  >
                     Preparar entrega
                   </Button>
                 </form>
@@ -535,13 +654,8 @@ function SupportCard({
           <Button
             size="sm"
             variant="outline"
-            onClick={() => {
-              const note = window.prompt(
-                "Anota el saldo confirmado y su referencia. Se guardará en la ficha de Soporte.",
-              );
-              if (note?.trim()) void act("provider_credit", note.trim());
-            }}
-            disabled={busy}
+            onClick={() => setCreditOpen(true)}
+            disabled={busy || info.providerCreditPosted === "yes"}
           >
             <Wallet className="text-primary" />
             Saldo a favor
@@ -553,9 +667,64 @@ function SupportCard({
             disabled={busy}
           >
             <X className="text-destructive" />
-            Rechazada
+            <span className="whitespace-normal leading-tight">Garantía rechazada</span>
           </Button>
         </div>
+        {creditOpen && (
+          <ProviderCreditDialog
+            caseId={report.id}
+            onClose={() => setCreditOpen(false)}
+            onSaved={reload}
+          />
+        )}
+        {draft && (
+          <Dialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setDraft(null);
+            }}
+          >
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Reporte para {draft.name || "proveedor"}</DialogTitle>
+                <DialogDescription>
+                  {draft.includesPassword
+                    ? "Este borrador incluye la contraseña según la configuración del proveedor. Verifica el destinatario antes de enviarlo."
+                    : "Revisa el mensaje antes de abrir WhatsApp."}
+                </DialogDescription>
+              </DialogHeader>
+              <Textarea
+                aria-label="Borrador del reporte"
+                rows={8}
+                value={draft.text}
+                onChange={(e) => setDraft({ ...draft, text: e.target.value })}
+              />
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={async () => {
+                    await copyText(draft.text);
+                    toast.success("Reporte copiado");
+                  }}
+                >
+                  Copiar
+                </Button>
+                {draft.phone && (
+                  <Button size="sm" asChild>
+                    <a
+                      href={`https://wa.me/${draft.phone}?text=${encodeURIComponent(draft.text)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Abrir WhatsApp
+                    </a>
+                  </Button>
+                )}
+              </div>
+            </DialogContent>
+          </Dialog>
+        )}
         <details
           className="rounded-xl border p-2"
           onToggle={(event) => {
@@ -580,6 +749,7 @@ function SupportCard({
                   <span>Costo: {money(detail.snapshot.cost)}</span>
                   <span>Venta: {money(detail.snapshot.salePrice)}</span>
                 </div>
+                {info.warrantyUntil && <p>Garantía hasta {info.warrantyUntil}</p>}
                 <p>Garantía: {detail.snapshot.warranty || "No registrada"}</p>
                 <details className="rounded border px-2 py-1">
                   <summary>Credenciales originales</summary>
@@ -627,9 +797,7 @@ function SupportCard({
                               caseId: report.id,
                               fileId: crypto.randomUUID(),
                               name: file.name,
-                              type: file.type as Parameters<
-                                typeof supportSaveEvidence
-                              >[0]["data"]["type"],
+                              type: file.type as SupportEvidenceType,
                               contents,
                             },
                           });
@@ -688,16 +856,13 @@ function SupportCard({
           <Button
             size="sm"
             variant="ghost"
+            disabled={busy}
             onClick={async () => {
               try {
-                const original = detail || (await getDetails());
-                await copyText(
-                  [
-                    publicText,
-                    "Correo: " + original.snapshot.username,
-                    "Fecha de compra: " + (original.snapshot.acquiredOn || "Sin dato"),
-                  ].join("\n"),
-                );
+                const reportDraft = await supportProviderDraft({
+                  data: { code: code(), caseId: report.id, includePassword: false },
+                });
+                await copyText(reportDraft.text);
                 toast.success("Ficha copiada");
               } catch (e) {
                 toast.error(errorText(e));
@@ -707,24 +872,15 @@ function SupportCard({
             <Copy />
             Copiar ficha
           </Button>
-          {whatsapp ? (
-            <Button size="sm" variant="ghost" className="text-emerald-600" asChild>
-              <a
-                href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(whatsappText)}`}
-                target="_blank"
-                rel="noopener"
-                aria-label={provider ? "WhatsApp del proveedor" : "WhatsApp del cliente"}
-              >
-                <MessageCircle />
-                WhatsApp
-              </a>
-            </Button>
-          ) : (
-            <Button size="sm" variant="ghost" disabled title="No hay teléfono registrado">
-              <MessageCircle />
-              WhatsApp
-            </Button>
-          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-emerald-600"
+            disabled={busy}
+            onClick={() => void openDraft()}
+          >
+            <MessageCircle /> WhatsApp
+          </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -756,6 +912,17 @@ function SupportCard({
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem onSelect={observe}>Agregar observación</DropdownMenuItem>
+              {client && (
+                <DropdownMenuItem asChild>
+                  <a
+                    href={`https://wa.me/${client}?text=${encodeURIComponent(`Hola ${info.clientName || ""}. Estoy dando seguimiento a tu servicio de ${report.title}.`)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    WhatsApp del cliente
+                  </a>
+                </DropdownMenuItem>
+              )}
               {open && (
                 <DropdownMenuItem
                   onSelect={() => {

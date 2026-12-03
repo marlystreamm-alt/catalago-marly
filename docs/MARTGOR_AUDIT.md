@@ -16,6 +16,14 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 
 ## Continuidad entre cuentas de Work
 
+### Reposiciones, garantías y saldo de proveedores
+
+- Se conserva el recorrido publicado en #103. Reemplazar permite asignar una unidad disponible de Stock o preparar una entrega protegida con credenciales nuevas. Stock exige la misma variante, modalidad y duración, y cobertura de la vigencia original. La unidad se asigna una sola vez, sin venta nueva y con el caso original bloqueado. La entrega de reemplazo se comparte desde Soporte; no se reescribe el pedido histórico.
+- Proveedores conserva su saldo previo y reúne garantías, condiciones, abonos y consumos confirmados en la ficha existente. Los movimientos requieren importe y referencia, quedan en historial cifrado y no impactan saldos de clientes, Caja ni Finanzas. El caso de garantía solo puede acreditar un abono. El consumo se registra manualmente al confirmarlo.
+- El borrador de WhatsApp se genera con los datos de la cuenta reportada y siempre queda disponible para revisión. El formato compartido recuperado de Monky y Román usa P./C., falla y correo; los días, fecha inicial y reglas pueden configurarse por proveedor. La contraseña requiere habilitación individual, y Copiar ficha la excluye. No se recuperó el texto literal de Yasmin ni condiciones individuales completas; su plantilla está editable, con un formato general de partida. Los plazos particulares solo se muestran cuando hay regla registrada y fecha original.
+- Inspección dirigida de flujos administrativos: separación de pedidos, trámites y asignaciones ya publicada en #102. Celular, Echo y app Alexa aparecen habilitados en producción y aún no registran envíos posteriores a #102 en la última consulta. Se corrigieron las etiquetas de retirada fuera de Clientes y los datos de contacto que recibe la lista unificada de pedidos. La revisión visual autenticada de iPhone queda con la administradora. No se enviaron mensajes, modificaron clientes reales ni repitieron pruebas de activación por correo.
+- Pruebas nuevas: formato, privacidad del borrador, garantía y cálculo en centavos. En PostgreSQL aislado se verificaron selección, rechazo de una unidad obsoleta, asignación de reposición, conservación de la venta, deduplicación del abono y registro del consumo. La migración queda pendiente de las verificaciones existentes para publicar.
+
 ### Panel, Clientes y Soporte de inventario
 
 - **Producción actual:** `ffe2f473e8f99d1e7ace599513587e4396594066`, PR #103 y Netlify `6b112e56df0c8bbd214518d1`. El dominio y el enlace del despliegue sirvieron la misma versión. La contratación pública siguió en «Próximamente». Supabase registró `20261203085432 compact_customer_and_support` y confirmó el bloqueo de stock activo y las operaciones de Soporte limitadas al servidor.

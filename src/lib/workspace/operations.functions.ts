@@ -86,6 +86,8 @@ export const opsSave = createServerFn({ method: "POST" })
     ]);
     const clean: Payload = {};
     for (const [key, v] of Object.entries(data.payload)) if (fields.has(key)) clean[key] = v;
+    if (data.module === "providers" && clean.warrantyDays && !/^\d{1,4}$/.test(clean.warrantyDays))
+      throw new Error("Indica la garantía en días enteros.");
     if (clean.requestFlow && !["request","manual"].includes(clean.requestFlow))
       throw new Error("Tipo de pedido inválido.");
     if (data.module === "clients" && !data.id) {
@@ -142,6 +144,9 @@ export const opsSave = createServerFn({ method: "POST" })
       if (old.module === "requests" && old.data.orderDocumentId) {
         clean.orderDocumentId = old.data.orderDocumentId;
         clean.deliveryUrl = old.data.deliveryUrl;
+      }
+      if (old.module === "providers") {
+        if (old.data.credit !== undefined) clean.credit = old.data.credit;
       }
       if (old.data.portalHash) clean.portalHash = old.data.portalHash;
       if(old.module==="clients" && old.data.shopId)clean.shopId=old.data.shopId;

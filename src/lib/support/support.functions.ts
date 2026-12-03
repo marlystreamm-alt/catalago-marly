@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { providerWarrantyEnd, sameProvider } from "./provider-report";
 
 const admin = z.object({ code: z.string().min(4) });
 const caseAuth = admin.extend({ caseId: z.string().uuid() });
@@ -15,7 +16,8 @@ const evidenceTypes = [
   "application/pdf",
   "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-];
+] as const;
+export type SupportEvidenceType = (typeof evidenceTypes)[number];
 
 async function access(code: string) {
   const { requireAdminCode } = await import("@/lib/notify/notify.server");
@@ -79,11 +81,7 @@ export const supportTargets = createServerFn({ method: "POST" })
       const result = await query;
       if (result.error) throw new Error("No se pudo consultar el inventario.");
       for (const item of result.data || []) {
-        if (
-          data.provider &&
-          item.provider?.trim().toLowerCase() !== data.provider.trim().toLowerCase()
-        )
-          continue;
+        if (data.provider && !sameProvider(item.provider, data.provider)) continue;
         if (
           data.clientId &&
           !purchases.has(item.related_order_id) &&
@@ -144,18 +142,29 @@ export const supportCreate = createServerFn({ method: "POST" })
         throw new Error("No se pudo identificar la cuenta principal del perfil.");
       parent = await rowToStock(root.data);
     }
-    const providers = await ops.readRecords("providers");
-    const provider = providers.find(
-      (p) => p.title.trim().toLowerCase() === item.provider.trim().toLowerCase(),
+    const providers = (await ops.readRecords("providers")).filter((p) =>
+      sameProvider(p.title, item.provider),
     );
+    const provider = providers.length === 1 ? providers[0] : undefined;
     const clientPhone = item.clientWhatsapp;
+    const warrantyStart = provider?.data.warrantyStart;
+    const warrantyUntil = providerWarrantyEnd(
+      warrantyStart === "Compra"
+        ? item.acquiredOn
+        : warrantyStart === "Entrega"
+          ? item.deliveredOn
+          : null,
+      provider?.data.warrantyDays,
+    );
     const payload = {
       platform: item.platform,
       accountType: item.accountType,
       provider: item.provider,
       clientName: item.clientName,
       supportClientPhone: clientPhone,
+      providerId: provider?.id || "",
       providerPhone: provider?.data.whatsapp || "",
+      warrantyUntil,
       failure: data.failure,
       failedOn: data.failedOn,
       notes: data.notes,
@@ -287,11 +296,11 @@ const actions = {
   client_replace: "Reemplazo por entregar",
   client_solve: "Solucionada para el cliente",
   provider_replace: "Reemplazo de proveedor",
-  provider_credit: "Saldo a favor del proveedor",
-  provider_reject: "Rechazada por el proveedor",
+  provider_reject: "Garantía rechazada",
   note: "Observación agregada",
   failed: "Cerrada con cuenta bloqueada",
 } as const;
+export type SupportAction = keyof typeof actions;
 
 export const supportUpdate = createServerFn({ method: "POST" })
   .validator((v: unknown) =>
@@ -301,7 +310,6 @@ export const supportUpdate = createServerFn({ method: "POST" })
           "client_replace",
           "client_solve",
           "provider_replace",
-          "provider_credit",
           "provider_reject",
           "note",
           "failed",
@@ -315,6 +323,10 @@ export const supportUpdate = createServerFn({ method: "POST" })
     const report = await ops.readRecord(data.caseId);
     if (!report.supportStockId || report.module !== "reports")
       throw new Error("Reporte no disponible.");
+    if (data.action === "client_solve" && report.data.replacementDocumentId)
+      throw new Error(
+        "Ya se preparó una reposición. Cierra la cuenta original desde Más acciones.",
+      );
     const previous: { at: string; text: string; note?: string }[] = JSON.parse(
       report.data.supportEvents || "[]",
     );
@@ -359,15 +371,44 @@ export const supportUpdate = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+export const supportReplacementOptions = createServerFn({ method: "POST" })
+  .validator((v: unknown) => caseAuth.parse(v))
+  .handler(async ({ data }) => {
+    const ops = await access(data.code);
+    const result = await ops
+      .opsDB()
+      .rpc("ma2_support_replacement_options", { p_case: data.caseId });
+    if (result.error) throw new Error("No se pudieron consultar las cuentas de reemplazo.");
+    return result.data as { id: string; label: string; version: string }[];
+  });
+
 export const supportPrepareReplacement = createServerFn({ method: "POST" })
   .validator((v: unknown) =>
     caseAuth
-      .extend({
-        username: z.string().trim().min(1).max(250),
-        password: z.string().min(1).max(1000),
-        pin: z.string().trim().max(60),
-        note: z.string().trim().max(1000),
-      })
+      .extend({ note: z.string().trim().max(1000) })
+      .and(
+        z.discriminatedUnion("source", [
+          z.object({
+            source: z.literal("credentials"),
+            username: z.string().trim().min(1).max(250),
+            password: z.string().min(1).max(1000),
+            pin: z.string().trim().max(60),
+            panelUrl: z
+              .string()
+              .trim()
+              .max(2000)
+              .refine((value) => !value || /^https:\/\//i.test(value), "Usa un enlace HTTPS.")
+              .optional(),
+            panelUsername: z.string().trim().max(250).optional(),
+            panelPassword: z.string().max(1000).optional(),
+          }),
+          z.object({
+            source: z.literal("stock"),
+            stockId: z.string().uuid(),
+            version: z.string().min(5).max(100),
+          }),
+        ]),
+      )
       .parse(v),
   )
   .handler(async ({ data }) => {
@@ -394,6 +435,40 @@ export const supportPrepareReplacement = createServerFn({ method: "POST" })
     const { businessToday } = await import("@/lib/stock/duration");
     if (snapshot.expiresOn && snapshot.expiresOn < businessToday())
       throw new Error("La entrega original ya venció.");
+    let username = "",
+      password = "",
+      pin = "",
+      link = "",
+      panelUsername = "",
+      panelPassword = "";
+    if (data.source === "credentials") {
+      ({ username, password, pin } = data);
+      link = data.panelUrl || "";
+      panelUsername = data.panelUsername || "";
+      panelPassword = data.panelPassword || "";
+    } else {
+      const choice = await db
+        .from("stock_items")
+        .select("*")
+        .eq("id", data.stockId)
+        .eq("updated_at", data.version)
+        .is("business_id", null)
+        .eq("status", "available")
+        .maybeSingle();
+      if (choice.error || !choice.data) throw new Error("La cuenta ya no está disponible.");
+      const { rowToStock } = await import("@/lib/stock/stock.server");
+      const item = await rowToStock(choice.data);
+      ({
+        username,
+        password,
+        profilePin: pin,
+        panelUrl: link,
+        panelUsername,
+        panelPassword,
+      } = item);
+      if (!username || !password)
+        throw new Error("La cuenta no tiene credenciales de entrega completas.");
+    }
     const id = globalThis.crypto.randomUUID();
     const date = new Date();
     const now = date.toISOString();
@@ -416,9 +491,11 @@ export const supportPrepareReplacement = createServerFn({ method: "POST" })
       platform: report.title,
       client: report.data.clientName,
       whatsapp: report.data.supportClientPhone,
-      username: data.username,
-      password: data.password,
-      link: "",
+      username,
+      password,
+      link,
+      panelUsername,
+      panelPassword,
       imageCount: 0,
       images: [],
       attachment: null,
@@ -426,7 +503,7 @@ export const supportPrepareReplacement = createServerFn({ method: "POST" })
       viewCount: 0,
       lastViewedAt: null,
       status: "active",
-      notes: [data.pin ? "PIN del perfil: " + data.pin : "", data.note].filter(Boolean).join("\n"),
+      notes: [pin ? "PIN del perfil: " + pin : "", data.note].filter(Boolean).join("\n"),
       history: [{ at: now, kind: "created", detail: "Reposición preparada desde Soporte" }],
     };
     const previous: { at: string; text: string; note?: string }[] = JSON.parse(
@@ -435,16 +512,23 @@ export const supportPrepareReplacement = createServerFn({ method: "POST" })
     const payload = {
       ...report.data,
       replacementDocumentId: id,
+      ...(data.source === "stock" ? { replacementStockId: data.stockId } : {}),
       clientOutcome: "Reposición preparada",
       supportEvents: JSON.stringify([...previous, { at: now, text: "Reposición preparada" }]),
     };
-    const result = await db.rpc("ma2_support_add_replacement", {
-      p_case: report.id,
-      p_version: report.version,
-      p_payload: await crypto.encryptPayload(payload),
-      p_document_id: id,
-      p_document: await crypto.encryptPayload(document),
-    });
+    const result = await db.rpc(
+      data.source === "stock" ? "ma2_support_use_stock" : "ma2_support_add_replacement",
+      {
+        ...(data.source === "stock"
+          ? { p_stock: data.stockId, p_stock_version: data.version }
+          : {}),
+        p_case: report.id,
+        p_version: report.version,
+        p_payload: await crypto.encryptPayload(payload),
+        p_document_id: id,
+        p_document: await crypto.encryptPayload(document),
+      },
+    );
     if (result.error) throw new Error(result.error.message || "No se pudo guardar la reposición.");
     return { id, token, accessPassword };
   });
