@@ -77,9 +77,9 @@ export async function saveMethod(scope: Scope, fields: Fields, id?: string): Pro
   const query = id
     ? table.update(values).eq("id", id).eq("channel", scope.channel)
     : table.insert({ ...values, channel: scope.channel, kind: "method" });
-  const { data, error } = await query.select("id,created_at").maybeSingle();
+  const { data, error } = await query.select("id").maybeSingle();
   if (error || !data) throw new Error("No se pudo guardar el método.");
-  return { ...method, id: data.id, createdAt: id ? createdAt : data.created_at };
+  return { ...method, id: data.id };
 }
 
 export async function deleteMethod(scope: Scope, id: string) {
