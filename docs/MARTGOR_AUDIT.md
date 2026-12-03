@@ -349,3 +349,8 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 
 - Desde la ficha de un cliente activo sin cuenta, el administrador puede crear acceso con su correo y una contraseña temporal. La cuenta queda vinculada al identificador existente, conservando su historial y saldo. Se rechaza un correo reservado o ya registrado y permanece disponible la generación de un identificador administrado para quien no tenga correo.
 - En una aplicación aislada, una sesión administrativa creó un acceso ficticio, el cliente inició sesión con la contraseña temporal, el saldo de prueba permaneció en su ficha y se rechazaron el correo duplicado y una sesión administrativa no autorizada. El navegador mostró ambas opciones. El sistema presenta las credenciales al administrador para entregarlas al titular; esta función no envía un correo automáticamente ni verifica la propiedad del buzón.
+
+## Publicación del acceso con correo
+
+- PR #96 pasó GitHub Actions #207 y su vista previa. El acceso administrado con correo del cliente se publicó en el despliegue de producción de Netlify `6b10eea51004e93466fbeaa0`. La prueba autenticada y de navegador se realizó con datos ficticios en un entorno aislado.
+- Esta opción crea el acceso sobre la ficha existente y requiere que la administradora entregue al cliente la contraseña temporal. El registro autónomo del cliente mantiene sus campos actuales y aún está pendiente una revisión de verificación de correo y vinculación segura para simplificarlo.
