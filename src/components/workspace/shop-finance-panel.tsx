@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cashBalance, chronologicalMoves, financeToday } from "@/lib/workspace/finance";
 import { money } from "@/lib/workspace/model";
-import { shopFinanceLoad, shopFinanceSave, type ShopFinanceAction } from "@/lib/workspace/shop-finance.functions";
+import { shopFinanceLoad, shopFinanceSave, shopStockExpenseReconcile, type ShopFinanceAction } from "@/lib/workspace/shop-finance.functions";
 
 const formatMoney = (cents: number) => money(cents / 100);
 const labels = { income: "Ingreso", expense: "Gasto", transfer: "Transferencia", receivable: "Por cobrar", payable: "Por pagar" };
@@ -15,6 +15,7 @@ const tabs: [View, string][] = [["account", "Cuentas"], ["move", "Movimientos"],
 
 export function ShopFinancePanel({ token }: { token: string }) {
   const [data, setData] = useState<Data>();
+  const [purchaseKey, setPurchaseKey] = useState("");
   const [view, setView] = useState<View>("account");
   const [type, setType] = useState("income");
   const [error, setError] = useState("");
@@ -82,6 +83,29 @@ export function ShopFinancePanel({ token }: { token: string }) {
     </label>
   );
 
+  const purchase = data?.stockExpenses.find(item => item.key === purchaseKey);
+
+  async function reconcilePurchase(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!purchase || busy || !window.confirm("¿Confirmas que este pago salió de la cuenta seleccionada? Una referencia ya registrada se vinculará si coincide.")) return;
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      await shopStockExpenseReconcile({ data: {
+        token, stockId: purchase.key.slice("stock-cost:".length), expected: purchase.amount,
+        account: String(form.get("paymentAccount")), paidOn: String(form.get("paidOn")),
+        reference: String(form.get("paymentReference")),
+      } });
+      setPurchaseKey("");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudo confirmar el egreso.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="space-y-4 rounded-3xl border bg-card p-4" aria-label="Finanzas de la tienda">
       <header className="flex items-center justify-between gap-2">
@@ -102,6 +126,30 @@ export function ShopFinancePanel({ token }: { token: string }) {
             <span>{account.name}</span><strong>{formatMoney(cashBalance(account, data.moves, today))}</strong>
           </li>)}
         </ul>}
+        {view === "move" && data.stockExpenses.length > 0 && (
+          <details className="seller-disclosure">
+            <summary className="text-sm font-semibold">Compras de Stock por conciliar · {data.stockExpenses.length}</summary>
+            <form className="seller-disclosure-body space-y-3" onSubmit={reconcilePurchase}>
+              <label className="seller-field">
+                <span>Compra de inventario</span>
+                <select required className="buyer-select" value={purchaseKey} onChange={event => setPurchaseKey(event.target.value)}>
+                  <option value="">Seleccionar compra</option>
+                  {data.stockExpenses.map(item => <option value={item.key} key={item.key}>
+                    {item.title} · {item.date} · {formatMoney(item.amount)} · {item.key.slice(-6)}
+                  </option>)}
+                </select>
+              </label>
+              {purchase && <>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {selectedAccount("paymentAccount", "Cuenta del pago")}
+                  <label className="seller-field">Fecha real de pago<Input type="date" name="paidOn" max={today} defaultValue={today} required /></label>
+                </div>
+                <label className="seller-field">Referencia del pago<Input required name="paymentReference" minLength={3} maxLength={200} /></label>
+                <Button type="submit" disabled={busy || !data.accounts.length}>Confirmar egreso · {formatMoney(purchase.amount)}</Button>
+              </>}
+            </form>
+          </details>
+        )}
         {view === "move" && <ul className="divide-y text-sm">
           {chronologicalMoves(data.moves).reverse().map(move => <li key={move.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
             <div>

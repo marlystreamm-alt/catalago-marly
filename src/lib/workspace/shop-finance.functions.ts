@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { financeToday, type FinanceAccount, type FinanceDebt, type FinanceMove } from "./finance";
+import { financeToday, stockExpenseSource, type FinanceSource, type FinanceAccount, type FinanceDebt, type FinanceMove } from "./finance";
 
 const session = z.object({ token: z.string().min(10).max(500) });
 const uuid = z.string().uuid();
@@ -28,7 +28,8 @@ export type ShopFinanceAction = z.infer<typeof action>;
 
 type Cut = { id: string; account_id: string; cut_on: string; expected_cents: number; counted_cents: number };
 type Debt = FinanceDebt & { settled_at: string | null };
-type ShopFinance = { accounts: FinanceAccount[]; moves: FinanceMove[]; cuts: Cut[]; debts: Debt[] };
+type ShopFinance = { accounts: FinanceAccount[]; moves: FinanceMove[]; cuts: Cut[]; debts: Debt[]; stockExpenses: FinanceSource[] };
+type StockPurchase = Parameters<typeof stockExpenseSource>[0];
 const tables = {
   accounts: "martgor_shop_finance_accounts",
   moves: "martgor_shop_finance_moves",
@@ -43,7 +44,7 @@ async function owner(token: string) {
     throw new Error("Finanzas está disponible para el propietario con acceso vigente.");
   }
   const { opsDB } = await import("./operations.server");
-  return { businessId: business.id, db: opsDB() };
+  return { businessId: business.id, stockAllowed: business.features.stock_manager, db: opsDB() };
 }
 
 async function list<T>(ctx: Awaited<ReturnType<typeof owner>>, table: string, columns: string) {
@@ -58,13 +59,17 @@ async function list<T>(ctx: Awaited<ReturnType<typeof owner>>, table: string, co
 }
 
 async function snapshot(ctx: Awaited<ReturnType<typeof owner>>): Promise<ShopFinance> {
-  const [accounts, moves, cuts, debts] = await Promise.all([
+  const [accounts, moves, cuts, debts, stock] = await Promise.all([
     list<FinanceAccount>(ctx, tables.accounts, "id,name,opening_cents,created_at"),
-    list<FinanceMove>(ctx, tables.moves, "id,kind,account_id,to_account_id,amount_cents,occurred_on,category,note,reference,voided_at,created_at"),
+    list<FinanceMove>(ctx, tables.moves, "id,kind,account_id,to_account_id,amount_cents,occurred_on,category,note,reference,source_key,voided_at,created_at"),
     list<Cut>(ctx, tables.cuts, "id,account_id,cut_on,expected_cents,counted_cents,created_at"),
     list<Debt>(ctx, tables.debts, "id,kind,name,amount_cents,due_on,note,created_at,settled_at"),
+    ctx.stockAllowed ? list<StockPurchase>(ctx, "stock_items", "id,platform,parent_stock_id,acquired_on,cost") : [],
   ]);
-  return { accounts, moves, cuts, debts };
+  const linked = new Set(moves.map(move => move.source_key).filter(Boolean));
+  const stockExpenses = stock.map(stockExpenseSource)
+    .filter((record): record is FinanceSource => Boolean(record && !linked.has(record.key)));
+  return { accounts, moves, cuts, debts, stockExpenses };
 }
 
 export const shopFinanceListAccounts = createServerFn({ method: "POST" })
@@ -74,6 +79,23 @@ export const shopFinanceListAccounts = createServerFn({ method: "POST" })
 export const shopFinanceLoad = createServerFn({ method: "POST" })
   .validator((input: unknown) => session.parse(input))
   .handler(async ({ data }) => snapshot(await owner(data.token)));
+
+export const shopStockExpenseReconcile = createServerFn({ method: "POST" })
+  .validator((input: unknown) => session.extend({
+    stockId: uuid, account: uuid, expected: amount, paidOn: historicDate,
+    reference: z.string().trim().min(3).max(200),
+  }).parse(input))
+  .handler(async ({ data }) => {
+    const ctx = await owner(data.token);
+    if (!ctx.stockAllowed) throw new Error("Stock no está autorizado para esta tienda.");
+    const result = await ctx.db.rpc("martgor_reconcile_shop_stock_expense", {
+      p_business: ctx.businessId, p_stock: data.stockId, p_account: data.account,
+      p_expected: data.expected, p_paid_on: data.paidOn, p_reference: data.reference,
+    });
+    if (result.error) throw new Error(result.error.code === "P0001"
+      ? result.error.message : "No se pudo confirmar el egreso. Actualiza antes de reintentar.");
+    return { id: String(result.data) };
+  });
 
 export const shopFinanceSave = createServerFn({ method: "POST" })
   .validator((input: unknown) => session.extend({ action }).parse(input))
