@@ -32,15 +32,23 @@ export function buildClientHistories(records:OpsRecord[],data:HistoryData){
  const purchaseById=new Map(data.purchases.map(p=>[p.id,p]));
  const orderById=new Map(data.orders.map(o=>[o.id,o]));
  for(const a of data.accounts){const h=histories.get(resolve(a.client_id)!);if(h){h.origins.add("web");h.accounts.push(a);}}
- for(const p of data.purchases)add(p.client_id,{id:"purchase:"+p.id,title:p.title,date:p.created_at,kind:"Compra web",detail:"Entregada",amount:Number(p.amount_cents)/100,expires:p.expires_on},"web");
+ const archivedByOrder=new Map(data.released.filter(s=>s.related_order_id).map(s=>[s.related_order_id,s]));
+ const currentByOrder=new Map(data.stock.filter(s=>s.related_order_id).map(s=>[s.related_order_id,s]));
+ const outcome=(stock:any)=>["Renovado","Sin suscripción","Baja anticipada"].includes(stock?.renewal_status)?stock.renewal_status:"Entregada";
+ for(const p of data.purchases){
+  const archived=archivedByOrder.get(p.id),current=currentByOrder.get(p.id);
+  add(p.client_id,{id:"purchase:"+p.id,title:p.title,date:p.created_at,kind:"Compra web",
+    detail:archived?"Cuenta liberada":outcome(current),amount:Number(p.amount_cents)/100,
+    expires:archived?.expires_on??current?.expires_on??p.expires_on},"web");
+ }
  const requestById=new Map(records.filter(r=>r.module==="requests").map(r=>[r.id,r]));
  for(const o of data.orders){
-  const linked=data.stock.find(s=>s.related_order_id===o.id), name=String(o.client_name||o.clientName||"");
+  const linked=currentByOrder.get(o.id)||currentByOrder.get(o.notification_order_id), archived=archivedByOrder.get(o.id)||archivedByOrder.get(o.notification_order_id), name=String(o.client_name||o.clientName||"");
   const id=resolve(requestById.get(o.notification_order_id)?.data.clientId)||contactId(o.whatsapp,name)||(!o.whatsapp?contactId(linked?.client_whatsapp,name):undefined);
   const origin=o.source_key==="web_catalog"?"web":"cyberdoc";
-  const state=o.status==="completed"?"Entregado":o.status==="in_process"&&o.stock_item_id?"Asignada · pendiente de entrega":o.status==="in_process"?"En proceso":o.status==="cancelled"?"Cancelado":o.status==="rejected"?"Rechazado":"Pendiente";
+  const state=o.status==="completed"?(archived?"Cuenta liberada":linked?.renewal_status==="Sin suscripción"?"Sin suscripción":linked?.renewal_status==="Renovado"?"Renovado":"Entregado"):o.status==="in_process"&&o.stock_item_id?"Asignada · pendiente de entrega":o.status==="in_process"?"En proceso":o.status==="cancelled"?"Cancelado":o.status==="rejected"?"Rechazado":"Pendiente";
   const number=phone(o.whatsapp||"");
-  add(id,{id:"order:"+o.id,title:o.service_name,date:o.finalized_at||o.delivered_on||o.assigned_at||o.created_at,kind:origin==="web"?"Pedido web":"Pedido Cyberdoc",detail:number?state+" · WhatsApp +"+number:state,expires:o.expires_on},origin);
+  add(id,{id:"order:"+o.id,title:o.service_name,date:o.finalized_at||o.delivered_on||o.assigned_at||o.created_at,kind:origin==="web"?"Pedido web":"Pedido Cyberdoc",detail:number?state+" · WhatsApp +"+number:state,expires:archived?.expires_on??linked?.expires_on??o.expires_on,amount:archived||linked?Number((archived||linked).sale_price):undefined},origin);
  }
  const linkedRequests=new Set<string>();
  for(const s of data.stock){
@@ -50,12 +58,14 @@ export function buildClientHistories(records:OpsRecord[],data:HistoryData){
   if(!id)continue;
   if(s.related_order_id)linkedRequests.add(s.related_order_id);
   const number=phone(s.client_whatsapp||"");
-  add(id,{id:"stock:"+s.id+":"+s.delivered_on,title:s.platform+" · "+(s.account_type||"Cuenta"),date:s.delivered_on,kind:"Cuenta entregada",detail:number?s.status+" · WhatsApp +"+number:s.status,amount:Number(s.sale_price),expires:s.expires_on});
+  add(id,{id:"stock:"+s.id+":"+s.delivered_on,title:s.platform+" · "+(s.account_type||"Cuenta"),date:s.delivered_on,kind:"Cuenta entregada",detail:number?outcome(s)+" · WhatsApp +"+number:outcome(s),amount:Number(s.sale_price),expires:s.expires_on});
  }
  for(const s of data.released){
-  const id=contactId(s.client_whatsapp,String(s.client_name||""));
+  if(purchaseById.has(s.related_order_id)||orderById.has(s.related_order_id)||data.orders.some(o=>s.related_order_id&&o.notification_order_id===s.related_order_id))continue;
+  const id=resolve(requestById.get(s.related_order_id)?.data.clientId)||contactId(s.client_whatsapp,String(s.client_name||""));
   if(!id)continue;
   if(data.purchases.some(p=>p.client_id===id&&p.stock_id===s.stock_id&&deliveryDateKey(p.created_at).startsWith(s.delivered_on))||data.orders.some(o=>o.stock_item_id===s.stock_id&&contactId(o.whatsapp,String(o.client_name||""))===id&&deliveryDateKey(o.delivered_on||o.finalized_at).startsWith(s.delivered_on)))continue;
+  if(s.related_order_id)linkedRequests.add(s.related_order_id);
   const number=phone(s.client_whatsapp||"");
   add(id,{id:"released:"+s.id,title:s.platform+" · "+(s.account_type||"Cuenta"),date:s.delivered_on,kind:"Cuenta anterior",detail:number?"Historial de entrega · WhatsApp +"+number:"Historial de entrega",amount:Number(s.sale_price),expires:s.expires_on});
  }

@@ -113,25 +113,27 @@ export const stockAdminVerifyUnit=createServerFn({method:"POST"}).validator((d:u
   return (await import("./stock.server")).verifyStockUnit(data.id,data.version,data.active,data.expiresOn);
 });
 
+// Kept for already opened cards. This action always means the subscription ended.
 export const stockAdminNoRenewal=createServerFn({method:"POST"})
   .validator((d:unknown)=>z.object({code,id:z.string().uuid(),version:z.string().min(1).max(100)}).parse(d))
   .handler(async({data})=>{
     await adminGate(data.code);
-    const srv=await import("./stock.server");
-    const items=await srv.listStock(null);
-    const current=items.find(item=>item.id===data.id);
-    if(!current||current.updatedAt!==data.version)throw new Error("La cuenta cambió. Actualiza la lista.");
-    if(!["assigned","expiring","expired","review"].includes(current.status))throw new Error("La cuenta ya no está asignada. Actualiza la lista.");
-    const providerExpiresOn=current.providerExpiresOn||(current.parentStockId?items.find(item=>item.id===current.parentStockId)?.providerExpiresOn:null);
-    if(providerExpiresOn&&providerExpiresOn>businessToday()){
-      await srv.reviewStock(data.id,null,data.version,"nonrenewal");
-      const reviewed=(await srv.listStock(null)).find(item=>item.id===data.id);
-      if(!reviewed||!["expired","review"].includes(reviewed.status))throw new Error("La cuenta cambió. Actualiza la lista.");
-      await srv.verifyStockUnit(data.id,reviewed.updatedAt,true,providerExpiresOn);
-      return {released:true as const};
-    }
-    await srv.verifyStockUnit(data.id,data.version,false);
+    await (await import("./stock.server")).verifyStockUnit(data.id,data.version,false);
     return {released:false as const};
+  });
+
+export const stockOwnerVerifyUnit=createServerFn({method:"POST"})
+  .validator((d:unknown)=>z.object({token,id:z.string().uuid(),version:z.string().min(1).max(100),active:z.boolean(),expiresOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()}).parse(d))
+  .handler(async({data})=>{
+    const {business}=await ownerCtx(data.token,"stock_edit");
+    return (await import("./stock.server")).verifyStockUnit(data.id,data.version,data.active,data.expiresOn,business.id);
+  });
+
+export const stockOwnerRenewal=createServerFn({method:"POST"})
+  .validator((d:unknown)=>z.object({token,id:z.string().uuid(),version:z.string().min(1).max(100),expiresOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/)}).parse(d))
+  .handler(async({data})=>{
+    const {business}=await ownerCtx(data.token,"stock_edit");
+    return (await import("./stock.server")).confirmStockRenewal(data.id,business.id,data.version,data.expiresOn);
   });
 
 export const stockAdminMarkProviderSupport = createServerFn({ method: "POST" })

@@ -62,6 +62,10 @@ import {
   stockAdminSave, stockAdminMarkProviderSupport,
   stockAdminProtectedLink,
   stockAdminReview,
+  stockAdminRenewal,
+  stockAdminVerifyUnit,
+  stockOwnerRenewal,
+  stockOwnerVerifyUnit,
   stockAdminVerifyFamily,
   stockOwnerDelete,
   stockOwnerConvertProfiles,
@@ -639,14 +643,20 @@ export function StockManagerDialog({
   }
 
   async function renew(x: StockItem) {
-    const value = window.prompt("Nueva fecha de vencimiento (AAAA-MM-DD):", x.expiresOn || "");
-    if (!value) return;
+    const expiresOn = window.prompt("Nueva fecha de vencimiento (AAAA-MM-DD):", x.expiresOn || "");
+    if (!expiresOn || busy) return;
+    setBusy(true);
     try {
-      const saved = await persist({ ...x, expiresOn: value, renewalStatus: "Renovado" }, "Renovación guardada");
-      setToolsItem(saved);
+      const data = { id: x.id, version: x.updatedAt, expiresOn };
+      if (ownerToken) await stockOwnerRenewal({ data: { ...data, token: ownerToken } });
+      else await stockAdminRenewal({ data: { ...data, code: getSavedCode() } });
+      await load();
+      setToolsItem(null);
+      setStockTab("sold");
+      toast.success("Renovación guardada para el mismo cliente");
     } catch (e) {
       toast.error(err(e));
-    }
+    } finally { setBusy(false); }
   }
 
   async function earlyCancel(x: StockItem) {
@@ -681,10 +691,6 @@ export function StockManagerDialog({
     } catch(e) { toast.error(err(e)); } finally { setBusy(false); }
   }
 
-  async function noRenew(x: StockItem) {
-    await resolveReview(x, "nonrenewal");
-  }
-
   async function resolveReview(x: StockItem, action: "nonrenewal" | "release" | "expire") {
     if (busy || !can("stock_edit")) return;
     let expiresOn: string | undefined;
@@ -693,11 +699,14 @@ export function StockManagerDialog({
       expiresOn = window.prompt("Fecha real de vigencia de la cuenta (AAAA-MM-DD):", x.expiresOn || "") || undefined;
       if (!expiresOn) return;
     }
-    if (action === "expire" && !confirm("¿Marcar esta cuenta como vencida?")) return;
+    if (action === "expire" && !confirm("¿Confirmas que la cuenta ya no tiene suscripción? Pasará a Vencidas.")) return;
     setBusy(true);
     try {
       const payload = { id: x.id, version: x.updatedAt, action, expiresOn };
-      const result = ownerToken ? await stockOwnerReview({data:{token:ownerToken,...payload}}) : await stockAdminReview({data:{code:getSavedCode(),...payload}});
+      const decision = { id: x.id, version: x.updatedAt, active: action === "release", expiresOn };
+      const result = action === "nonrenewal"
+        ? ownerToken ? await stockOwnerReview({ data: { token: ownerToken, ...payload } }) : await stockAdminReview({ data: { code: getSavedCode(), ...payload } })
+        : ownerToken ? await stockOwnerVerifyUnit({ data: { token: ownerToken, ...decision } }) : await stockAdminVerifyUnit({ data: { code: getSavedCode(), ...decision } });
       await load();
       setToolsItem(null);
       setStockTab(result.status === "available" ? "available" : result.status === "review" ? "review" : "expired");
@@ -981,8 +990,8 @@ export function StockManagerDialog({
                     <div className="seller-disclosure-body flex flex-wrap gap-2">
                       {x.status === "available" && availableIds.has(x.id) && can("stock_assign") && <Button size="sm" disabled={busy} onClick={()=>openManualDelivery(x)}>Asignar</Button>}
                       {x.status === "review" && can("stock_edit") && <>
-                        {!isExpired(x) && <Button size="sm" disabled={busy} onClick={() => void resolveReview(x,"release")}>Funciona · Liberar</Button>}
-                        <Button size="sm" variant="outline" disabled={busy} onClick={() => void resolveReview(x,"expire")}>Caducada</Button>
+                        <Button size="sm" disabled={busy} onClick={() => void resolveReview(x,"release")}>Liberar</Button>
+                        <Button size="sm" variant="outline" disabled={busy} onClick={() => void resolveReview(x,"expire")}>Sin suscripción</Button>
                       </>}
                       {can("stock_edit") && <Button size="sm" variant="outline" onClick={() => {
                         setForm({ ...x }); setBulkMode(false); setSplitOnSave(false); setFormOpen(true);
@@ -1096,13 +1105,17 @@ export function StockManagerDialog({
                     } catch (error) { toast.error(err(error)); }
                     finally { setBusy(false); }
                   }}>Enviar a soporte</Button>}
-                {["assigned","expiring","expired"].includes(toolsItem.status) && (toolsItem.clientName || toolsItem.deliveredOn) && can("stock_edit") ? <>{ownerToken && ownerNoticeTemplates && validWhatsApp(toolsItem.clientWhatsapp) ? (
+                {["assigned","expiring","expired","review"].includes(toolsItem.status) && (toolsItem.clientName || toolsItem.deliveredOn) && can("stock_edit") ? <>
+                {!["Sin suscripción", "Baja anticipada"].includes(toolsItem.renewalStatus) && (ownerToken && ownerNoticeTemplates && validWhatsApp(toolsItem.clientWhatsapp) ? (
                   <WhatsAppNotice ownerToken={ownerToken} phone={toolsItem.clientWhatsapp}
                     client={toolsItem.clientName} service={toolsItem.platform} expiry={toolsItem.expiresOn}
                     daysLeft={daysUntil(toolsItem.expiresOn)} onMark={() => void setRenewalStatus(toolsItem, "Avisado")} />
-                ) : <Button size="sm" onClick={() => void informClient(toolsItem)}><BellRing className="mr-1 size-3.5" />Informar al cliente</Button>}<Button size="sm" variant="outline" onClick={() => void setRenewalStatus(toolsItem, "Quiere renovar")}>Quiere renovar</Button><Button size="sm" variant="outline" onClick={() => void renew(toolsItem)}>Renovar</Button><Button size="sm" variant="outline" onClick={() => void noRenew(toolsItem)}>No renovó</Button></> : null}
+                ) : <Button size="sm" onClick={() => void informClient(toolsItem)}><BellRing className="mr-1 size-3.5" />Informar al cliente</Button>)}
+                {!["Sin suscripción", "Baja anticipada"].includes(toolsItem.renewalStatus) && <Button size="sm" variant="outline" onClick={() => void setRenewalStatus(toolsItem, "Quiere renovar")}>Quiere renovar</Button>}<Button size="sm" variant="outline" disabled={busy || ["Sin suscripción", "Baja anticipada"].includes(toolsItem.renewalStatus)} onClick={() => void renew(toolsItem)}>Renovó</Button>
+                {(toolsItem.status === "review" || isExpired(toolsItem)) && <Button size="sm" variant="outline" onClick={() => void resolveReview(toolsItem,"release")}>Liberar</Button>}
+                {toolsItem.renewalStatus !== "Sin suscripción" && <Button size="sm" variant="destructive" onClick={() => void resolveReview(toolsItem,"expire")}>Sin suscripción</Button>}</> : null}
                 {admin && can("stock_edit") && isContainer(toolsItem) && items.some(item=>item.parentStockId===toolsItem.id&&item.status!=="expired") ? <Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={()=>void cancelFamily(toolsItem)}>Dar de baja cuenta y perfiles</Button> : null}
-                {can("stock_edit") && toolsItem.status==="review" && <>{!isExpired(toolsItem)&&<Button size="sm" disabled={busy} onClick={()=>void resolveReview(toolsItem,"release")}>Funciona · Liberar</Button>}<Button size="sm" variant="outline" disabled={busy} onClick={()=>void resolveReview(toolsItem,"expire")}>Caducada</Button></>}
+
                 {can("stock_edit") && !isContainer(toolsItem) && toolsItem.status !== "expired" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void earlyCancel(toolsItem)}>Baja anticipada</Button> : null}
                 {can("stock_delete") ? <Button size="sm" variant="ghost" className="text-destructive" onClick={() => void remove(toolsItem.id)}><Trash2 className="mr-1 size-3.5" />Eliminar</Button> : null}
               </div>

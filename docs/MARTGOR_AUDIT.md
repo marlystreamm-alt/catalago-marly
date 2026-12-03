@@ -18,6 +18,8 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 
 ### Punto de reanudación
 
+- **Regla permanente de vigencias:** Renovó mantiene la asignación y sincroniza la vigencia con la entrega vinculada. Liberar requiere verificar acceso y fecha futura, conserva la venta con su vínculo y devuelve la unidad a Disponibles. Sin suscripción cierra la entrega y pasa la cuenta a Vencidas aunque exista una fecha futura del proveedor. Los importes, fechas de venta y saldos se conservan. Las acciones en Stock y Vigencias usan las mismas transacciones. Los pedidos antiguos no se asocian a una venta nueva solo por compartir la unidad. La prueba dirigida incluye cambios de estado, historial, rechazo de reintentos y separación de tiendas.
+
 - Producción activa `af44034`, Netlify `6b111e00fb07f44411927e91`. El PR #100 pasó GitHub Actions #221 y su vista previa. El dominio y el despliegue sirvieron la misma entrada pública con «Próximamente». La corrección del selector y la liberación de stock publicadas se conservan. Falta confirmar el picker en Safari de iPhone real.
 - **Esperar datos de la usuaria:** contraseña confirmada de Universal+ de David, vigencia de Max Platino, referencias bancarias del lote del 2 de diciembre y otro buzón autorizado de prueba para la activación del PR #44. Mantener los registros existentes y separar la conciliación de las entregas ya confirmadas.
 - **Restauración:** la conexión de Drive ya lista un manifiesto y tres partes cifradas del 2 de diciembre. Falta confirmar el alcance y recuperar los archivos con la clave en un entorno autorizado. Después, cargar la copia con el esquema y restricciones de PostgreSQL aislado. Todavía no se comprobó la restauración real ni se abrió contenido protegido histórico.

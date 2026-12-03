@@ -9,6 +9,7 @@ export type DashboardStock = {
   id: string; platform: string; status: string; parent_stock_id: string | null;
   expires_on: string | null; delivered_on: string | null; cost: number | null; sale_price: number | null;
   archived_sale?: boolean;
+  renewal_status?: string;
 };
 export function stockDashboardSummary(rows: DashboardStock[], today: string, minimumPerPlatform = DEFAULT_STOCK_MINIMUM) {
   const month = today.slice(0, 7);
@@ -22,6 +23,8 @@ export function stockDashboardSummary(rows: DashboardStock[], today: string, min
   const saleUnits = [...units, ...rows.filter(r => r.archived_sale)];
   const expired = (r: DashboardStock) => r.status === 'expired' || Boolean(r.expires_on && r.expires_on < today);
   const isAvailable = (r: DashboardStock) => r.status === 'available' && !expired(r);
+  const canRenew = (r: DashboardStock) => r.status !== "available" && r.status !== "review"
+    && !["Sin suscripción","Baja anticipada"].includes(r.renewal_status || "");
   const isSold = (r: DashboardStock) => ['assigned', 'expiring'].includes(r.status) && !expired(r);
   const available = units.filter(isAvailable);
   const sold = units.filter(isSold);
@@ -45,8 +48,8 @@ export function stockDashboardSummary(rows: DashboardStock[], today: string, min
   const daily = Array.from({length:7},(_,index)=>{const d=new Date(`${today}T12:00:00Z`);d.setUTCDate(d.getUTCDate()-6+index);const date=d.toISOString().slice(0,10);const sold=saleUnits.filter(r=>r.delivered_on===date&&r.status!=='available');return {date,count:sold.length,total:Math.round(sold.reduce((sum,r)=>sum+Number(r.sale_price||0),0)*100)/100};});
   return { daily, today, weekEnd, month, minimumPerPlatform, available: available.length, sold: sold.length, expiring: expiring.length,
     expired: units.filter(expired).length,
-    renewToday: units.filter(r => r.status !== "available" && r.status !== "review" && r.expires_on === today).length,
-    renewUpcoming: units.filter(r => r.status !== "available" && r.status !== "review" && r.expires_on && r.expires_on > today && r.expires_on <= weekEnd).length,
+    renewToday: units.filter(r => canRenew(r) && r.expires_on === today).length,
+    renewUpcoming: units.filter(r => canRenew(r) && r.expires_on && r.expires_on > today && r.expires_on <= weekEnd).length,
     replacements: units.filter(r => ['client_replacement','provider_replacement'].includes(r.status)).length,
     revenue: Math.round(revenue * 100) / 100, margin: Math.round(margin * 100) / 100,
     sales: sales.length, salesWithoutPrice: sales.length - priced.length,

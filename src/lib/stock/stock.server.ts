@@ -26,23 +26,26 @@ export async function saveStock(item: Omit<StockItem,"createdAt"|"updatedAt">){
 }
 export async function removeStock(id:string,businessId:string|null){ const db=await admin(); let q=db.from("stock_items").delete().eq("id",id); q=businessId?q.eq("business_id",businessId):q.is("business_id",null); const {data,error}=await q.select("id"); if(error) throw new Error(error.message); if(!data?.length) throw new Error("No se encontró el registro de stock para eliminar"); }
 
-/** Change only renewal metadata, never overwrite credentials, price or assignment from an old UI snapshot. */
-export async function updateMainRenewal(id:string,version:string,expiresOn?:string){
- const db=await admin();
- const row=await db.from("stock_items").select("id,status,client_name,delivered_on,expires_on,updated_at").eq("id",id).is("business_id",null).maybeSingle();
- if(row.error||!row.data||row.data.updated_at!==version||row.data.status==="available"||(!row.data.client_name&&!row.data.delivered_on))throw new Error("El servicio cambió o ya no está asignado. Actualiza la lista.");
- const now=new Date().toISOString();
- let changes:{renewal_notified_at:string|null;updated_at:string;expires_on?:string;status?:string;renewal_status?:string}={renewal_notified_at:now,updated_at:now};
- if(expiresOn!==undefined){
-   const date=new Date(`${expiresOn}T12:00:00Z`);
-   if(!/^\d{4}-\d{2}-\d{2}$/.test(expiresOn)||Number.isNaN(date.getTime())||date.toISOString().slice(0,10)!==expiresOn||expiresOn<=businessToday()||(row.data.expires_on&&expiresOn<=row.data.expires_on))throw new Error("Elige una fecha posterior a hoy y al vencimiento actual.");
-   if(!["assigned","expiring","expired"].includes(row.data.status))throw new Error("Resuelve la reposición antes de renovar el servicio.");
-   changes={expires_on:expiresOn,status:"assigned",renewal_status:"Renovado",renewal_notified_at:null,updated_at:now};
- }
- const result=await db.from("stock_items").update(changes).eq("id",id).eq("updated_at",version).is("business_id",null).select("id").maybeSingle();
- if(result.error||!result.data)throw new Error("El servicio cambió. Actualiza la lista e inténtalo de nuevo.");
- await logStockHistory(id,null,expiresOn?"renovado":"avisado",expiresOn?`Vence: ${expiresOn}`:"Recordatorio marcado como enviado");
- return {ok:true as const};
+/** Renew the current assignment and its linked delivery in one transaction. */
+export async function confirmStockRenewal(id: string, businessId: string | null, version: string, expiresOn: string) {
+  const { opsDB } = await import("@/lib/workspace/operations.server");
+  const { error } = await opsDB().rpc("ma2_confirm_stock_renewal", {
+    p_id: id, p_business: businessId, p_version: version, p_expiry: expiresOn,
+  });
+  if (error) throw new Error(error.message);
+  return { ok: true as const };
+}
+
+export async function updateMainRenewal(id: string, version: string, expiresOn?: string) {
+  if (expiresOn !== undefined) return confirmStockRenewal(id, null, version, expiresOn);
+  const db = await admin();
+  const now = new Date().toISOString();
+  const result = await db.from("stock_items").update({ renewal_notified_at: now, updated_at: now })
+    .eq("id", id).eq("updated_at", version).is("business_id", null)
+    .in("status", ["assigned","expiring","expired","review"]).select("id").maybeSingle();
+  if (result.error || !result.data) throw new Error("El servicio cambió. Actualiza la lista e inténtalo de nuevo.");
+  await logStockHistory(id, null, "avisado", "Recordatorio marcado como enviado");
+  return { ok: true as const };
 }
 
 export async function correctDeliveryExpiry(id: string, version: string, expiresOn: string) {
@@ -102,21 +105,22 @@ export async function reviewStock(id: string, businessId: string | null, version
   const {opsDB}=await import("@/lib/workspace/operations.server");
   const dbRpc = opsDB();
   const result = verifyRenewedUnit
-    ? await dbRpc.rpc("ma2_release_renewed_stock_unit", { p_id: id, p_version: version, p_expiry: expiresOn || null, p_document: document })
+    ? await dbRpc.rpc("ma2_release_stock_unit", { p_id: id, p_business: businessId, p_version: version, p_expiry: expiresOn || null, p_document: document })
     : await dbRpc.rpc("ma2_review_stock", { p_id: id, p_business: businessId, p_version: version, p_action: action, p_expiry: expiresOn || null, p_document: document, p_reason: reason?.trim() || null });
   if (result.error) throw new Error(result.error.message);
   return { status: String(result.data) };
 }
 
 /** Validate a single sellable unit without changing sibling profiles. */
-export async function verifyStockUnit(id:string,version:string,active:boolean,expiry?:string){
+export async function verifyStockUnit(id:string,version:string,active:boolean,expiry?:string,businessId:string|null=null){
   const db=await admin();
-  const {data,error}=await db.from("stock_items").select("id,status,expires_on,account_type,updated_at").eq("id",id).is("business_id",null).maybeSingle();
+  const query=db.from("stock_items").select("id,status,expires_on,account_type,updated_at").eq("id",id);
+  const {data,error}=await (businessId ? query.eq("business_id",businessId) : query.is("business_id",null)).maybeSingle();
   if(error||!data||data.updated_at!==version||data.account_type==="split_parent")throw new Error("La cuenta cambió o es un contenedor de perfiles.");
   const children=await db.from("stock_items").select("id").eq("parent_stock_id",id).limit(1);
   if(children.error||children.data?.length)throw new Error("Valida los perfiles individualmente.");
   if(active&&!["expired","review"].includes(data.status)&&!(data.expires_on&&data.expires_on<businessToday()))throw new Error("La cuenta todavía está vigente; no se puede liberar.");
-  return reviewStock(id,null,version,active?"verified_release":"verified_invalid",expiry,undefined,active);
+  return reviewStock(id,businessId,version,active?"verified_release":"verified_invalid",expiry,undefined,active);
 }
 
 export async function expireStockReviews() {
