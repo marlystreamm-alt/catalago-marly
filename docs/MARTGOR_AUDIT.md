@@ -317,3 +317,10 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 ## Claridad antes de solicitar
 
 - La tarjeta y el formulario identifican los servicios por encargo e informan el plazo disponible antes de confirmar el pago. Los campos configurados se agrupan bajo Datos necesarios. Las ventas de inventario continúan mostrando entrega inmediata.
+
+## Publicación y pendientes de la revisión progresiva
+
+- El resumen diario del panel se publicó en PR #91 con GitHub Actions #197. Una sesión administrativa ficticia comprobó los controles y el ajuste de la tarjeta a 320, 390 y 1280 píxeles. El importe mostrado corresponde a entregas registradas en inventario y no pretende sustituir la conciliación de ingresos.
+- La indicación de servicio por encargo y datos necesarios se publicó en PR #92 con GitHub Actions #199. Una sesión ficticia de comprador verificó Canva, Acta de nacimiento y streaming disponible antes de confirmar.
+- Los avisos de vencimiento de contratación incluyen una advertencia en la sesión de propietario cuando restan siete días o menos. La revisión de código realizada no confirma el envío independiente de recordatorios a los cinco, dos y un días; debe comprobarse antes de declararlos operativos.
+- Siguen pendientes la restauración completa de la copia real en PostgreSQL con esquema y restricciones, la revisión del contenido cifrado de documentos históricos mediante un método que preserve las credenciales, la consolidación de evidencias financieras, plantillas persistentes, activación de clientes y revisión completa de módulos por giro. La primera ejecución programada del nuevo estado de respaldo todavía no se ha observado.
