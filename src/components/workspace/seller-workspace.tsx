@@ -382,7 +382,11 @@ export function SellerHome({summary,records,onNavigate,onPlatform}:{summary:Summ
   const todaySales = summary.daily.at(-1);
   const lowStock=groupPlatforms(summary.platforms,plan=>plan.platform).filter(({items})=>items.some(plan=>plan.available<=summary.minimumPerPlatform)).sort((a,b)=>a.name.localeCompare(b.name,"es"));
   return <div className="space-y-4">
-      {summary.backup.status !== "completed" && summary.backup.status !== "unknown" &&
+      {summary.backup.status === "unknown" &&
+        <section role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+          Aún no hay resultados registrados del respaldo automático.
+        </section>}
+      {(summary.backup.status === "failed" || summary.backup.status === "unavailable") &&
         <section role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
           {summary.backup.status === "failed"
             ? "Falló el respaldo automático más reciente. Revisa la copia antes de continuar."
