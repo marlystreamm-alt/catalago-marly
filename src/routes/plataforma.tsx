@@ -13,7 +13,7 @@ export const Route = createFileRoute("/plataforma")({
       {
         name: "description",
         content:
-          "Contrata tu tienda por mensualidad. Administra catálogo, stock, compradores y entregas desde tu panel.",
+          "Información de tiendas Martgor.",
       },
     ],
   }),
@@ -58,6 +58,7 @@ function Platform() {
   const whatsapp = (plan?: string) => `https://wa.me/528443852364?text=${encodeURIComponent(
     plan ? `Hola, me interesa el plan ${plan} para mi tienda MA².` : "Hola, quiero información de los planes de MA².",
   )}`;
+  if (!config?.enabled) return <StoreBusinessPage actions={<Button size="sm" variant="outline" asChild><a href="/acceso">Ya tengo tienda</a></Button>}><div className="mx-auto max-w-lg p-6"><div className="seller-card text-center"><h1 className="font-bold">Quiero mi propia tienda</h1><p className="mt-2 text-sm text-muted-foreground">Próximamente</p></div></div></StoreBusinessPage>;
   return (
     <StoreBusinessPage actions={
       <>
