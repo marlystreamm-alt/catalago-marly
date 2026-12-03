@@ -4,7 +4,7 @@ import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {getSavedCode} from "@/lib/notify/client";
 import {copyText} from "@/lib/browser/clipboard";
-import {mainClientHistory,customerManageActive,customerManageCredit,customerManageReset,customerManageGenerateAccess,customerManageGenerateNewAccess} from "@/lib/customer/manage.functions";
+import {mainClientHistory,customerManageActive,customerManageCredit,customerManageReset,customerManageGenerateAccess,customerManageGenerateNewAccess,customerManageVerifyInvite} from "@/lib/customer/manage.functions";
 import {buildClientHistories,recentClientAssignment,type HistoryData} from "@/lib/customer/client-history";
 import {money,STATUS,phoneNumber,type OpsRecord} from "@/lib/workspace/model";
 import {deliveryDateKey} from "@/lib/stock/delivery-sort";
@@ -48,23 +48,30 @@ export function UnifiedClients({records,entries,reload,onAssign,onWallet}:{recor
    <form className="flex flex-wrap gap-2" onSubmit={event=>{
      event.preventDefault();
      const email=String(new FormData(event.currentTarget).get("email")||"").trim();
+     const verify=(event.nativeEvent as SubmitEvent).submitter?.getAttribute("name")==="verify";
      void run(async()=>{
+       if(verify){
+         await customerManageVerifyInvite({data:{code:getSavedCode(),clientId:record.id,email}});
+         toast.success("Enlace de activación enviado");
+         return;
+       }
        const r=await customerManageGenerateAccess({data:{code:getSavedCode(),clientId:record.id,email}});
        setTemporary(r);
        toast.success("Acceso creado con el correo del cliente");
      });
    }}>
      <Input type="email" name="email" required maxLength={160} defaultValue={record.data.email||""} placeholder="Correo del cliente" aria-label="Correo del cliente"/>
-     <Button size="sm" disabled={busy||Boolean(temporary)}>Activar con correo</Button>
+     <Button size="sm" disabled={busy||Boolean(temporary)}>Crear contraseña temporal</Button>
+     <Button type="submit" size="sm" variant="outline" name="verify" value="yes" disabled={busy||Boolean(temporary)}>Enviar enlace de activación</Button>
    </form>
    <Button size="sm" variant="outline" disabled={busy||Boolean(temporary)} onClick={()=>void run(async()=>{
      const r=await customerManageGenerateAccess({data:{code:getSavedCode(),clientId:record.id}});
      setTemporary(r);toast.success("Acceso generado");
    })}>Generar correo de acceso</Button>
  </div>}
- {section==="access"&&h.accounts.map(a=><details open key={a.id} className="seller-disclosure"><summary><span className="min-w-0 flex-1 text-sm font-semibold">🌎 Acceso web</span><span className="seller-badge">{a.active?"Activo":"Suspendido"}</span></summary><div className="seller-disclosure-body space-y-2">{!(temporary&&!temporary.email&&temporary.id===a.id)&&<><p className="text-sm break-all">{a.email}</p></>}{a.must_change&&<p className="text-xs">Cambio de contraseña pendiente</p>}{temporary&&!temporary.email&&temporary.id===a.id&&<AccessSheet email={a.email} password={temporary.password} reference={record.clientReference||temporary.reference} phone={record.data.whatsapp} onHide={()=>setTemporary(null)}/>} 
+ {section==="access"&&h.accounts.map(a=><details open key={a.id} className="seller-disclosure"><summary><span className="min-w-0 flex-1 text-sm font-semibold">🌎 Acceso web</span><span className="seller-badge">{!a.active?"Suspendido":a.activation_pending?"Pendiente de activar":"Activo"}</span></summary><div className="seller-disclosure-body space-y-2">{!(temporary&&!temporary.email&&temporary.id===a.id)&&<><p className="text-sm break-all">{a.email}</p></>}{a.activation_pending&&<Button size="sm" variant="outline" disabled={busy||!a.active} onClick={()=>void run(async()=>{await customerManageVerifyInvite({data:{code:getSavedCode(),clientId:record.id,email:a.email}});toast.success("Enlace de activación enviado");})}>Reenviar enlace</Button>}{a.must_change&&!a.activation_pending&&<p className="text-xs">Cambio de contraseña pendiente</p>}{temporary&&!temporary.email&&temporary.id===a.id&&<AccessSheet email={a.email} password={temporary.password} reference={record.clientReference||temporary.reference} phone={record.data.whatsapp} onHide={()=>setTemporary(null)}/>}
  <details className="seller-disclosure"><summary>Abono manual</summary><div className="seller-disclosure-body"><form className="space-y-2" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget),amount=Number(f.get("amount")),note=String(f.get("note")||"");if(!confirm(`¿Confirmas que verificaste el pago de ${money(amount)}?`))return;void run(async()=>{const key=`${a.id}:${amount}:${note}`;const requestId=requests.current.get(key)||crypto.randomUUID();requests.current.set(key,requestId);await customerManageCredit({data:{code:getSavedCode(),accountId:a.id,amount,note,requestId}});toast.success("Saldo acreditado");});}}><Input name="amount" type="number" min="0.01" max="1000000" step="0.01" required placeholder="Abono verificado MXN"/><Input name="note" minLength={3} maxLength={400} required placeholder="Referencia de pago / motivo"/><Button size="sm" disabled={busy||!a.active}>Confirmar abono</Button></form></div></details>
- <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy||Boolean(temporary)} onClick={()=>{if(confirm("¿Verificaste la identidad? Se cerrarán sus sesiones y se creará una contraseña temporal."))void run(async()=>{const r=await customerManageReset({data:{code:getSavedCode(),accountId:a.id}});setTemporary({id:a.id,password:r.password});});}}>Recuperar acceso</Button><Button size="sm" variant="outline" disabled={busy} onClick={()=>{if(confirm(a.active?"¿Suspender acceso?":"¿Reactivar acceso?"))void run(async()=>{await customerManageActive({data:{code:getSavedCode(),accountId:a.id,active:!a.active}});});}}>{a.active?"Suspender":"Reactivar"}</Button></div></div></details>)}
+ <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy||Boolean(temporary)||a.activation_pending} onClick={()=>{if(confirm("¿Verificaste la identidad? Se cerrarán sus sesiones y se creará una contraseña temporal."))void run(async()=>{const r=await customerManageReset({data:{code:getSavedCode(),accountId:a.id}});setTemporary({id:a.id,password:r.password});});}}>Recuperar acceso</Button><Button size="sm" variant="outline" disabled={busy} onClick={()=>{if(confirm(a.active?"¿Suspender acceso?":"¿Reactivar acceso?"))void run(async()=>{await customerManageActive({data:{code:getSavedCode(),accountId:a.id,active:!a.active}});});}}>{a.active?"Suspender":"Reactivar"}</Button></div></div></details>)}
  </div>;}}/>
  </div>;
 }

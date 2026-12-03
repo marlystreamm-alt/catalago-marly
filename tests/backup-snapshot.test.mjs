@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { BACKUP_TABLES, readSnapshot } from "../src/lib/backups/backup-snapshot.server.mjs";
 
 const migration = new URL(
-  "../supabase/migrations/20261203221500_backup_finance_scope.sql",
+  "../supabase/migrations/20261204003000_backup_shop_pos_notices_scope.sql",
   import.meta.url,
 );
 
@@ -39,7 +39,7 @@ test("readSnapshot accepts a complete isolated fixture and preserves every table
   const tables = Object.fromEntries(BACKUP_TABLES.map((name) => [name, []]));
   const result = await readSnapshot({
     rpc: async (name) => {
-      assert.equal(name, "ma2_backup_snapshot_v2");
+      assert.equal(name, "ma2_backup_snapshot_v3");
       return { data: tables, error: null };
     },
   });

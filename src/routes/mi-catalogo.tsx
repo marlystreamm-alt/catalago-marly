@@ -478,7 +478,13 @@ function OwnerPanel() {
             Salir
           </Button>
         </header>
-        {(days !== null && days <= 7) || status === "prorroga" ? (
+        {data.expiryNotice && days !== null && days > 0 ? (
+          <section aria-label="Aviso de vencimiento" className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            <b>Vencimiento de tu tienda</b>
+            <p>Fecha de vencimiento: {data.expiryNotice.expiresOn.split("-").reverse().join("/")}. {days === 1 ? "Queda 1 día." : `Quedan ${days} días.`}</p>
+          </section>
+        ) : null}
+        {((!data.expiryNotice || days === 0) && days !== null && days <= 7) || status === "prorroga" ? (
           <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
             <b>
               {status === "prorroga"

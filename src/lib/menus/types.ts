@@ -251,6 +251,7 @@ export type MenuData = {
 
 /** Datos que ve el dueño en su panel: su negocio, su menú y sus permisos. */
 export type OwnerData = MenuData & {
+  expiryNotice?: { daysBefore: number; expiresOn: string };
   features: Features;
   mustChangePassword: boolean;
   /** Nombre de quien entró (dueño o administrador adicional). */
