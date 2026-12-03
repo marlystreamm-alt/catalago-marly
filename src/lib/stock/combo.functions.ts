@@ -57,3 +57,68 @@ export const comboCopyCredentials=createServerFn({method:"POST"}).validator((v:u
  const doc=await ds.decryptPayload<ProtectedDeliveryPrivate>(String(row.detail||""));
  return doc.notes;
 });
+
+const historicalDate = z.string().date();
+const historicalAmount = z.number().int().min(0).max(100_000_000);
+export const registerHistoricalStockPackage = createServerFn({ method: "POST" })
+  .validator((value: unknown) => auth.extend({
+    clientId: z.string().uuid(),
+    bought: historicalDate,
+    delivered: historicalDate,
+    expires: historicalDate,
+    cost: historicalAmount,
+    sale: historicalAmount,
+    items: z.array(z.object({
+      platform: z.string().trim().min(1).max(100),
+      username: z.string().trim().email().max(250),
+      password: z.string().min(1).max(1000),
+    })).length(2),
+  }).parse(value))
+  .handler(async ({ data }) => {
+    await gate(data.code);
+    const [ops, encryption, model] = await Promise.all([
+      import("@/lib/workspace/operations.server"),
+      import("@/lib/deliveries/deliveries.server"),
+      import("@/lib/workspace/model"),
+    ]);
+    const client = await ops.readRecord(data.clientId);
+    const phone = client.data.whatsapp || "";
+    if (client.module !== "clients" || client.status !== "active" ||
+        (client.data.shopId && client.data.shopId !== "main") || !model.validWhatsApp(phone)) {
+      throw new Error("Selecciona una ficha vigente con WhatsApp válido.");
+    }
+
+    const accounts = [...data.items].sort((a, b) => a.username.toLowerCase().localeCompare(b.username.toLowerCase()));
+    if (accounts[0].username.toLowerCase() === accounts[1].username.toLowerCase()) {
+      throw new Error("Las dos cuentas deben ser distintas.");
+    }
+    const { createHash } = await import("node:crypto");
+    const hex = createHash("sha256").update(JSON.stringify([
+      "historical-stock-package", client.id, accounts.map(account => account.username.toLowerCase()),
+    ])).digest("hex").slice(0, 32);
+    const request = [hex.slice(0,8), hex.slice(8,12), hex.slice(12,16), hex.slice(16,20), hex.slice(20)].join("-");
+    const title = accounts.map(account => account.platform).join(" + ").slice(0, 140);
+    const items = await Promise.all(accounts.map(async account => ({
+      id: crypto.randomUUID(),
+      platform: account.platform,
+      username: account.username,
+      password_cipher: await encryption.encryptPayload({ password: account.password }),
+    })));
+    const payload = await encryption.encryptPayload({
+      clientId: client.id,
+      platform: title,
+      amount: String(data.sale / 100),
+      message: "Paquete entregado el " + data.delivered,
+      comboStockIds: JSON.stringify(items.map(item => item.id).sort()),
+      reply: accounts.map(account =>
+        [account.platform, "Usuario: " + account.username, "Contraseña: " + account.password].join("\n")
+      ).join("\n\n"),
+    });
+    const { error } = await ops.opsDB().rpc("ma2_register_historical_stock_package", {
+      p_request: request, p_client: client.id, p_version: client.version, p_name: client.title,
+      p_phone: phone, p_title: title, p_bought: data.bought, p_delivered: data.delivered,
+      p_expires: data.expires, p_cost: data.cost, p_sale: data.sale, p_items: items, p_payload: payload,
+    });
+    if (error) throw Error(error.code === "P0001" ? error.message : "No se pudo guardar el paquete.");
+    return { id: request };
+  });

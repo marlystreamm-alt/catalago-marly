@@ -1,3 +1,4 @@
+import { HistoricalStockPackage } from "./historical-stock-package";
 import {useEffect,useRef,useState} from "react";
 import {comboAssign,comboStockLoad} from "@/lib/stock/combo.functions";
 import {getSavedCode} from "@/lib/notify/client";
@@ -15,6 +16,7 @@ export function StockComboPlanner({initialKind="profile",records=[],onDelivered}
  const chosen=rows.filter(r=>Object.hasOwn(selection,r.id)),total=chosen.reduce((n,r)=>n+Math.round(selection[r.id]*100),0)/100;
  const clients=records.filter(r=>r.module==="clients"&&r.status==="active"&&(!r.data.shopId||r.data.shopId==="main"));
  return <section className="seller-card space-y-4"><h2 className="font-bold text-lg">Armar y entregar combo</h2><p className="text-sm text-muted-foreground">Selecciona cuentas reales del inventario, el cliente y el precio de cada unidad. Se asignarán juntas y quedarán registradas en Entregas.</p>
+ <HistoricalStockPackage clients={clients}/>
  <div className="grid grid-cols-2 gap-2" role="group" aria-label="Tipo de combo">{([["profile","Combos de perfiles"],["complete","Combos completas"]] as const).map(([value,label])=><Button key={value} type="button" variant={kind===value?"default":"outline"} aria-pressed={kind===value} disabled={busy} className="h-auto min-h-10 whitespace-normal" onClick={()=>setKind(value)}>{label}</Button>)}</div>
  <Button variant="outline" onClick={()=>void load()} disabled={loading||busy}>Actualizar stock</Button>
  {error&&<p role="alert" className="text-destructive">{error}</p>}
