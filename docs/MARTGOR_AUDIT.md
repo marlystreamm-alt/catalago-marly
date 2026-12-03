@@ -324,3 +324,7 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 - La indicación de servicio por encargo y datos necesarios se publicó en PR #92 con GitHub Actions #199. Una sesión ficticia de comprador verificó Canva, Acta de nacimiento y streaming disponible antes de confirmar.
 - Los avisos de vencimiento de contratación incluyen una advertencia en la sesión de propietario cuando restan siete días o menos. La revisión de código realizada no confirma el envío independiente de recordatorios a los cinco, dos y un días; debe comprobarse antes de declararlos operativos.
 - Siguen pendientes la restauración completa de la copia real en PostgreSQL con esquema y restricciones, la revisión del contenido cifrado de documentos históricos mediante un método que preserve las credenciales, la consolidación de evidencias financieras, plantillas persistentes, activación de clientes y revisión completa de módulos por giro. La primera ejecución programada del nuevo estado de respaldo todavía no se ha observado.
+
+## Plantillas de avisos
+
+- El diálogo de WhatsApp de Entregas y Vigencias permite editar y guardar una plantilla para cada tipo de aviso. Admite las variables cliente, servicio y vencimiento y prepara un mensaje revisable antes de abrir WhatsApp. Las plantillas se guardan únicamente en el navegador del dispositivo donde se editaron; no se cambian las plantillas compartidas con Cyberdoc.
