@@ -1,6 +1,8 @@
 import { ReportAccountButton } from "@/components/workspace/support-panel";
 import { isStockFreeOrder } from "@/lib/customer/order-flow";
-import { deliveryDateLabel, WhatsAppNotice } from "@/components/workspace/delivery-card";
+import { deliveryDateLabel } from "@/lib/stock/delivery-sort";
+import { DeliveryDates } from "@/components/workspace/delivery-dates";
+import { WhatsAppNotice } from "@/components/workspace/delivery-card";
 import { isMicrosoftInvitation } from "@/lib/stock/delivery-panel";
 import { fileToAttachment } from "@/lib/deliveries/read-attachment";
 import { opsLoad } from "@/lib/workspace/operations.functions";
@@ -1222,10 +1224,8 @@ export function StockManagerDialog({
                   }
                 }} onName={name=>{if(!deliverOrderRef&&!deliverClient.trim())setDeliverClient(name);}}/></div>
                 <div className="min-w-0 space-y-1 rounded-xl border bg-card p-3 sm:col-span-2">
-                  <dl className="grid gap-2 text-sm sm:grid-cols-2">
-                    <div><dt className="text-xs text-muted-foreground">Fecha de entrega · Monterrey</dt><dd className="font-medium">{deliveryDateLabel(businessToday())}</dd></div>
-                    <div><dt className="text-xs text-muted-foreground">Vencimiento del cliente</dt><dd className="font-medium">{deliveryDateLabel(deliverStockExpires || customerExpiryAtDelivery(businessToday(), deliver.durationMonths || 1))}</dd></div>
-                  </dl>
+                  <DeliveryDates deliveredOn={businessToday()}
+                    expiresOn={deliverStockExpires || customerExpiryAtDelivery(businessToday(), deliver.durationMonths || 1)} />
                   <details className="text-sm">
                     <summary className="cursor-pointer font-medium">Ajustar vencimiento</summary>
                     <label className="seller-field mt-2">Fecha acordada con el cliente

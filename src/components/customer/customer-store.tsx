@@ -1,3 +1,4 @@
+import { DeliveryDates } from "@/components/workspace/delivery-dates";
 import { REPORT_CONFIRMATION_VERSION, REPORT_CONFIRMATIONS, emptyReportConfirmations, reportIncidentDetails, reportIncidentOptions, validFailureDate, type ReportIncident } from "@/lib/reports/customer-intake";
 import { businessToday } from "@/lib/stock/duration";
 import { StoreSignInFields, StoreSignInLayout } from "./store-sign-in";
@@ -1108,7 +1109,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
           }
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-h-[90dvh] w-[calc(100%_-_1rem)] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{delivery?.title || "Tu entrega"}</DialogTitle>
             <DialogDescription>
@@ -1116,13 +1117,13 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
             </DialogDescription>
           </DialogHeader>
           {delivery ? (
-            <div className="space-y-4">
+            <div className="space-y-3">
+              <DeliveryDates deliveredOn={delivery.deliveredOn} expiresOn={delivery.expiresOn} />
               {delivery.link && <Button asChild className="w-full"><a href={delivery.link} target="_blank" rel="noopener noreferrer">Abrir acceso</a></Button>}
-              {delivery.notes && <div className="rounded-xl bg-muted px-4 py-3"><p className="font-semibold text-sm">Instrucciones</p><p className="mt-1 whitespace-pre-wrap break-words text-sm">{delivery.notes}</p></div>}
               {delivery.username && (<label className="seller-field">
                 <span>Usuario / correo</span>
                 <div className="flex gap-2">
-                  <Input readOnly value={delivery.username} />
+                  <Input className="min-w-0" readOnly value={delivery.username} />
                   <Button
                     aria-label="Copiar usuario"
                     size="icon"
@@ -1137,6 +1138,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                 <span>Contraseña de la plataforma</span>
                 <div className="flex gap-2">
                   <Input
+                    className="min-w-0"
                     readOnly
                     type={showPassword ? "text" : "password"}
                     value={delivery.password}
@@ -1164,18 +1166,23 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                   Perfil / PIN: <b>{delivery.profilePin}</b>
                 </p>
               ) : null}
-              {delivery.expiresOn ? <p className="text-sm">Vence: {delivery.expiresOn}</p> : null}
-              {delivery.guides.length > 0 && <h3 className="font-semibold">Guía de ingreso</h3>}
-              {delivery.guides.map((g, i) => (
-                <figure className="space-y-2" key={i}>
-                  <figcaption className="text-sm font-semibold">{g.title}</figcaption>
-                  <img src={g.image} alt={g.title} className="w-full rounded-xl border" loading="lazy" />
-                </figure>
-              ))}
-              {delivery.username && <p className="text-sm text-muted-foreground">
-                Ingresa con estos datos en la aplicación o sitio oficial de la plataforma. Respeta
-                los dispositivos y el tipo de cuenta que compraste.
-              </p>}
+              {(delivery.notes || delivery.guides.length > 0 || delivery.username) && (
+                <details className="seller-disclosure">
+                  <summary className="text-sm font-semibold">Instrucciones de acceso</summary>
+                  <div className="seller-disclosure-body space-y-3">
+                    {delivery.notes && <p className="whitespace-pre-wrap break-words text-sm">{delivery.notes}</p>}
+                    {delivery.guides.map((guide, index) => (
+                      <figure className="space-y-2" key={index}>
+                        <figcaption className="text-sm font-semibold">{guide.title}</figcaption>
+                        <img src={guide.image} alt={guide.title} className="w-full rounded-xl border" loading="lazy" />
+                      </figure>
+                    ))}
+                    {delivery.username && <p className="text-sm text-muted-foreground">
+                      Ingresa con estos datos en la aplicación o sitio oficial de la plataforma. Respeta los dispositivos y el tipo de cuenta que compraste.
+                    </p>}
+                  </div>
+                </details>
+              )}
               <Button variant="outline" onClick={() => {
                 setReportKind("reports");
                 setReportOrder(delivery.id);

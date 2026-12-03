@@ -325,7 +325,7 @@ export const customerDelivery = createServerFn({ method: "POST" })
     const { data: o, error } = await s
       .opsDB()
       .from("ma2_customer_orders")
-      .select("id,title,detail,expires_on")
+      .select("id,title,detail,expires_on,created_at")
       .eq("id", data.orderId)
       .eq("client_id", ctx.client.id)
       .maybeSingle();
@@ -361,6 +361,7 @@ export const customerDelivery = createServerFn({ method: "POST" })
       password: secret.password,
       profilePin: String(o.detail.profilePin || ""),
       expiresOn: o.expires_on as string | null,
+      deliveredOn: o.created_at as string | null,
       link: "",
       notes: "",
       guides,
