@@ -39,6 +39,8 @@ const purchaseIdentity = url(`export const purchaseRecordId=()=> "00000000-0000-
 const reportSettings = url(compile(await read("src/lib/reports/settings.ts")));
 const mockReportSettings = url(`import { DEFAULT_REPORT_SETTINGS } from "${reportSettings}";
 export const loadReportSettings=async()=>globalThis.__customer.reportSettings ?? DEFAULT_REPORT_SETTINGS;`);
+const visualHelp = url(compile(await read("src/lib/reports/visual-help.ts")));
+const customerIntake = url(compile(await read("src/lib/reports/customer-intake.ts")).replaceAll('"./visual-help"', JSON.stringify(visualHelp)));
 async function moduleAt(path) {
   let s = compile(await read(path));
   for (const [name, target] of Object.entries({
@@ -52,6 +54,7 @@ async function moduleAt(path) {
     "./purchase-identity.server": purchaseIdentity,
     "@/lib/stock/duration": date,
     "@/lib/reports/settings": reportSettings,
+    "@/lib/reports/customer-intake": customerIntake,
     "@/lib/reports/settings.server": mockReportSettings,
     "./purchase-notify.server": purchaseNotice,
   }))
@@ -234,12 +237,16 @@ test("merchant customer recharges never use the main shop mailbox or references"
 });
 test("customer reports cannot forge another client or privileged reply", async () => {
   const s = fixture();
+  s.today = "2026-12-03";
   await api.customerSubmit({
     data: {
       slug: "ma2",
       module: "reports",
       title: "Fixture",
       message: "Fixture",
+      evidence: "data:image/jpeg;base64,/9j/2Q==",
+      failure: { date: "2026-12-03", incident: "other", version: "customer-report-v1",
+        confirmations: { readGuide: true, checkedService: true, understandsWarranty: true } },
       clientId: "forged",
       reply: "forged",
     },
@@ -436,12 +443,25 @@ test("reports link paid web purchases to the verified customer and reject missin
   await assert.rejects(api.customerSubmit({data}), /compra de tu cuenta/);
   state.byTable.ma2_wallet_entries = { note: "Pedido web por encargo · Canva" };
   state.calls.length = 0;
-  await api.customerSubmit({data});
+  state.today = "2026-12-03";
+  const report = { ...data, evidence: "data:image/jpeg;base64,/9j/2Q==", failure: {
+    date: "2026-12-03", incident: "inviteMissing", version: "customer-report-v1",
+    confirmations: { readGuide: true, checkedService: true, understandsWarranty: true },
+  } };
+  await assert.rejects(api.customerSubmit({ data: { ...report, failure: { ...report.failure, date: "2026-12-04" } } }), /fecha de falla/);
+  await assert.rejects(api.customerSubmit({ data: { ...report, failure: { ...report.failure, incident: "panel" } } }), /incidencia correspondiente/);
+  await assert.rejects(api.customerSubmit({ data: { ...report, failure: { ...report.failure, version: "anterior" } } }), /tres confirmaciones/);
+  await assert.rejects(api.customerSubmit({ data: { ...report, evidence: undefined } }), /Adjunta una captura/);
+  assert.equal(state.calls.some(call => call.module === "reports"), false);
+  await api.customerSubmit({data: report});
   assert.ok(state.calls.some(call=>call.key==="client_id" && call.value===state.context.client.id));
   const saved = state.calls.find(call=>call.module==="reports");
   assert.equal(saved.data.orderId, orderId);
   assert.equal(saved.data.purchaseTitle, "Canva por invitación · 1 mes");
   assert.equal(saved.data.platform, saved.data.purchaseTitle);
+  assert.equal(saved.data.failureDate, "2026-12-03");
+  assert.equal(saved.data.incident, "inviteMissing");
+  assert.equal(saved.data.reportConfirmationVersion, "customer-report-v1");
 });
 
 test("customer sessions keep independent cookies for MA² and two commercial shops", async () => {
