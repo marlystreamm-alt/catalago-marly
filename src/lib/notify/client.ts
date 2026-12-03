@@ -91,7 +91,7 @@ export interface PushResult {
 /** Pide permiso y devuelve la suscripción push de este dispositivo. */
 export async function subscribeToPush(vapidPublicKey: string): Promise<PushResult> {
   if (typeof window === "undefined") return { ok: false, reason: "No disponible" };
-  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
     return {
       ok: false,
       reason:
@@ -116,13 +116,18 @@ export async function subscribeToPush(vapidPublicKey: string): Promise<PushResul
   }
   registration = ready;
 
-  // Si hubo intentos anteriores con otra llave VAPID, esa suscripción ya no sirve.
-  // La eliminamos y creamos una limpia con la llave vigente.
+  const applicationServerKey = urlBase64ToUint8Array(vapidPublicKey);
   const existing = await registration.pushManager.getSubscription();
-  if (existing) await existing.unsubscribe().catch(() => false);
-  const sub = await registration.pushManager.subscribe({
+  const previousKey = existing?.options?.applicationServerKey;
+  const keyChanged = previousKey &&
+    (previousKey.byteLength !== applicationServerKey.byteLength ||
+      new Uint8Array(previousKey).some((byte, index) => byte !== applicationServerKey[index]));
+  if (existing && keyChanged && !(await existing.unsubscribe())) {
+    return { ok: false, reason: "No se pudo actualizar la suscripción anterior." };
+  }
+  const sub = existing && !keyChanged ? existing : await registration.pushManager.subscribe({
     userVisibleOnly: true,
-    applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+    applicationServerKey,
   });
 
   const json = sub.toJSON() as { endpoint?: string; keys?: { p256dh?: string; auth?: string } };

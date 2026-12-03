@@ -1,3 +1,4 @@
+import { isStockFreeOrder } from "@/lib/customer/order-flow";
 import type { DeliveryAttachment, ProtectedDeliveryPrivate } from "@/lib/deliveries/types";
 
 export interface LinkedStockDelivery {
@@ -25,6 +26,7 @@ export async function deliverLinkedOrder(input: LinkedStockDelivery) {
     (row) => row.id === reference,
   );
   if (!order) throw new Error("No se encontró el pedido de Cyberdoc seleccionado");
+  if (isStockFreeOrder(order) && !order.stockItemId) throw new Error("Entrega este encargo sin tomar una cuenta del inventario.");
   if (["rejected", "cancelled"].includes(order.status)) {
     throw new Error("No puedes entregar un pedido cancelado o rechazado");
   }

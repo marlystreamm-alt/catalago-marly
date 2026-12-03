@@ -1,3 +1,4 @@
+import { alexaOrderEvent, alexaRouting, readAlexaDestinations } from "./alexa-routing";
 import { requestDetailsHeading } from "@/lib/customer/service-request";
 import { extractVoiceMonkeyQuotaUntil } from "./quota";
 /**
@@ -6,7 +7,6 @@ import { extractVoiceMonkeyQuotaUntil } from "./quota";
  */
 import { ApplicationServerKeys, generatePushHTTPRequest, setWebCrypto } from "webpush-webcrypto";
 import {
-  DEFAULT_ALEXA_EVENTS,
   DEFAULT_SETTINGS,
   EMPTY_ALEXA_PROFILE,
   type AlexaProfiles,
@@ -52,6 +52,7 @@ export function rowToSettings(row: Row | null): NotifySettings {
   if (!row) return { ...DEFAULT_SETTINGS };
   const s = (k: string, d: string) => (typeof row[k] === "string" ? (row[k] as string) : d);
   const b = (k: string, d: boolean) => (typeof row[k] === "boolean" ? (row[k] as boolean) : d);
+  const destinations = readAlexaDestinations(row.alexa_events);
   return {
     enabled: b("enabled", true),
     channelPush: b("channel_push", true),
@@ -96,39 +97,8 @@ export function rowToSettings(row: Row | null): NotifySettings {
       "alexa_body_template",
       '{"message":"{message}","event":"{event}","source":"MA2"}',
     ),
-    alexaEvents: (() => {
-      const raw = row["alexa_events"];
-      const obj =
-        raw && typeof raw === "object" && !Array.isArray(raw)
-          ? (raw as Record<string, unknown>)
-          : {};
-      return {
-        order_new:
-          typeof obj["order_new"] === "boolean"
-            ? Boolean(obj["order_new"])
-            : DEFAULT_ALEXA_EVENTS.order_new,
-        order_reminder:
-          typeof obj["order_reminder"] === "boolean"
-            ? Boolean(obj["order_reminder"])
-            : DEFAULT_ALEXA_EVENTS.order_reminder,
-        directory_request:
-          typeof obj["directory_request"] === "boolean"
-            ? Boolean(obj["directory_request"])
-            : DEFAULT_ALEXA_EVENTS.directory_request,
-        menu_extra_request:
-          typeof obj["menu_extra_request"] === "boolean"
-            ? Boolean(obj["menu_extra_request"])
-            : DEFAULT_ALEXA_EVENTS.menu_extra_request,
-        payment_proof:
-          typeof obj["payment_proof"] === "boolean"
-            ? Boolean(obj["payment_proof"])
-            : DEFAULT_ALEXA_EVENTS.payment_proof,
-        client_suspended:
-          typeof obj["client_suspended"] === "boolean"
-            ? Boolean(obj["client_suspended"])
-            : DEFAULT_ALEXA_EVENTS.client_suspended,
-      };
-    })(),
+    alexaEvents: destinations.echo,
+    alexaEventsApp: destinations.app,
     alexaOrderNewMessage: s(
       "alexa_order_new_message",
       "Tienes un nuevo pedido de {catalogo}. Revisa MA² Connect.",
@@ -240,6 +210,8 @@ export async function runPendingReminders() {
     renewals += await createStockReviewAlert(settings);
   } catch (error) { console.error("Aviso de revisión de stock falló:", error); }
 
+  await sendMorningStockNotice(settings).catch(() => console.warn("No se pudo procesar el aviso matutino de stock."));
+
   return { ok: true, sent, escalated, renewals };
 }
 
@@ -266,6 +238,61 @@ function daysBetweenDates(from: string, to: string) {
   return Math.round((toTime - fromTime) / 86_400_000);
 }
 
+async function sendMorningStockNotice(settings: NotifySettings) {
+  if (!settings.channelPush && !alexaRouting(settings, "morning_stock").any) return;
+  const timezone = "America/Monterrey";
+  const hour = new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "2-digit", hourCycle: "h23" }).format(new Date());
+  if (hour !== "08") return;
+
+  const db = await admin();
+  const today = dateInTimezone(timezone);
+  const { purchaseRecordId } = await import("@/lib/customer/purchase-identity.server");
+  const id = purchaseRecordId("notice", "morning-stock", today);
+  const existing = await db.from("notification_log").select("id").eq("id", id).maybeSingle();
+  if (existing.error || existing.data) return;
+
+  const { DEFAULT_STOCK_MINIMUM, stockDashboardSummary } = await import("@/lib/stock/dashboard-summary");
+  const batchSize = 500;
+  const rows = [];
+  for (let from = 0; ; from += batchSize) {
+    const result = await db.from("stock_items")
+      .select("id,platform,status,parent_stock_id,expires_on,delivered_on,cost,sale_price")
+      .is("business_id", null).order("id").range(from, from + batchSize - 1);
+    if (result.error) throw result.error;
+    rows.push(...result.data);
+    if (result.data.length < batchSize) break;
+  }
+  const minimum = await db.from("stock_alert_settings").select("minimum_per_platform")
+    .eq("business_key","main").maybeSingle();
+  if (minimum.error) throw minimum.error;
+  const threshold = minimum.data?.minimum_per_platform ?? DEFAULT_STOCK_MINIMUM;
+  const summary = stockDashboardSummary(rows, today, threshold);
+  const low = summary.platforms.filter(platform => platform.available < threshold).length;
+
+  const claim = await db.from("notification_log").upsert({
+    id, channel: "push", kind: "morning_stock", status: "pending", detail: "Recordatorio matutino",
+  }, { onConflict: "id", ignoreDuplicates: true }).select("id").maybeSingle();
+  if (claim.error) throw claim.error;
+  if (!claim.data) return;
+
+  let result = "No se pudo entregar el aviso";
+  try {
+    const body = low ? `${low} plataformas por debajo del mínimo. Revisa el inventario.` : "Revisa las cuentas disponibles y actualiza el inventario.";
+    result = settings.channelPush ? await sendPushPayload({
+      title: "Martgor · Actualiza tu stock",
+      body,
+      url: "/?panel=1",
+      tag: "martgor-morning-stock",
+    }) : "Avisos al teléfono desactivados";
+    await notifyAlexaEvent("morning_stock", body);
+  } finally {
+    await db.from("notification_log").update({
+      status: result.startsWith("Push enviado") ? "completed" : "failed",
+      detail: result,
+    }).eq("id", id);
+  }
+}
+
 async function createStockReviewAlert(settings: NotifySettings) {
   const today=dateInTimezone(settings.timezone);
   const db=await admin();
@@ -273,7 +300,8 @@ async function createStockReviewAlert(settings: NotifySettings) {
   const {opsDB}=await import("@/lib/workspace/operations.server");
   const {data,error}=await opsDB().from("stock_items").select("platform,stock_kind")
     .is("business_id",null).or(`expires_on.lte.${today},status.eq.expired`)
-    .in("status",["available","assigned","expiring","expired"]);
+    .in("status",["available","assigned","expiring","expired"])
+    .neq("account_type","split_parent").not("renewal_status","in",'("Sin suscripción","Baja anticipada")');
   if(error) throw error;
   for(const row of data||[]){
     const label=String(row.platform).trim();
@@ -506,19 +534,39 @@ export async function ensureVapidConfig() {
 }
 
 async function sendPush(order: CloudOrder, repeat: boolean) {
-  const { publicKey, privateKey, subject } = await ensureVapidConfig();
-  const db = await admin();
-  const { data } = await db.from("push_subscriptions").select("*").eq("active", true);
-  const subs = (data ?? []) as Row[];
-  if (!subs.length) return "Sin dispositivos registrados";
-
-  const keys = await ApplicationServerKeys.fromJSON({ publicKey, privateKey });
-  const payload = JSON.stringify({
+  return sendPushPayload({
     title: orderTitle(order, repeat),
     body: orderBody(order),
     url: order.catalogId.startsWith("stock-review-") || order.catalogId==="customer-report" ? "/?panel=1" : "/?pedidos=1",
     tag: `pedido-${order.id}`,
   });
+}
+
+/** A backup alert uses the configured destinations without creating an order. */
+export async function notifyBackupFailure() {
+  const settings = await loadSettings();
+  if (!settings.enabled) return "Avisos desactivados";
+  const body = "Revisa el estado del respaldo automático en el panel de administración.";
+  await notifyAlexaEvent("backup_failure", "Falló el respaldo de Martgor. " + body)
+    .catch(() => console.warn("No se pudo enviar el aviso de respaldo a Alexa."));
+  if (!settings.channelPush) return "Avisos al teléfono desactivados";
+  return sendPushPayload({
+    title: "Martgor · Falló el respaldo",
+    body,
+    url: "/?panel=1",
+    tag: "martgor-backup-failure",
+  });
+}
+
+async function sendPushPayload(message: { title: string; body: string; url: string; tag: string }) {
+  const db = await admin();
+  const { data, error } = await db.from("push_subscriptions").select("*").eq("active", true);
+  if (error) throw new Error("No se pudieron consultar los dispositivos registrados.");
+  const subs = (data ?? []) as Row[];
+  if (!subs.length) return "Sin dispositivos registrados";
+  const { publicKey, privateKey, subject } = await ensureVapidConfig();
+  const keys = await ApplicationServerKeys.fromJSON({ publicKey, privateKey });
+  const payload = JSON.stringify(message);
 
   let ok = 0;
   for (const sub of subs) {
@@ -534,7 +582,7 @@ async function sendPush(order: CloudOrder, repeat: boolean) {
         ttl: 60 * 60,
         urgency: "high",
       });
-      const res = await fetch(req.endpoint, {
+      const res = await fetchWithTimeout(req.endpoint, {
         method: "POST",
         headers: req.headers,
         body: req.body,
@@ -543,8 +591,8 @@ async function sendPush(order: CloudOrder, repeat: boolean) {
       else if (res.status === 404 || res.status === 410) {
         await db.from("push_subscriptions").delete().eq("endpoint", String(sub["endpoint"]));
       }
-    } catch (error) {
-      console.error("Push falló:", error);
+    } catch {
+      console.warn("No se pudo entregar un aviso push.");
     }
   }
   return ok ? `Push enviado a ${ok} dispositivo(s)` : "No se pudo entregar el push";
@@ -840,25 +888,22 @@ export async function testCyberDocsAlexa() {
 /** Aviso de Alexa para eventos que no son pedidos (directorio, pago, suspensión, etc.). */
 export async function notifyAlexaEvent(event: AlexaEventKey, text: string) {
   const settings = await loadSettings();
-  if (
-    !settings.enabled ||
-    (!settings.channelAlexa && !settings.channelAlexaApp) ||
-    !settings.alexaEvents[event]
-  )
+  const routes = alexaRouting(settings, event);
+  if (!settings.enabled || !routes.any)
     return { ok: true, skipped: true, message: "Alexa omitida por configuración" };
   if (!withinSchedule(settings))
     return { ok: true, skipped: true, message: "Alexa omitida por horario" };
-  const result = settings.channelAlexa
+  const result = routes.echo
     ? await sendAlexaText(text, alexaConfigFromSettings(settings, event))
     : { ok: true, message: "Echo desactivado" };
-  const quotaUntil = settings.channelAlexaApp ? await currentVoiceMonkeyQuotaUntil() : null;
-  const appEnabled = settings.channelAlexaApp && !quotaUntil;
+  const quotaUntil = routes.app ? await currentVoiceMonkeyQuotaUntil() : null;
+  const appEnabled = routes.app && !quotaUntil;
   const appResult = appEnabled
     ? await sendAlexaAppTrigger(settings)
     : quotaUntil
       ? { ok: false, skipped: true, message: `Alexa app omitida por cuota mensual hasta ${quotaUntil}` }
       : { ok: true, message: "Alexa app desactivada" };
-  if (settings.channelAlexa)
+  if (routes.echo)
     await logEvent({
       orderId: null,
       channel: "alexa",
@@ -874,7 +919,7 @@ export async function notifyAlexaEvent(event: AlexaEventKey, text: string) {
       attempt: 1,
       detail: `${event}: ${appResult.message}`,
     });
-  return { ok: result.ok && (!settings.channelAlexaApp || appResult.ok), skipped: false, app: appResult, message: result.message };
+  return { ok: result.ok && (!routes.app || appResult.ok), skipped: false, app: appResult, message: result.message };
 }
 
 function renderAlexaOrderMessage(template: string, order: CloudOrder, repeat: boolean) {
@@ -894,11 +939,12 @@ function renderAlexaOrderMessage(template: string, order: CloudOrder, repeat: bo
 }
 
 async function sendAlexa(order: CloudOrder, settings: NotifySettings, repeat: boolean) {
-  if(order.catalogId.startsWith("stock-review-")) {
+  const event = alexaOrderEvent(order, repeat);
+  if (!alexaRouting(settings, event).echo) return "Alexa omitida para este tipo de evento";
+  if(event === "stock_review") {
     return (await sendAlexaText(`${order.serviceName}. Revisa las cuentas vencidas en MA².`,alexaConfigFromSettings(settings,"order_reminder"))).message;
   }
-  const event: AlexaEventKey = repeat ? "order_reminder" : "order_new";
-  if (!settings.alexaEvents[event]) return "Alexa omitida para este tipo de evento";
+
   const text = renderAlexaOrderMessage(
     repeat ? settings.alexaOrderReminderMessage : settings.alexaOrderNewMessage,
     order,
@@ -966,7 +1012,7 @@ export async function sendByChannel(
   if (channel === "push") return sendPush(order, repeat);
   if (channel === "email") return sendEmail(order, settings, repeat);
   if (channel === "whatsapp") return sendWhatsapp(order, settings, repeat);
-  if (channel === "alexa_app") return !order.catalogId.startsWith("stock-review-") && settings.alexaEvents[repeat ? "order_reminder" : "order_new"] ? (await sendAlexaAppTrigger(settings)).message : "Alexa app omitida para este tipo de evento";
+  if (channel === "alexa_app") return alexaRouting(settings, alexaOrderEvent(order, repeat)).app ? (await sendAlexaAppTrigger(settings)).message : "Alexa app omitida para este tipo de evento";
   return sendAlexa(order, settings, repeat);
 }
 

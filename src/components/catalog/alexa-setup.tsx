@@ -127,10 +127,12 @@ export function AlexaSetup({
     }
   };
 
-  const toggleEvent = (key: AlexaEventKey, value: boolean) => {
+  const toggleEvent = (destination: "echo" | "app", key: AlexaEventKey, value: boolean) => {
     const next: NotifySettings = {
       ...settings,
-      alexaEvents: { ...settings.alexaEvents, [key]: value },
+      ...(destination === "echo"
+        ? { alexaEvents: { ...settings.alexaEvents, [key]: value } }
+        : { alexaEventsApp: { ...(settings.alexaEventsApp || settings.alexaEvents), [key]: value } }),
     };
     onSaved(next);
     void onSaveSettings(next);
@@ -352,14 +354,18 @@ export function AlexaSetup({
       </div>}
 
       <div className="space-y-2 border-t pt-3">
-        <p className="text-xs font-medium">Qué eventos puede anunciar Alexa</p>
-        {EVENT_KEYS.map((key) => (
-          <div key={key} className="flex items-center justify-between gap-3 rounded-xl border bg-background/60 px-3 py-2">
+        <p className="text-xs font-medium">Avisos por destino</p>
+        {EVENT_KEYS.map(key => (
+          <div key={key} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 rounded-xl border bg-background/60 px-3 py-2">
             <span className="text-xs">{ALEXA_EVENT_TEXT[key]}</span>
-            <Switch
-              checked={settings.alexaEvents[key]}
-              onCheckedChange={(value) => toggleEvent(key, value)}
-            />
+            <label className="grid justify-items-center gap-1 text-[10px]">
+              Echo
+              <Switch checked={settings.alexaEvents[key]} onCheckedChange={value => toggleEvent("echo", key, value)} />
+            </label>
+            <label className="grid justify-items-center gap-1 text-[10px]">
+              Alexa app
+              <Switch checked={(settings.alexaEventsApp || settings.alexaEvents)[key]} onCheckedChange={value => toggleEvent("app", key, value)} />
+            </label>
           </div>
         ))}
       </div>

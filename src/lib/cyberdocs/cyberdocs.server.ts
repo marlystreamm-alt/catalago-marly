@@ -1,3 +1,4 @@
+import { isStockFreeOrder } from "@/lib/customer/order-flow";
 import { canShareStockPanel, isMicrosoftInvitation, stockDeliveryAccess } from "@/lib/stock/delivery-panel";
 import { completeSavedDelivery } from "./completion";
 import type { ProtectedDeliveryPrivate } from "@/lib/deliveries/types";
@@ -394,6 +395,7 @@ function ensureEditable(order: CyberDocsOrder) {
 export async function setStockDecision(orderId: string, assign: boolean, actor = "Administradora") {
   let order = await getCyberDocsOrder(orderId);
   ensureEditable(order);
+  if (assign && isStockFreeOrder(order)) throw new Error("Entrega este encargo sin tomar una cuenta del inventario.");
   if (!assign && order.stockItemId) {
     order = await releaseStockAssignment(orderId, actor, "Decisión cambiada a procesar sin stock");
   }
@@ -487,6 +489,7 @@ export async function assignStockToOrder(input: {
     return savedDeliveryResult(order, actor, input.prepareOnly);
   }
   ensureEditable(order);
+  if (isStockFreeOrder(order)) throw new Error("Entrega este encargo sin tomar una cuenta del inventario.");
   if (order.stockItemId)
     throw new Error("Este pedido ya tiene stock asignado; libéralo antes de cambiarlo");
   if (input.withPassword && input.accessPassword.trim().length < 4)

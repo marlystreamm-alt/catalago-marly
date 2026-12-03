@@ -279,7 +279,7 @@ export function NotificationsDialog({embedded=false}:{embedded?:boolean}={}) {
                 </Button>
                 <p className="text-xs text-muted-foreground">
                   En iPhone: agrega la app a la pantalla de inicio y ábrela desde ahí antes de
-                  activar.
+                  activar. Los avisos incluyen el recordatorio matutino de stock y los fallos del respaldo.
                 </p>
 
                 <Row

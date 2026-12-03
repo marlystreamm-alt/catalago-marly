@@ -82,10 +82,12 @@ export const opsSave = createServerFn({ method: "POST" })
       "attachment",
       "filename",
       "filetype",
-      ...(data.module === "requests" ? ["privateRequestDetails"] : []),
+      ...(data.module === "requests" ? ["privateRequestDetails", "requestFlow"] : []),
     ]);
     const clean: Payload = {};
     for (const [key, v] of Object.entries(data.payload)) if (fields.has(key)) clean[key] = v;
+    if (clean.requestFlow && !["request","manual"].includes(clean.requestFlow))
+      throw new Error("Tipo de pedido inválido.");
     if (data.module === "clients" && !data.id) {
       const phone = phoneNumber(clean.whatsapp || "");
       if (!/^\\d{11,15}$/.test(phone)) throw new Error("Escribe un WhatsApp válido; se agrega la lada +52 a los números de 10 dígitos");
@@ -135,6 +137,7 @@ export const opsSave = createServerFn({ method: "POST" })
         if (!/^\d{11,15}$/.test(phone)) throw new Error("Escribe un WhatsApp válido; se agrega la lada +52 a los números de 10 dígitos");
         clean.whatsapp = phone;
       }
+      if (old.module === "requests" && old.data.requestFlow) clean.requestFlow = old.data.requestFlow;
       if (old.module === "requests" && old.data.orderDocumentId) {
         clean.orderDocumentId = old.data.orderDocumentId;
         clean.deliveryUrl = old.data.deliveryUrl;

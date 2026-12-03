@@ -14,7 +14,7 @@ import { isOnRequestOrder } from "@/lib/catalog/on-request";
 const format = (date: string) => new Date(date).toLocaleString("es-MX");
 const err = (e: unknown) => e instanceof Error ? e.message : "Ocurrió un error";
 
-export type WebOrderRow = { id:string; createdAt:string; platform?:string; client:string; whatsapp:string; amount:number; expiresOn?:string|null; credentials?: ReactNode; search:string; content:ReactNode };
+export type WebOrderRow = { flow?:"request"|"manual"|"stock"; id:string; createdAt:string; platform?:string; client:string; whatsapp:string; amount:number; expiresOn?:string|null; credentials?: ReactNode; search:string; content:ReactNode };
 export function WebOrders({ onOpenOrder, onRequestOnly=false,stage="all", renderRows }: { onOpenOrder: (id: string, delivered?: boolean, processing?: boolean) => void; onRequestOnly?:boolean;stage?:"all"|"orders"|"deliveries"; renderRows?:(rows:WebOrderRow[],refresh:()=>Promise<void>,error:string)=>ReactNode }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof webOrderList>> | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
@@ -40,7 +40,7 @@ export function WebOrders({ onOpenOrder, onRequestOnly=false,stage="all", render
           {o.whatsapp&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>void run(async()=>{const r=await webPaidDelivery({data:{code,id:o.id,protected:false}});window.location.assign(`https://wa.me/${phoneNumber(o.whatsapp)}?text=${encodeURIComponent(`Hola ${o.client} 😊 Te entrego tu servicio:\n${r.text}`)}`);})}>Enviar entrega por WhatsApp</Button>}
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => { const r = await webPaidDelivery({ data: { code, id: o.id, protected: true } }); await copyText(`Documento: ${location.origin}/e/${r.id}?t=${encodeURIComponent(r.token)}\nContraseña: ${r.password}`+transferReferenceMessage(r.clientReference)); toast.success("Enlace y contraseña copiados"); })}>Documento protegido</Button>
     </>;
-    return { credentials,id:o.id,createdAt:o.createdAt,platform:o.title,client:o.client,whatsapp:o.whatsapp,amount:o.total,expiresOn:o.expiresOn,search:[o.id,o.title,o.client,o.whatsapp,"Tienda web"].join(" "),content:<article key={o.id} className="rounded-xl border bg-card p-3 space-y-2">
+    return { flow:"stock",credentials,id:o.id,createdAt:o.createdAt,platform:o.title,client:o.client,whatsapp:o.whatsapp,amount:o.total,expiresOn:o.expiresOn,search:[o.id,o.title,o.client,o.whatsapp,"Tienda web"].join(" "),content:<article key={o.id} className="rounded-xl border bg-card p-3 space-y-2">
         <div className="flex flex-wrap justify-between gap-2"><div className="flex items-start gap-2"><h3 className="font-bold">{o.title}</h3>{!o.whatsapp&&<span aria-label="Falta WhatsApp" title="Falta WhatsApp" className="mt-1 size-2.5 shrink-0 rounded-full bg-amber-400" />}</div><p className="text-xs text-muted-foreground">Página web · {o.client} · {format(o.createdAt)}</p><Badge variant="secondary">Pagado · {money(o.total)}</Badge></div>
         <p className="text-sm">WhatsApp: {o.whatsapp || "Sin dato"} · Vence: {o.expiresOn || "Sin fecha"}</p>
         <div className="flex flex-wrap gap-2">
@@ -53,7 +53,7 @@ export function WebOrders({ onOpenOrder, onRequestOnly=false,stage="all", render
   const requestRows:WebOrderRow[] = requests.map(o => {
     const client = /^Cliente:\s*(.+)$/im.exec(o.message)?.[1]?.trim() || "";
     const whatsapp = /^WhatsApp del cliente:[ \t]*([^\r\n]+)$/im.exec(o.message)?.[1]?.trim() || "";
-    return {id:o.id,createdAt:o.createdAt,platform:o.serviceName,client,whatsapp,amount:o.total,search:[o.id,o.serviceName,o.message,"Tienda web"].join(" "),content:<article key={o.id} className="rounded-xl border bg-card p-3 space-y-2">
+    return {flow:isOnRequestOrder(o)?"request":"stock",id:o.id,createdAt:o.createdAt,platform:o.serviceName,client,whatsapp,amount:o.total,search:[o.id,o.serviceName,o.message,"Tienda web"].join(" "),content:<article key={o.id} className="rounded-xl border bg-card p-3 space-y-2">
         <div className="flex flex-wrap justify-between gap-2"><h3 className="font-bold">{o.serviceName}</h3><Badge variant="outline">{isOnRequestOrder(o) ? "Por encargo" : "Pedido de catálogo"}</Badge><Badge variant="secondary">{o.linkedStatus === "completed" ? "Entregado" : o.linkedId ? "En proceso" : o.status === "atendido" ? "Atendido" : o.paidWithBalance ? "Pagado con saldo" : "Pendiente de pago"}</Badge></div>
         <p className="text-xs text-muted-foreground">Tienda web · {o.catalogName} · {format(o.createdAt)} · {money(o.total)}</p><p className="text-xs whitespace-pre-wrap break-words">{o.message}</p>
         {o.catalogId === "store-ma2" && <RequestAttachments key={o.id} id={o.id}/>}
