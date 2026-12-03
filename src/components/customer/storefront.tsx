@@ -41,7 +41,7 @@ function PlatformCard({ product, choose }: { product: Product; choose: (product:
     <h3 className="ma2-shop-title ma2-card-name">{fiscalTitle(name)}</h3>
     {fiscalVariant(name)&&<p className="text-xs font-semibold text-muted-foreground">{fiscalVariant(name)}</p>}
     <ProductSpecs kind={product.kind} months={product.months} warrantyDays={product.warrantyDays}/>
-    <p className="ma2-card-delivery">{serviceDelivery(product)}</p>
+    <p className="ma2-card-delivery">{manual(product)||!available ? "Por encargo · " : ""}{serviceDelivery(product)}</p>
     <strong className="ma2-shop-price mt-auto text-primary">{money(product.priceCents)}</strong>
     <button type="button" className="ma2-shop-action ma2-card-action rounded-xl bg-primary text-sm font-bold text-primary-foreground" onClick={() => choose(product)}>{manual(product)||!available?"Solicitar":"Comprar"}</button>
   </article>;
@@ -101,7 +101,7 @@ export function Storefront({embedded=false,onSelect,onPurchase,preview=false}:{e
             <button type="button" aria-label="Cerrar solicitud" className="grid size-8 shrink-0 place-items-center rounded-lg hover:bg-muted" disabled={busy} onClick={()=>setSelected(null)}><X className="size-4"/></button>
           </div>
           <div className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-primary/10 px-3 py-2">
-            <span className="text-xs text-muted-foreground">Entrega · {serviceDelivery(selected)}</span>
+            <span className="text-xs text-muted-foreground">Por encargo · Entrega {serviceDelivery(selected)}</span>
             <strong className="text-base font-extrabold text-primary">{money(selected.priceCents)}</strong>
           </div>
         </header>
@@ -126,6 +126,7 @@ export function Storefront({embedded=false,onSelect,onPurchase,preview=false}:{e
               <h3 className="text-xs font-bold text-primary">Contacto</h3>
               {[...(streamingRequest||actaRequest?[]:[["name","Nombre","text"]]),...(isProcedure||streamingRequest?[]:[["email","Correo para activar el servicio","email"]]),["phone","WhatsApp de contacto","tel"]].map(([key,label,type])=><label key={key} className="block text-xs font-semibold">{label}<input name={key} type={type} required className={inputStyle}/></label>)}
             </div>}
+            {Boolean(configured?.fields.length) && <h3 className="text-xs font-bold text-primary">Datos necesarios</h3>}
             {configured?.fields.map(field => {
               const accept = allowedRequestAttachmentTypes(field.type)?.join(",");
               return <label key={field.id} className="block text-xs font-semibold">
