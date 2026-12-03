@@ -290,3 +290,8 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 - La identificación automática de clientes utiliza el WhatsApp normalizado y el ámbito de MA². Un nombre coincidente con otro número ya no selecciona un cliente distinto. Cuando varios clientes comparten el mismo número se pide seleccionar el correcto. Las altas concurrentes con el mismo número conservan la identidad estable existente. Las pruebas usan datos ficticios y no modifican clientes previos.
 - Una migración añade una referencia histórica del origen al anular un movimiento. Se conserva en la misma transacción y queda visible en Finanzas y su exportación. El identificador activo sigue disponible para corregir una conciliación. Una prueba aislada comprueba origen, repetición idempotente y saldo. Las anulaciones antiguas sin origen no se reconstruyen sin evidencia.
 - Cyberdoc requiere una decisión separada antes de cambiar su interfaz, accesos o configuración. Pedidos usa componentes compartidos con entregas de otros orígenes, y Finanzas conserva cortes y depósitos relacionados. La conexión de Telegram puede admitir otros bots. Consultar la propuesta desglosada antes de cualquier retirada.
+
+## Alerta de respaldo automático
+
+- La tarea diaria registra en el historial existente el resultado de su ejecución, con etapa y código generales si falla. El panel principal mostrará una alerta cuando el último intento haya fallado, cuando no pueda consultar el estado o cuando el último éxito registrado tenga más de 36 horas.
+- El estado empezará a registrarse con la siguiente ejecución programada. La alerta se consulta en el panel de administración. El registro no guarda claves, credenciales ni contenido de las copias y no crea servicios adicionales.
