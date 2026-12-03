@@ -153,8 +153,14 @@ export async function runPendingReminders() {
   const { data: freshOrders, error: freshError } = await db.from("orders").select("*")
     .eq("status", "nuevo").is("notified_at", null).order("created_at", { ascending: true }).limit(20);
   if (freshError) throw new Error(freshError.message);
+  const firstNotice = new Set<string>();
   for (const row of freshOrders ?? []) {
-    try { await notifyOrder(rowToOrder(row as Record<string, unknown>), settings, false); sent++; }
+    try {
+      const order = rowToOrder(row as Record<string, unknown>);
+      await notifyOrder(order, settings, false);
+      firstNotice.add(order.id);
+      sent++;
+    }
     catch (error) { console.error("Aviso inicial pendiente falló:", error); }
   }
 
@@ -194,6 +200,8 @@ export async function runPendingReminders() {
     for (const row of data ?? []) {
       try {
         const order = rowToOrder(row as Record<string, unknown>);
+        // A notice queued overnight is not yet an unattended alert when it first reaches a channel.
+        if (firstNotice.has(order.id) && order.notifiedAt) continue;
         if (await escalateOrder(order, settings, reminded.has(order.id))) escalated += 1;
       } catch (error) {
         console.error("Escalamiento falló:", error);
