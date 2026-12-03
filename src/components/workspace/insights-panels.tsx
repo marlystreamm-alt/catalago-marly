@@ -6,7 +6,7 @@ import { OrderDocumentButton } from "@/components/catalog/order-document-button"
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Download, RefreshCw, Settings } from "lucide-react";
-import { stockPlatform, platformFamily } from "@/lib/stock/master-products";
+import { deliveryPlatformLabel, stockPlatform, platformFamily } from "@/lib/stock/master-products";
 import { StockPlatformMark } from "./stock-platform-mark";
 import { copyText } from "@/lib/browser/clipboard";
 import { comboCopyCredentials } from "@/lib/stock/combo.functions";
@@ -390,7 +390,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               const setDate = (value: string) => setUnitExpiries(current => ({ ...current, [r.id]: value }));
               const release = () => familyContainer && root ? verifyFamily(root, family, true, currentDate) : verifyUnit(r, true);
               const close = () => familyContainer && root ? verifyFamily(root, family, false) : markNoRenewal(r);
-              return <DeliveryCard key={r.id} platform={label} serviceType={r.stockKind === "profile" ? "Perfil" : "Completa"}
+              return <DeliveryCard key={r.id} platform={deliveryPlatformLabel(label)} serviceType={r.stockKind === "profile" ? "Perfil" : "Completa"}
                 client={r.clientName || linkedClient?.title} phone={phone} expiry={r.expiresOn} amount={webOrder?.amount ?? r.salePrice}
                 countdown={closed ? "Sin suscripción" : countdownText(r.expiresOn)} daysLeft={delta} tone={TONE_CLASSES[closed ? "expired" : color]}
                 edit={() => linkedOrder ? openExternalOrder(linkedOrder) : linkedRequest ? setEditorOrder(linkedRequest) : setEditorStock(items.find(item => item.id === r.id) || r)}
