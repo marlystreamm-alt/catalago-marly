@@ -48,6 +48,7 @@ import { ProductPricing } from "@/components/customer/product-pricing";
 import { FinancePanel } from "./finance-panel";
 import { QuickFinance } from "./quick-finance";
 import { StockPlatformMark } from "./stock-platform-mark";
+import { ReportVisualHelpEditor } from "./report-visual-help-editor";
 import { ReportSettingsPanel } from "./report-settings-panel";
 import { getSavedCode } from "@/lib/notify/client";
 import { copyText } from "@/lib/browser/clipboard";
@@ -647,7 +648,7 @@ export function SellerWorkspace() {
           <button type="button" className={tab === "settings" ? "active" : ""} aria-pressed={tab === "settings"}
             onClick={() => setTab("settings")}>Ajustes</button>
         </div>
-        {tab === "settings" ? <ReportSettingsPanel /> : tab === "customer" ? resource("reports",records.filter(r=>!r.supportStockId)) : <SupportPanel records={records} initialId={selectedSupportId} reload={load}/>}
+        {tab === "settings" ? <div className="space-y-3"><ReportSettingsPanel /><ReportVisualHelpEditor /></div> : tab === "customer" ? resource("reports",records.filter(r=>!r.supportStockId)) : <SupportPanel records={records} initialId={selectedSupportId} reload={load}/>}
       </div>
     );
   else if (section === "questions")

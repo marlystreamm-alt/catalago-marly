@@ -584,3 +584,19 @@ body.ma2-appearance-active [role="dialog"],body.ma2-appearance-active [role="lis
   .delivery-reference-title { font-size: 13px; }
   .delivery-reference-actions > button { font-size: 11px; }
 }
+
+/* Las ayudas conservan superficies sólidas dentro de cualquier tema de tienda. */
+.martgor-help-flyer {
+  background-color: color-mix(in oklch, var(--ma2-accent-light, var(--accent)) 16%, var(--card));
+  color: var(--card-foreground);
+}
+
+.martgor-help-icon {
+  color: color-mix(in oklch, var(--ma2-accent, var(--primary)) 68%, var(--foreground));
+}
+
+.martgor-help-warning {
+  background-color: color-mix(in oklch, var(--destructive) 7%, var(--card));
+  border-color: color-mix(in oklch, var(--destructive) 25%, var(--border));
+  color: var(--card-foreground);
+}

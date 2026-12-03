@@ -5,6 +5,7 @@ import {ShopTeam} from "@/components/workspace/shop-team";
 import {SellerLayout, type Section} from "@/components/workspace/seller-workspace";
 import { ShopFinancePanel } from "@/components/workspace/shop-finance-panel";
 import { OwnerPurchases } from "@/components/customer/owner-purchases";
+import { ReportVisualHelpEditor } from "@/components/workspace/report-visual-help-editor";
 import { CustomerManager } from "@/components/customer/customer-manager";
 import { BusinessAppearanceEditor } from "@/components/catalog/appearance-editor";
 import { ImageLibraryPicker } from "@/components/catalog/image-library-picker";
@@ -1002,7 +1003,7 @@ function OwnerPanel() {
       <OwnerPurchases ownerToken={token}/>
       {can("customer_requests")&&<CustomerManager ownerToken={token} slug={data.business.slug} mode="requests"/>}
     </>}
-    {active==="reports"&&<CustomerManager ownerToken={token} slug={data.business.slug} mode="reports"/>}
+    {active==="reports"&&<div className="space-y-3">{data.actorKind === "dueno" && <ReportVisualHelpEditor ownerToken={token} />}<CustomerManager ownerToken={token} slug={data.business.slug} mode="reports"/></div>}
     {active==="finance"&&<ShopFinancePanel token={token}/>}
     {active==="methods"&&<MethodsDialog key={data.business.id} ownerToken={token} businessName={data.business.name} embedded/>}
     {active==="documents"&&<ProtectedDeliveriesDialog ownerToken={token} embedded/>}

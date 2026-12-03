@@ -1,4 +1,5 @@
 import { StoreSignInFields, StoreSignInLayout } from "./store-sign-in";
+import { ReportVisualGuide } from "./report-visual-guide";
 import { StoreInvitation } from "@/components/sales/store-invitation";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -776,7 +777,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                     {reportClosedMessage(reportWindow.next)}
                   </p>}
                   <label className="seller-field">
-                    <span>Compra relacionada</span>
+                    <span>{reportKind === "reports" ? "Servicio asignado" : "Compra relacionada"}</span>
                     <select
                       className="buyer-select"
                       value={reportOrder}
@@ -789,6 +790,12 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                       ))}
                     </select>
                   </label>
+                  {reportKind === "reports" && reportOrder && <ReportVisualGuide
+                    key={slug}
+                    slug={slug}
+                    appearance={shop.appearance}
+                    service={[...data.orders, ...data.webOrders].find((order) => order.id === reportOrder)?.title || ""}
+                  />}
                   <label className="seller-field">
                     <span>Asunto</span>
                     <Input
