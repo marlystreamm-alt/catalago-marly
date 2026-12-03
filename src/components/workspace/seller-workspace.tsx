@@ -380,6 +380,17 @@ function SalesMetrics({summary,clients,onNavigate}:{summary:Summary;clients:numb
 export function SellerHome({summary,onNavigate,onPlatform}:{summary:Summary;onNavigate:(section:NavigationTarget)=>void;onPlatform:(platform:{key:string;platform:string})=>void}) {
   const lowStock=groupPlatforms(summary.platforms,plan=>plan.platform).filter(({items})=>items.some(plan=>plan.available<=summary.minimumPerPlatform)).sort((a,b)=>a.name.localeCompare(b.name,"es"));
   return <div className="space-y-4">
+      {summary.backup.status !== "completed" && summary.backup.status !== "unknown" &&
+        <section role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+          {summary.backup.status === "failed"
+            ? "Falló el respaldo automático más reciente. Revisa la copia antes de continuar."
+            : "No se pudo consultar el estado del respaldo automático."}
+        </section>}
+      {summary.backup.status === "completed" && summary.backup.lastAttempt &&
+        Date.now() - Date.parse(summary.backup.lastAttempt) > 36 * 60 * 60 * 1000 &&
+        <section role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+          No hay confirmación reciente del respaldo automático.
+        </section>}
       <div className="seller-grid items-start">
         <details className="seller-disclosure">
           <summary className="text-sm font-semibold">

@@ -1,3 +1,4 @@
+import { recordBackupOutcome } from "../../src/lib/backups/backup-health.server.mjs";
 import { backupConfig } from "../../src/lib/backups/backup-transport.server.mjs";
 import { sendMultipartBackup } from "../../src/lib/backups/backup-multipart.server.mjs";
 import { readSnapshot } from "../../src/lib/backups/backup-snapshot.server.mjs";
@@ -26,6 +27,11 @@ export default async function (_request, context) {
         : await readSnapshot(supabaseAdmin);
     stage = "encrypt_and_upload";
     const receipt = await sendMultipartBackup(payload, config);
+    try {
+      await recordBackupOutcome(supabaseAdmin, "completed", "Respaldo cifrado guardado");
+    } catch {
+      console.warn("martgor_backup_status_unavailable");
+    }
     return Response.json({ ok: true, mode, fileId: receipt.id });
   } catch (error) {
     const message = typeof error?.message === "string" ? error.message : "";
@@ -51,6 +57,11 @@ export default async function (_request, context) {
                       : "unexpected_error";
     // Never log raw error text, configuration, payloads, or provider responses.
     console.error("martgor_backup_failed", JSON.stringify({ stage, code }));
+    try {
+      await recordBackupOutcome(supabaseAdmin, "failed", JSON.stringify({ stage, code }));
+    } catch {
+      console.warn("martgor_backup_status_unavailable");
+    }
     return Response.json({ ok: false, error: "Backup failed", stage, code }, { status: 500 });
   }
 }

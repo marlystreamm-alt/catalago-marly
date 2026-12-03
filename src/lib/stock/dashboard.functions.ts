@@ -55,6 +55,11 @@ export const adminDashboard = createServerFn({ method: 'POST' })
     const orders = await db.from('cyberdocs_orders').select('id', { count: 'exact', head: true })
       .in('status', ['new', 'in_process']);
     if (orders.error) throw new Error('No se pudo cargar el resumen de pedidos');
+    const backupResult = await db.from('notification_log').select('created_at,status')
+      .eq('channel','martgor_backup').eq('kind','daily_backup').order('created_at',{ascending:false}).limit(1).maybeSingle();
+    const backup = backupResult.error ? { status: 'unavailable' as const, lastAttempt: null } :
+      backupResult.data ? { status: backupResult.data.status === 'completed' ? 'completed' as const : 'failed' as const,
+        lastAttempt: String(backupResult.data.created_at) } : { status: 'unknown' as const, lastAttempt: null };
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Monterrey', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-    return { ...stockDashboardSummary(rows, today, minimumPerPlatform), pending: orders.count ?? 0, updatedAt: new Date().toISOString() };
+    return { ...stockDashboardSummary(rows, today, minimumPerPlatform), pending: orders.count ?? 0, backup, updatedAt: new Date().toISOString() };
   });
