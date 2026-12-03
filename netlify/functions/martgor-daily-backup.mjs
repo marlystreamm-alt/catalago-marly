@@ -62,6 +62,13 @@ export default async function (_request, context) {
     } catch {
       console.warn("martgor_backup_status_unavailable");
     }
+    try {
+      const { notifyBackupFailure } = await import("../../src/lib/notify/notify.server.ts");
+      const result = await notifyBackupFailure();
+      console.info("martgor_backup_phone_notice", result);
+    } catch {
+      console.warn("martgor_backup_phone_notice_unavailable");
+    }
     return Response.json({ ok: false, error: "Backup failed", stage, code }, { status: 500 });
   }
 }

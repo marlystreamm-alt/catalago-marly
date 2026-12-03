@@ -1,3 +1,4 @@
+import { isStockFreeOrder } from "@/lib/customer/order-flow";
 import { WhatsAppNotice } from "@/components/workspace/delivery-card";
 import { isMicrosoftInvitation } from "@/lib/stock/delivery-panel";
 import { fileToAttachment } from "@/lib/deliveries/read-attachment";
@@ -1183,7 +1184,7 @@ export function StockManagerDialog({
                     setDeliverStockExpires(selected?.expiresOn || "");
                   }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>
                     <SelectItem value="manual">Registrar venta externa</SelectItem>
-                    {cyberdocOrders.filter((order) => !["completed", "cancelled", "rejected"].includes(order.status) && !order.stockItemId && !order.protectedDeliveryId).map((order) =>
+                    {cyberdocOrders.filter((order) => !["completed", "cancelled", "rejected"].includes(order.status) && !order.stockItemId && !order.protectedDeliveryId && !isStockFreeOrder(order)).map((order) =>
                       <SelectItem key={order.id} value={order.id}>{order.sourceLabel || "Pedido"} · {order.cyberdocsOrderId} · {order.clientName} · {order.serviceName}</SelectItem>
                     )}
                   </SelectContent></Select>

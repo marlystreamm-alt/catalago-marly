@@ -1,3 +1,5 @@
+import { isStockFreeOrder, type ManualOrderFlow } from "@/lib/customer/order-flow";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { RequestAttachments } from "@/components/customer/request-attachments";
 import { OrderDocumentButton } from "@/components/catalog/order-document-button";
 import { ToolFrame } from '@/components/workspace/tool-frame';
@@ -155,7 +157,7 @@ async function fileToAttachment(file: File): Promise<DeliveryAttachment> {
 }
 
 export function CyberDocsOrdersDialog({
-  embedded = false, initialSelectedId = null, stage = "all", channel, navigation, onStageChange, webRows=[], manualRows=[], onAddManual, webError="", refreshWeb,
+  embedded = false, initialSelectedId = null, stage = "all", channel, navigation, onStageChange, webRows=[], manualRows=[], onAddManual, onOpenStock, webError="", refreshWeb,
 }: {
   embedded?: boolean;
   initialSelectedId?: string | null;
@@ -164,7 +166,8 @@ export function CyberDocsOrdersDialog({
   navigation?: ReactNode;
   webRows?:WebOrderRow[];
   manualRows?:WebOrderRow[];
-  onAddManual?:()=>void;
+  onAddManual?:(flow: ManualOrderFlow)=>void;
+  onOpenStock?:()=>void;
   webError?:string;
   refreshWeb?:()=>Promise<void>;
   onStageChange?: (id: string, stage: "processing" | "deliveries" | "closed") => void;
@@ -218,6 +221,7 @@ export function CyberDocsOrdersDialog({
   const [orderSearch, setOrderSearch] = useState("");
   const [orderFilter, setOrderFilter] = useState<"all" | "pending" | "in_process" | "completed">("all");
   const [originFilter,setOriginFilter]=useState("all");
+  const [flowFilter,setFlowFilter]=useState("all");
   const code = getSavedCode();
   useEffect(() => {
     try {
@@ -762,10 +766,11 @@ export function CyberDocsOrdersDialog({
     .sort((a,b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .filter(order => stage === "all" || orderStageStatuses[stage].some(status => status === order.status))
     .filter(order=>originFilter==="all"||(originFilter==="web"?order.sourceKey==="web_catalog":originFilter==="cyberdoc"&&order.sourceKey!=="web_catalog"))
+    .filter(order => flowFilter === "all" || (flowFilter === "request" ? isStockFreeOrder(order) : flowFilter === "stock" && !isStockFreeOrder(order)))
     .filter((order) => orderFilter === "all" || (orderFilter === "pending" ? order.status === "new" : order.status === orderFilter))
-    .filter(order => [order.id, order.cyberdocsOrderId, order.serviceName, order.clientName, order.whatsapp, order.whatsapp?.replace(/\D/g, "")].some(value => value?.toLowerCase().includes(orderSearch.trim().toLowerCase()))), [orders, orderFilter, orderSearch, stage,originFilter]);
+    .filter(order => [order.id, order.cyberdocsOrderId, order.serviceName, order.clientName, order.whatsapp, order.whatsapp?.replace(/\D/g, "")].some(value => value?.toLowerCase().includes(orderSearch.trim().toLowerCase()))), [orders, orderFilter, orderSearch, stage,originFilter,flowFilter]);
   const linkedIds=new Set([...orders.flatMap(o=>[o.id,o.notificationOrderId]),...webRows.map(r=>r.id)]);
-  const visibleWebRows=[...(originFilter==="all"||originFilter==="web"?webRows:[]),...(originFilter==="all"||originFilter==="manual"?manualRows.filter(r=>!linkedIds.has(r.id)):[])].filter(r=>r.search.toLowerCase().includes(orderSearch.trim().toLowerCase()));
+  const visibleWebRows=[...(originFilter==="all"||originFilter==="web"?webRows:[]),...(originFilter==="all"||originFilter==="manual"?manualRows.filter(r=>!linkedIds.has(r.id)):[])].filter(r=>(flowFilter==="all"||r.flow===flowFilter)&&r.search.toLowerCase().includes(orderSearch.trim().toLowerCase()));
   const selectableVisibleIds = useMemo(
     () => visibleOrders.filter((order) => !terminal(order)).map((order) => order.id),
     [visibleOrders],
@@ -805,8 +810,23 @@ export function CyberDocsOrdersDialog({
         {navigation}
         <div className="flex items-center gap-1.5 w-full min-w-0">
         <Input type="search" className="h-10 min-w-0 flex-1" aria-label="Buscar pedidos" placeholder="Buscar…" value={orderSearch} onChange={e => setOrderSearch(e.target.value)} />
-        {onAddManual&&<Button className="h-10 shrink-0 gap-1 px-2.5" onClick={onAddManual}><Plus className="size-4"/>Agregar</Button>}
-        {navigation&&<InventoryFilterMenu count={Number(originFilter!=="all")} onClear={()=>setOriginFilter("all")}><label className="grid gap-1 text-xs font-medium">Origen<select className="buyer-select" value={originFilter} onChange={e=>setOriginFilter(e.target.value)}><option value="all">Todos</option><option value="web">🌎 Tienda web</option><option value="cyberdoc">🔗 Cyberdoc</option><option value="manual">🌻 Manual</option></select></label></InventoryFilterMenu>}
+        {onAddManual && <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button className="h-10 shrink-0 gap-1 px-2.5"><Plus className="size-4"/>Agregar</Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => onAddManual("request")}>Solicitud de trámite</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onAddManual("manual")}>Entrega manual de producto</DropdownMenuItem>
+            {onOpenStock && <DropdownMenuItem onSelect={onOpenStock}>Asignar cuenta a cliente externo</DropdownMenuItem>}
+          </DropdownMenuContent>
+        </DropdownMenu>}
+        {navigation&&<InventoryFilterMenu count={Number(originFilter!=="all")+Number(flowFilter!=="all")} onClear={()=>{setOriginFilter("all");setFlowFilter("all");}}><label className="grid gap-1 text-xs font-medium">Origen<select className="buyer-select" value={originFilter} onChange={e=>setOriginFilter(e.target.value)}><option value="all">Todos</option><option value="web">🌎 Tienda web</option><option value="cyberdoc">🔗 Cyberdoc</option><option value="manual">🌻 Manual</option></select></label>
+          <label className="grid gap-1 text-xs font-medium">Tipo de pedido
+            <select className="buyer-select" value={flowFilter} onChange={e=>setFlowFilter(e.target.value)}>
+              <option value="all">Todos</option>
+              <option value="request">Trámite o servicio por encargo</option>
+              <option value="manual">Entrega manual</option>
+              <option value="stock">Producto o cuenta de inventario</option>
+            </select>
+          </label></InventoryFilterMenu>}
         {(navigation || stage !== "deliveries") && <Dialog><DialogTrigger asChild><Button size="icon" variant="outline" className="size-10 shrink-0" aria-label="Ajustes de pedidos" title="Ajustes de pedidos"><Settings className="size-4"/></Button></DialogTrigger><DialogContent className="max-w-2xl max-h-[85dvh] overflow-y-auto"><DialogHeader><DialogTitle>Ajustes de pedidos</DialogTitle><DialogDescription>Conexiones, avisos y mensajes de entrega.</DialogDescription></DialogHeader><section className="rounded-2xl border bg-muted/20 p-3 space-y-3">
           <h3 className="font-semibold flex items-center gap-2"><Bot className="size-4"/> CyberDocs y Alexa</h3>
           <div className="flex flex-wrap gap-2"><Badge variant={ready ? "default" : "secondary"}>Telegram: {status ? ready ? "Conectado" : "Revisar conexión" : "Consultando"}</Badge><Badge variant="secondary">Alexa: {alexaStatus ? alexaStatus.enabled && alexaStatus.newOrders && (alexaStatus.echo || alexaStatus.app) ? "Avisos activos" : "Avisos desactivados" : "Sin verificar"}</Badge></div>
@@ -1057,7 +1077,7 @@ export function CyberDocsOrdersDialog({
                         <p className="truncate text-sm font-semibold">{order.serviceName || "Pedido CyberDocs"}</p>
                         {!order.whatsapp && <span className="mt-1 inline-flex items-center gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-300" title="Falta agregar el WhatsApp de este pedido"><span aria-hidden="true" className="size-2.5 rounded-full bg-amber-400" />WhatsApp pendiente</span>}
                         <p className="truncate text-xs text-muted-foreground">{order.clientName || order.whatsapp || "Cliente sin nombre"}</p>
-                        <p className="mt-1 text-[11px] text-muted-foreground">{order.sourceKey==="web_catalog"?"Tienda web":order.sourceLabel||"Cyberdoc"} · {dateTime(order.createdAt)} · {order.cyberdocsOrderId}</p>
+                        <p className="mt-1 text-[11px] text-muted-foreground">{isStockFreeOrder(order)?"Por encargo · Tienda web":order.sourceKey==="web_catalog"?"Tienda web":order.sourceLabel||"Cyberdoc"} · {dateTime(order.createdAt)} · {order.cyberdocsOrderId}</p>
                         {!terminal(order)&&order.sourceKey!=="web_catalog"&&order.stockItemId&&<p className="mt-1 text-xs font-medium text-primary">Cuenta asignada · Entrega manual pendiente</p>}
                         {order.expiresOn ? <p className="mt-1 text-[11px] font-medium text-amber-700">Vence {order.expiresOn}{renewalDays !== null ? ` · ${renewalDays < 0 ? "vencido" : renewalDays === 0 ? "hoy" : `en ${renewalDays} día(s)`}` : ""}</p> : null}
                       </div>
@@ -1138,23 +1158,23 @@ export function CyberDocsOrdersDialog({
                         </div>
                       )}
 
-                      {selected.sourceLabel === "Por encargo" && selected.notificationOrderId && <RequestAttachments key={selected.notificationOrderId} id={selected.notificationOrderId}/>}
+                      {isStockFreeOrder(selected) && selected.notificationOrderId && <RequestAttachments key={selected.notificationOrderId} id={selected.notificationOrderId}/>}
                       {!terminal(selected) && !selected.protectedDeliveryId && !selected.stockItemId ? (
                         <div className="rounded-xl border p-3">
                           <p className="text-sm font-semibold">Entregar este pedido</p>
-                          <p className="mb-3 text-xs text-muted-foreground">{selected.sourceLabel === "Por encargo" ? "Registra el resultado cuando el encargo esté listo." : "Asigna una cuenta disponible o registra el resultado de este pedido."}</p>
+                          <p className="mb-3 text-xs text-muted-foreground">{isStockFreeOrder(selected) ? "Registra el resultado cuando el encargo esté listo." : "Asigna una cuenta disponible o registra el resultado de este pedido."}</p>
                           <div className="grid gap-2 sm:grid-cols-2">
-                            <Button type="button" variant={deliverySource === "stock" ? "default" : "outline"} onClick={() => { setDeliverySource("stock"); setStockItemId(""); setWithPassword(true); generateDocumentPassword(); }} disabled={busy}>
+                            {!isStockFreeOrder(selected) && <Button type="button" variant={deliverySource === "stock" ? "default" : "outline"} onClick={() => { setDeliverySource("stock"); setStockItemId(""); setWithPassword(true); generateDocumentPassword(); }} disabled={busy}>
                               <PackageCheck className="mr-1 size-4" />Cuentas disponibles
-                            </Button>
-                            <Button type="button" variant={deliverySource === "manual" ? "default" : "outline"} onClick={() => { setDeliverySource("manual"); setManualPlatform(selected.serviceName || ""); setManualType(selected.sourceLabel === "Por encargo" ? "link" : "full"); setWithPassword(true); generateDocumentPassword(); }} disabled={busy}>
-                              {selected.sourceLabel === "Por encargo" ? "Registrar entrega del encargo" : "Registrar entrega del pedido"}
+                            </Button>}
+                            <Button type="button" variant={deliverySource === "manual" ? "default" : "outline"} onClick={() => { setDeliverySource("manual"); setManualPlatform(selected.serviceName || ""); setManualType(isStockFreeOrder(selected) ? "link" : "full"); setWithPassword(true); generateDocumentPassword(); }} disabled={busy}>
+                              {isStockFreeOrder(selected) ? "Registrar entrega del encargo" : "Registrar entrega del pedido"}
                             </Button>
                           </div>
                         </div>
                       ) : null}
 
-                      {deliverySource === "stock" && !selected.stockItemId && !selected.protectedDeliveryId && !terminal(selected) ? (
+                      {deliverySource === "stock" && !isStockFreeOrder(selected) && !selected.stockItemId && !selected.protectedDeliveryId && !terminal(selected) ? (
                         <div className="grid gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3 sm:grid-cols-2">
                           <div className="sm:col-span-2">
                             <Label>Cuenta disponible</Label>

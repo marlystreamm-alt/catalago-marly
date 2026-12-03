@@ -11,6 +11,19 @@ import {
 
 const codeSchema = z.object({ code: z.string().min(4) });
 
+const alexaEventSchema = z.object({
+  order_new: z.boolean(),
+  order_reminder: z.boolean(),
+  directory_request: z.boolean(),
+  menu_extra_request: z.boolean(),
+  payment_proof: z.boolean(),
+  client_suspended: z.boolean(),
+  stock_review: z.boolean().optional(),
+  morning_stock: z.boolean().optional(),
+  backup_failure: z.boolean().optional(),
+  renewal_due: z.boolean().optional(),
+});
+
 const settingsSchema = codeSchema.extend({
   settings: z.object({
     enabled: z.boolean(),
@@ -30,14 +43,8 @@ const settingsSchema = codeSchema.extend({
     alexaWebhookSecret: z.string(),
     alexaMethod: z.enum(["POST", "GET"]),
     alexaBodyTemplate: z.string(),
-    alexaEvents: z.object({
-      order_new: z.boolean(),
-      order_reminder: z.boolean(),
-      directory_request: z.boolean(),
-      menu_extra_request: z.boolean(),
-      payment_proof: z.boolean(),
-      client_suspended: z.boolean(),
-    }),
+    alexaEvents: alexaEventSchema,
+    alexaEventsApp: alexaEventSchema.optional(),
     alexaOrderNewMessage: z.string().max(500),
     alexaOrderReminderMessage: z.string().max(500),
     repeatEnabled: z.boolean(),
@@ -80,6 +87,7 @@ export const notifySaveSettings = createServerFn({ method: "POST" })
     await requireAdminCode(data.code);
     const s = data.settings;
     const db = await admin();
+    const app = s.alexaEventsApp ?? (await loadSettings()).alexaEventsApp;
     const { error } = await db
       .from("notification_settings")
       .update({
@@ -93,7 +101,7 @@ export const notifySaveSettings = createServerFn({ method: "POST" })
         whatsapp_number: s.whatsappNumber,
         whatsapp_provider: s.whatsappProvider,
         alexa_app_device: s.alexaAppDevice,
-        alexa_events: s.alexaEvents,
+        alexa_events: { ...s.alexaEvents, ...(app ? { app } : {}) },
         alexa_order_new_message: s.alexaOrderNewMessage,
         alexa_order_reminder_message: s.alexaOrderReminderMessage,
         repeat_enabled: s.repeatEnabled,
@@ -262,6 +270,7 @@ export const notifyListLog = createServerFn({ method: "POST" })
       .neq("channel", "ma2_config")
       .neq("channel", "ma2_sale")
       .neq("channel", "ma2_demo")
+      .not("channel", "like", "martgor_notice_templates:%")
       .order("created_at", { ascending: false })
       .limit(150);
     if (error) throw new Error(error.message);

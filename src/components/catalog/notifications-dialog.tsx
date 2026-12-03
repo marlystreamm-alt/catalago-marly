@@ -279,7 +279,7 @@ export function NotificationsDialog({embedded=false}:{embedded?:boolean}={}) {
                 </Button>
                 <p className="text-xs text-muted-foreground">
                   En iPhone: agrega la app a la pantalla de inicio y ábrela desde ahí antes de
-                  activar.
+                  activar. Los avisos incluyen el recordatorio matutino de stock y los fallos del respaldo.
                 </p>
 
                 <Row
@@ -452,7 +452,7 @@ export function NotificationsDialog({embedded=false}:{embedded?:boolean}={}) {
                       />
                     </div>
                     <div>
-                      <Label className="text-xs">Avisar por</Label>
+                      <Label className="text-xs">Canal adicional</Label>
                       <Select
                         value={settings.escalateChannel}
                         onValueChange={(v) =>
@@ -466,10 +466,10 @@ export function NotificationsDialog({embedded=false}:{embedded?:boolean}={}) {
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="push">Push</SelectItem>
+                          <SelectItem value="push">Solo los destinos configurados</SelectItem>
                           <SelectItem value="email">Correo</SelectItem>
                           <SelectItem value="whatsapp">WhatsApp</SelectItem>
-                          <SelectItem value="alexa">Alexa</SelectItem>
+                          <SelectItem value="alexa">Alexa según preferencias</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
@@ -610,10 +610,10 @@ export function NotificationsDialog({embedded=false}:{embedded?:boolean}={}) {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="todos">Todos los canales</SelectItem>
-                    <SelectItem value="push">Push</SelectItem>
+                    <SelectItem value="push">Solo los destinos configurados</SelectItem>
                     <SelectItem value="email">Correo</SelectItem>
                     <SelectItem value="whatsapp">WhatsApp</SelectItem>
-                    <SelectItem value="alexa">Alexa</SelectItem>
+                    <SelectItem value="alexa">Alexa según preferencias</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

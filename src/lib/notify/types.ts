@@ -22,7 +22,11 @@ export type AlexaEventKey =
   | "directory_request"
   | "menu_extra_request"
   | "payment_proof"
-  | "client_suspended";
+  | "client_suspended"
+  | "stock_review"
+  | "morning_stock"
+  | "backup_failure"
+  | "renewal_due";
 
 export type AlexaEventSettings = Record<AlexaEventKey, boolean>;
 
@@ -33,6 +37,10 @@ export const ALEXA_EVENT_TEXT: Record<AlexaEventKey, string> = {
   menu_extra_request: "Solicitud de menú digital extra",
   payment_proof: "Comprobante de pago recibido",
   client_suspended: "Cliente suspendido",
+  stock_review: "Cuentas vencidas por revisar",
+  morning_stock: "Recordatorio matutino y stock bajo",
+  backup_failure: "Fallo del respaldo",
+  renewal_due: "Cuenta próxima a vencer",
 };
 
 export const DEFAULT_ALEXA_EVENTS: AlexaEventSettings = {
@@ -42,6 +50,10 @@ export const DEFAULT_ALEXA_EVENTS: AlexaEventSettings = {
   menu_extra_request: true,
   payment_proof: true,
   client_suspended: true,
+  stock_review: true,
+  morning_stock: false,
+  backup_failure: false,
+  renewal_due: true,
 };
 
 /** Configuración de avisos del administrador. */
@@ -74,6 +86,7 @@ export interface NotifySettings {
   alexaBodyTemplate: string;
   /** Qué eventos pueden disparar Alexa. */
   alexaEvents: AlexaEventSettings;
+  alexaEventsApp?: AlexaEventSettings;
   /** Texto que Alexa dirá al llegar un pedido nuevo. Admite variables. */
   alexaOrderNewMessage: string;
   /** Texto que Alexa dirá al recordar un pedido aún pendiente. Admite variables. */

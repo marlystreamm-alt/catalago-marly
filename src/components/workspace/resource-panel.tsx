@@ -1,3 +1,4 @@
+import { orderFlowLabels, type ManualOrderFlow } from "@/lib/customer/order-flow";
 import { OrderDocumentButton } from "@/components/catalog/order-document-button";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {WebOrderRow} from "@/components/customer/web-orders";
@@ -208,7 +209,7 @@ export function ResourcePanel({
   clientActivity?:(record:OpsRecord)=>boolean;
   initialEdit?: OpsRecord;
   onEditClose?: () => void;
-  renderRows?:(rows:WebOrderRow[],add:()=>void)=>ReactNode;
+  renderRows?:(rows:WebOrderRow[],add:(flow?:ManualOrderFlow)=>void)=>ReactNode;
 }) {
   const [clientSections,setClientSections]=useState<Record<string,string>>({});
   const def = DEFINITIONS[module];
@@ -242,12 +243,12 @@ export function ResourcePanel({
       ).sort((a,b)=>module==="clients"&&clientActivity?Number(clientActivity(b))-Number(clientActivity(a)):0),
     [records, module, query, filter,origin,clientOrigin,clientMatch,clientActivity],
   );
-  const fresh = () => {
+  const fresh = (flow: ManualOrderFlow = "request") => {
     setEditing(null);
     setManualContact(module === "requests" ? { name: "", email: "", whatsapp: "" } : null);
     setTitle("");
-    setStatus(def.statuses[0]);
-    setPayload({});
+    setStatus(module === "requests" && flow === "manual" ? "in_progress" : def.statuses[0]);
+    setPayload(module === "requests" ? { requestFlow: flow } : {});
     setOpened(true);
   };
   const edit = async (r: OpsRecord) => {
@@ -278,7 +279,7 @@ export function ResourcePanel({
       </div>}
       <div className="flex items-center gap-1.5">
         <Input className="h-10 min-w-0 flex-1" aria-label={`Buscar ${def.title}`} value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar…"/>
-        <Button onClick={fresh} className="h-10 shrink-0 gap-1 px-2.5">
+        <Button onClick={()=>fresh()} className="h-10 shrink-0 gap-1 px-2.5">
           <Plus className="size-4" />
           Agregar<span className="hidden sm:inline"> {def.singular}</span>
         </Button>
@@ -321,10 +322,10 @@ export function ResourcePanel({
         <button type="button" aria-pressed={filter === "pending"} className={filter === "pending" ? "active" : ""} onClick={()=>setFilter("pending")}>Pendientes</button>
         <button type="button" aria-pressed={filter === "resolved"} className={filter === "resolved" ? "active" : ""} onClick={()=>setFilter("resolved")}>Resueltos</button>
       </div> : <p className="text-xs text-muted-foreground">{rows.length} registros</p>}</>}
-      {(() => {const cardRows=rows.map((r):WebOrderRow=>({id:r.id,createdAt:r.createdAt,search:[r.id,r.title,names.get(r.data.clientId),clients.find(c=>c.id===r.data.clientId)?.data.whatsapp,...Object.values(r.data)].filter(Boolean).join(" "),content:(
+      {(() => {const cardRows=rows.map((r):WebOrderRow=>({flow:r.data.requestFlow==="manual"?"manual":"request",id:r.id,createdAt:r.createdAt,search:[r.id,r.title,names.get(r.data.clientId),clients.find(c=>c.id===r.data.clientId)?.data.whatsapp,...Object.values(r.data)].filter(Boolean).join(" "),content:(
             <details className="seller-disclosure" key={r.id}>
               <summary>
-                <span className="min-w-0 flex-1 break-words text-sm font-semibold">{r.title}{module==="clients"&&clientOrigin&&<small className="block text-muted-foreground font-normal">{clientOrigin(r).map(o=>o==="web"?"🌎 Tienda web":o==="cyberdoc"?"🔗 Cyberdoc":"🌻 Manual").join(" · ")}</small>}{renderRows&&module==="requests"&&<small className="block text-muted-foreground font-normal">🌻 Manual · {names.get(r.data.clientId)||"Cliente"}</small>}</span>
+                <span className="min-w-0 flex-1 break-words text-sm font-semibold">{r.title}{module==="clients"&&clientOrigin&&<small className="block text-muted-foreground font-normal">{clientOrigin(r).map(o=>o==="web"?"🌎 Tienda web":o==="cyberdoc"?"🔗 Cyberdoc":"🌻 Manual").join(" · ")}</small>}{renderRows&&module==="requests"&&<small className="block text-muted-foreground font-normal">{orderFlowLabels[r.data.requestFlow==="manual"?"manual":"request"]} · {names.get(r.data.clientId)||"Cliente"}</small>}</span>
                 {module==="clients"&&clientActivity?<span className="flex shrink-0 items-center gap-1.5 text-xs" title={clientActivity(r)?"Asignación reciente":"Más de un mes sin asignación"}><span className={`size-2.5 rounded-full ${clientActivity(r)?"bg-emerald-500":"bg-red-500"}`}/>{clientActivity(r)?"Activo":"Inactivo"}</span>:<span className={`seller-badge status-${r.status}`}>{STATUS[r.status] || r.status}</span>}
               </summary>
               <div className="seller-disclosure-body">
@@ -520,9 +521,11 @@ export function ResourcePanel({
         <DialogContent className="max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
-              {editing ? "Editar" : "Agregar"} {def.singular}
+              {module === "requests" ? (editing ? "Editar pedido" : orderFlowLabels[payload.requestFlow === "manual" ? "manual" : "request"]) : `${editing ? "Editar" : "Agregar"} ${def.singular}`}
             </DialogTitle>
-            <DialogDescription>Se guarda en tu base de datos.</DialogDescription>
+            <DialogDescription>{module !== "requests" ? "Completa los datos del registro."
+              : payload.requestFlow === "manual" ? "Registra un producto que entregas fuera del inventario."
+              : "Captura los requisitos del cliente. Registra la entrega cuando esté lista."}</DialogDescription>
           </DialogHeader>
           <form
             className="space-y-3"
@@ -580,13 +583,13 @@ export function ResourcePanel({
               </select>
             </label>}
             {def.fields.filter(f => {
-              if (module === "requests") return !["platform", "deliveryUrl", "reply"].includes(f.key);
+              if (module === "requests") return f.key !== "platform" && (payload.requestFlow === "manual" || !["deliveryUrl", "reply"].includes(f.key));
               return module !== "clients" || editing || f.key !== "email";
             }).map((f) =>
               module === "requests" && f.key === "message" ? (
                 <div className="space-y-2" key={f.key}>
                   <label className="seller-field">
-                    <span>Datos necesarios</span>
+                    <span>{payload.requestFlow==="manual"?"Notas privadas":"Datos necesarios"}</span>
                     <Textarea
                       placeholder={isActa ? "Escribe o pega la CURP" : "Escribe los datos del pedido"}
                       value={payload.privateRequestDetails ?? payload.message ?? ""}
