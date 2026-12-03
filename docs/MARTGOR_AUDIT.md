@@ -1,7 +1,7 @@
 # Auditoría integral de Martgor
 
 Última actualización: 2026-12-03, hora de Monterrey  
-Estado: los tres paquetes del 2 de diciembre están registrados y verificados. La conciliación bancaria, Universal+ y la prueba de activación siguen pendientes.
+Estado: publicada la corrección de Liberar cuentas renovadas. El lote del 2 de diciembre sigue verificado y la conciliación bancaria permanece pendiente.
 
 ## Protocolo permanente de continuidad entre cuentas de ChatGPT Work
 
@@ -16,7 +16,7 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 
 ## Continuidad entre cuentas de Work
 
-- **Producción:** [Martgor en Netlify](https://app.netlify.com/projects/martgor), despliegue `6b1113d52c2475e257381290`, estado `ready`, publicado a la 01:02 de Monterrey desde `7e162846dde525ff021e53b92805be8468a951d5`.
+- **Producción:** [Martgor en Netlify](https://app.netlify.com/projects/martgor), despliegue `6b1116c5400d8e4ca986b6a2`, estado `ready`, publicado a las 01:14 de Monterrey desde `b33a9b0c0e26789765a3df51092569ec80633eee`.
 - **Supabase:** proyecto activo MA2-Connect. El listado devolvió 57 tablas públicas y 92 migraciones. Última migración registrada `20261203042933 shop_finance_permission`. Las consultas de esta revisión fueron de solo lectura.
 - **Ya resuelto:** Max Platino fue agregado al inventario según confirmación de la usuaria. El PR #98 mantiene la contratación pública en «Próximamente» con el control administrativo existente apagado. Se comprobó ese texto en la respuesta pública de `/plataforma`; `/contratar` respondió HTTP 200 y resuelve la disponibilidad después de cargar su configuración. Entregas y Vigencias (#75 y #80), requisitos por producto, identificación de clientes, acceso administrado por correo (#96) y permiso financiero por tienda (#97) ya tienen avances publicados, detallados en el historial.
 - **Esperando datos de la usuaria:** entrega de Universal+ y confirmación de vigencia de Max Platino. Mantener ambos pendientes y reutilizar el inventario existente de Max Platino.
@@ -77,6 +77,16 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 - Cada grupo suma $60 de costo y $150 de venta. El registro distribuye los importes de cada grupo entre sus dos unidades para preservar los totales de inventario. En total: $180 de costo registrado, $450 de venta en inventario y $270 de margen bruto del lote. Los tres folios tienen cero cargos de saldo y cero movimientos financieros vinculados. La conciliación de cobros y pagos históricos continúa por separado. No se enviaron nuevamente las entregas.
 - Producción `7e16284` incorpora en Inventario → Combos el registro de paquetes ya entregados. Reutiliza el cifrado y la asignación existentes, conserva las fechas históricas y confirma cada grupo en una sola transacción. La compilación y la prueba aislada cubrieron fechas, montos, reintento y duplicados. La carga real se verificó mediante indicadores y conteos. La bitácora y el código no contienen contraseñas ni correos de servicio de este lote.
 - Max Platino conserva su registro. Universal+ espera confirmación de la contraseña. El siguiente pendiente de activación requiere el buzón autorizado. La verificación del respaldo real sigue esperando acceso de lectura a los archivos en Drive.
+
+### Liberación de cuentas renovadas y revisión de pendientes
+
+- Entregas y Vigencias permite liberar una cuenta completa que estaba vencida o dada de baja, después de confirmar acceso y fecha futura del proveedor. El flujo conserva la venta anterior y su vigencia en el historial, retira la asignación anterior y guarda la nueva vigencia del proveedor y de stock en la misma transacción. Las fechas vencidas se rechazan. Las cuentas sin suscripción se mantienen fuera del stock vendible. Los perfiles conservan su tratamiento individual y su vigencia compartida no se sobrescribe desde una liberación individual.
+- Supabase aplicó `release_renewed_stock_unit`. Pasaron 25 pruebas dirigidas, la compilación y una regresión SQL aislada con una ViX anual ficticia. Se comprobaron rechazo de fecha de hoy, recuperación a stock con fecha futura, archivo único con importes y vigencia anterior, rechazo de reintento obsoleto y saldo sin cambios. No se liberaron cuentas reales porque sus renovaciones y nuevas fechas deben confirmarse por unidad.
+- Avisos de vencimiento: Netlify registró cuatro respuestas HTTP 200 de `order-reminders` en la hora consultada. Supabase seguía en cero avisos y cero tiendas elegibles a 5, 2 o 1 días. Se confirma actividad del programador. Queda pendiente observar un aviso real para una tienda elegible.
+- Móvil: tres mediciones posteriores a las optimizaciones, a 390 px con caché desactivada, red simulada a 1.6 Mb/s y 100 ms, CPU 4×. Mediana de primera pintura con contenido: 4.920 s frente a 5.884 s de la línea base. Mediana hasta el primer byte: 3.495 s frente a 4.472 s. Se observaron 36 recursos JavaScript hasta la primera pintura en cada ejecución. La variabilidad entre muestras impide atribuir todo el cambio al código.
+- Documentos protegidos históricos: revisión agregada de integridad de referencias. Se resolvieron las 140 referencias de inventario y las 54 de Cyberdoc, con cero enlaces ausentes en ese alcance. Entre esas referencias, 78 y 27 apuntaban a registros revocados, respectivamente. No se abrieron documentos, consultaron contenidos ni se hicieron modificaciones.
+- Pendientes que requieren datos o acceso: Universal+ de David espera contraseña confirmada, Max Platino conserva su registro y espera vigencia, conciliación del 2 de diciembre espera referencias bancarias y activación espera otro correo autorizado. La restauración real sigue esperando el manifiesto y las partes legibles en Drive para la conexión `mmarlaarleth@gmail.com`. La carpeta visible no listó archivos y todavía no había resultado en la bitácora de respaldo. Ninguno de estos hechos demuestra por sí solo un fallo del respaldo.
+- Los tres paquetes ya entregados no se volvieron a cargar. Este cambio se limitó al flujo de liberación y no modificó los módulos de Cyberdoc ni la contratación pública.
 
 ## Historial de auditoría
 
