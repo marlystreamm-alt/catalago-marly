@@ -1,7 +1,7 @@
 # Auditoría integral de Martgor
 
 Última actualización: 2026-12-03, hora de Monterrey  
-Estado: fichas de Stock, reporte estructurado y vencimiento del proveedor en producción. Contratación pública en «Próximamente».
+Estado: vigencia desde la entrega, fichas compartidas y conciliación de compras de Stock por tienda en producción. Contratación pública en «Próximamente».
 
 ## Protocolo permanente de continuidad entre cuentas de ChatGPT Work
 
@@ -15,6 +15,13 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 6. **Guardar el punto de reanudación.** Actualizar este archivo en GitHub con los commits, ramas o PR, el despliegue real, las pruebas, los bloqueos y el próximo paso concreto. Mantener la continuidad incluso si un pendiente queda bloqueado y avanzar con los demás trabajos autorizados. Usar los recursos existentes, sin contratar servicios, comprar créditos ni generar gastos adicionales.
 
 ## Continuidad entre cuentas de Work
+
+### Vigencia desde la entrega, compras de Stock y fichas compartidas
+
+- **Registro de venta y vigencia, PR #114.** Commit `f26970d39032826eb57a03ed601f965d7654228f`, despliegue `6b11e1ef6b7ccd8f40a854b8`, Actions #257 y vista previa aprobados. En Stock aparece «Se calcula al entregar». La venta muestra la fecha de entrega en Monterrey, el plazo resultante y un ajuste opcional. La fecha real de entrega y la duración determinan la vigencia del cliente al vender directamente o al finalizar un pedido con Stock. Se respeta una vigencia registrada explícitamente. El cálculo del proveedor del PR #113 y las reglas de reposición siguen vigentes. Pasaron 15 pruebas dirigidas.
+- **Egresos de inventario, PR #115.** Commit `75127cdc080ac2348566a0c8658a786b9967a2e9`, despliegue `6b11e2bd9c7ca41885004309`, Actions #259 y vista previa aprobados. MA² conserva sus candidatos existentes. Las tiendas contratadas tienen «Compras de Stock por conciliar» en Finanzas → Movimientos. Una compra con costo positivo puede vincular un egreso confirmado cuando coinciden importe, fecha, cuenta y referencia, o registrar un egreso explícito con evidencia. La clave de origen es única por tienda; los perfiles derivados, costos pendientes y $0 no generan candidatos nuevos. La migración `20261203214415` está aplicada en producción; se comprobó el índice y el permiso exclusivo de servicio del RPC. La prueba con dos tiendas ficticias en PostgreSQL aislado comprobó reintentos, conservación de un egreso previo y rechazo de otras tiendas y cuentas. Pasaron 15 pruebas de tienda y panel.
+- **Ficha administrativa y ficha del cliente, PR #116.** Commit `0b794064002f617f30ff11e1c6f06e85424633d4`, despliegue activo `6b11e32a5f1b38ca212ca7e8` en martgor.shop, publicado a las 15:46 del 3 de diciembre de 2026 (Monterrey). Actions #261, vista previa y 37 pruebas dirigidas aprobadas. Las fichas comparten el resumen de fechas en el formulario de venta, Entregas y Vigencias y Mis compras → Ver acceso y guía. Mis compras conserva las credenciales protegidas y despliega las instrucciones de acceso. El panel administrativo etiqueta el importe como ventas y lleva a Finanzas para consultar los cobros.
+- **Siguiente paso.** Registrar por separado el precio de venta, el crédito pendiente y los pagos confirmados, con vínculo auditable entre cobro y venta y conservando movimientos históricos. Continuar con la ficha compacta de reemplazo y su plazo y garantía originales, las tarjetas y seguimiento de Soporte, Proveedores, saldos a favor y las guías individuales. Reutilizar el formulario estructurado del PR #112 y comprobar el recorrido autenticado en Safari de iPhone. Las pruebas de este bloque usaron datos ficticios y el despliegue existente sin tocar saldos reales. Contratación pública en «Próximamente».
 
 ### Fichas de Stock, Reportes y vigencia del proveedor
 
