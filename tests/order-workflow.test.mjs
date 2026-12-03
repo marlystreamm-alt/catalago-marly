@@ -85,6 +85,16 @@ test("phone normalization and concurrent order contact registration prevent dupl
     globalThis.__remember.existing = [{id:"existing-client",data:{whatsapp:"8441234567",shopId:"main"}}];
     assert.equal(await remember.rememberOrderClient("Fixture","+528441234567"),"existing-client");
     assert.equal(globalThis.__remember.rows.size,1);
+    globalThis.__remember.existing = [
+      {id:"other-person",title:"Mismo nombre",data:{whatsapp:"8449990000",shopId:"main"}},
+    ];
+    const newId = await remember.rememberOrderClient("Mismo nombre","8448880000");
+    assert.notEqual(newId,"other-person");
+    globalThis.__remember.existing = [
+      {id:"one",title:"Cliente uno",data:{whatsapp:"8441234567",shopId:"main"}},
+      {id:"two",title:"Cliente dos",data:{whatsapp:"+528441234567",shopId:"main"}},
+    ];
+    await assert.rejects(remember.rememberOrderClient("Cliente uno","8441234567"),/varios clientes/);
   } finally { if (old === undefined) delete process.env.MA2_SESSION_SECRET; else process.env.MA2_SESSION_SECRET = old; }
 });
 const masterURL = await compile("src/lib/stock/master-products.ts");
