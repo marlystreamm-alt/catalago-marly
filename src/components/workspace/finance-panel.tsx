@@ -1,3 +1,4 @@
+import { FinanceAutomationPanel } from "./finance-automation-panel";
 import {useEffect,useRef,useState} from "react";
 import {RefreshCw,LayoutDashboard,ArrowLeftRight,Wallet,ClipboardList,CalendarDays,Settings2} from "lucide-react";
 import {Button} from "@/components/ui/button";
@@ -195,6 +196,11 @@ export function FinancePanel({summaryContent}:{summaryContent?:React.ReactNode}=
    {chronologicalSources(visibleNotices).map(source=>{
      const matching = data.moves.filter(move=>!move.voided_at && !move.source_key && move.kind===source.kind &&
        move.account_id===account && Number(move.amount_cents)===source.amount);
+     const reference = source.reference?.trim();
+     const possibleDuplicates = reference ? data.moves.filter(move=>!move.voided_at && move.kind===source.kind &&
+       Number(move.amount_cents)===source.amount && move.occurred_on===source.date && move.reference?.trim()===reference) : [];
+     const competingNotices = reference && visibleNotices.some(notice=>notice.key!==source.key && notice.kind===source.kind &&
+       notice.amount===source.amount && notice.date===source.date && notice.reference?.trim()===reference);
      return <article key={source.key} className="space-y-2 rounded-xl border p-3">
        <div className="flex flex-wrap justify-between gap-2">
          <div>
@@ -205,6 +211,8 @@ export function FinancePanel({summaryContent}:{summaryContent?:React.ReactNode}=
          <Button size="sm" disabled={busy||!account} onClick={()=>reconcile(source.key,source.date)}>Conciliar {source.kind==="expense"?"salida":"entrada"}</Button>
        </div>
        {source.kind==="income"&&canIncludePrevious(source.receivedAt)&&<Button size="sm" variant="outline" disabled={busy||!account} onClick={()=>reconcile(source.key,source.date,true)}>Autorizar para el corte anterior</Button>}
+       {(possibleDuplicates.length > 1 || competingNotices) &&
+         <p className="text-sm font-medium text-amber-700">Posible duplicado. Revisa la referencia y la cuenta antes de conciliar.</p>}
        <details className="seller-disclosure">
          <summary>Ya lo registré manualmente</summary>
          <form className="seller-disclosure-body flex flex-wrap gap-2" onSubmit={event=>{
@@ -227,15 +235,21 @@ export function FinancePanel({summaryContent}:{summaryContent?:React.ReactNode}=
  {(tab==="history"||tab==="reconciled")&&<section className="seller-card space-y-3"><h3 className="font-bold">{tab==="history"?"Historial anterior al último corte":"Movimientos conciliados"}</h3>{tab==="history"&&<p className="text-sm">Desde el 25 de noviembre de 2026. Último corte confirmado: {lastCut||"Sin corte confirmado"}.</p>}{!(tab==="history"?historical:reconciled).length&&<p>No hay registros en este periodo.</p>}{chronologicalSources(tab==="history"?historical:reconciled).map(s=><article key={s.key} className="rounded-xl border p-3"><b>{s.category}</b><p>{s.title} · {s.date}</p><b>{money(s.amount)}</b></article>)}</section>}
  {tab==="debts"&&<><form className="seller-card space-y-3" onSubmit={e=>{const f=fields(e);void run(()=>financeAddDebt({data:{code:code(),kind:String(f.get("kind")) as "receivable"|"payable",name:String(f.get("name")),amount:cent(f.get("amount")),due:String(f.get("due")||"")||null,note:String(f.get("note")||"")}}));}}><h3 className="font-bold">Registrar deuda</h3><select className="buyer-select" name="kind"><option value="payable">Debo pagar</option><option value="receivable">Me deben</option></select><Input required name="name" placeholder="Cliente o proveedor"/><Input required name="amount" type="number" min="0.01" step="0.01" placeholder="Importe MXN"/><Input name="due" type="date"/><Input name="note" placeholder="Nota"/><Button disabled={busy}>Guardar deuda</Button></form><section className="seller-card space-y-3"><p>Por cobrar: <b>{money(pendingDebts.filter(d=>d.kind==="receivable").reduce((n,d)=>n+Number(d.amount_cents),0))}</b> · Por pagar: <b>{money(pendingDebts.filter(d=>d.kind==="payable").reduce((n,d)=>n+Number(d.amount_cents),0))}</b></p><select className="buyer-select" value={account} onChange={e=>setAccount(e.target.value)}><option value="">Cuenta para liquidar</option>{data.accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>{data.debts.map(d=><article key={d.id} className="rounded-xl border p-3"><div className="flex justify-between"><b>{d.name}</b><b>{money(Number(d.amount_cents))}</b></div><p className="text-xs">{d.kind==="payable"?"Por pagar":"Por cobrar"} · {d.due_on||"Sin vencimiento"}</p>{pendingDebts.some(p=>p.id===d.id)?<Button size="sm" disabled={busy||!account} onClick={()=>reconcile(`debt:${d.id}`,financeToday())}>Liquidar</Button>:<span>Liquidada</span>}</article>)}</section></>}
  {tab==="cuts"&&<>
+   <FinanceAutomationPanel credential={code()} portal="main" />
    <section className="seller-card space-y-2">
      <h3 className="font-bold">Corte diario</h3>
-     <p className="text-sm">El borrador se prepara a las 12:30 a. m. Elige qué movimientos entran antes de confirmarlo.</p>
+     <p className="text-sm">Elige qué movimientos entran en el corte diario antes de confirmarlo.</p>
    </section>
    <details className="seller-disclosure">
      <summary>Crear o rehacer corte manual</summary>
      <div className="seller-disclosure-body"><CutEditor accounts={data.accounts} moves={data.moves} cuts={data.cuts} notices={pendingSources} reconcileNotice={reconcileNotice} initialAccount={account} initialDay={clock.previous} busy={busy}
        save={selection=>void run(()=>financeCut({data:{code:code(),...selection}}))}/></div>
    </details>
+   <Button size="sm" variant="outline" disabled={!data.cuts.length} onClick={() => exportRows(chronologicalCuts(data.cuts).map(cut => ({
+     Cuenta: data.accounts.find(a=>a.id===cut.account_id)?.name, Fecha: cut.cut_on,
+     Esperado: Number(cut.expected_cents) / 100, Contado: cut.counted_cents === null ? "" : Number(cut.counted_cents) / 100,
+     Estado: cut.confirmed_at ? "Confirmado" : "Pendiente",
+   })), "martgor-cortes-diarios")}>Descargar cortes diarios</Button>
    {chronologicalCuts(data.cuts).map(cut=><article key={cut.id} className="seller-card space-y-2">
      <div className="flex flex-wrap justify-between gap-2">
        <b>{data.accounts.find(a=>a.id===cut.account_id)?.name} · {cut.cut_on}</b>
