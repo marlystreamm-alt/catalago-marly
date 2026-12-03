@@ -51,6 +51,7 @@ const linkedSource=await readFile(new URL('../src/lib/stock/linked-delivery.serv
 const completionSource=await readFile(new URL('../src/lib/cyberdocs/completion.ts',import.meta.url),'utf8');
 const completion=moduleURL(ts.transpileModule(completionSource,{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText);
 const linkedCompiled=ts.transpileModule(linkedSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText
+ .replaceAll('"@/lib/customer/order-flow"',JSON.stringify(new URL("../src/lib/customer/order-flow.ts",import.meta.url).href))
  .replaceAll('"@/lib/cyberdocs/completion"',JSON.stringify(completion))
  .replaceAll('"@/integrations/supabase/client.server"',JSON.stringify(linkedDB)).replaceAll('"@/lib/cyberdocs/cyberdocs.server"',JSON.stringify(linkedOrders)).replaceAll('"@/lib/deliveries/deliveries.server"',JSON.stringify(linkedDeliveries));
 const linked=await import(moduleURL(linkedCompiled));
@@ -59,4 +60,11 @@ test('stock delivery forwards gallery images to the Cyberdoc document and retry 
  const input={itemId:'stock-1',relatedOrderId:'order-1',accessPassword:'',expiresAt:'2099-01-01T00:00:00Z',maxViews:null,notes:'',stockExpiresOn:null,salePrice:80,attachment:null,images:[image]};
  const first=await linked.deliverLinkedOrder(input);const retry=await linked.deliverLinkedOrder(input);
  assert.deepEqual(globalThis.__linkedGallery.assignments[0].images,[image]);assert.equal(globalThis.__linkedGallery.assignments.length,1);assert.equal(first.token,retry.token);assert.equal(first.id,'doc-1');assert.equal(retry.completionError,null);assert.equal(globalThis.__linkedGallery.order.status,'completed');
+});
+
+test("a linked on-request order cannot reserve a stock unit", async () => {
+ const order={id:"request-1",sourceKey:"web_catalog",sourceLabel:"Por encargo",status:"new",stockItemId:null,protectedDeliveryId:null};
+ globalThis.__linkedGallery={order,assignments:[]};
+ await assert.rejects(linked.deliverLinkedOrder({itemId:"stock-1",relatedOrderId:order.id}), /sin tomar una cuenta del inventario/);
+ assert.equal(globalThis.__linkedGallery.assignments.length,0);
 });
