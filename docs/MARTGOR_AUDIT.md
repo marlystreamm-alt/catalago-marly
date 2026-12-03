@@ -16,6 +16,22 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 
 ## Continuidad entre cuentas de Work
 
+### Arquitectura compartida y regla de continuidad visual
+
+MA² y Martgor Piloto se publican desde el mismo repositorio y despliegue. El panel principal todavía entra por `SellerWorkspace` y los propietarios por `mi-catalogo.tsx`. Las entradas históricas se mantienen mientras se reemplazan vistas duplicadas mediante componentes compartidos. MA² es la plantilla funcional y visual.
+
+| Módulo | Reutilización actual | Adaptación estrictamente necesaria |
+| --- | --- | --- |
+| Inicio, métodos y avisos | `SellerHome`, accesos financieros, biblioteca de Métodos, controles de transferencia, plantillas y paleta existentes. PR #107 y #110. | Inyectar identidad, cuentas, configuración y permisos de la sesión. Las transferencias de la piloto son abonos manuales; no usan el buzón bancario de MA². |
+| Stock, venta y vigencias | `StockManagerDialog` y los cálculos de costo, vencimiento del proveedor y entrega. PR #111, #113 y #114. `DeliveryDates` comparte la presentación de fechas. | El servidor de MA² opera en el ámbito histórico sin negocio; el de propietarios deriva `business_id` de la sesión y valida Stock y sus permisos de operación. Mantener los mismos formularios. |
+| Portal y reportes | `CustomerStore`, guía ampliable y editor existente, formulario estructurado, evidencias y ficha de acceso. PR #108, #109, #112 y #116. | Separar cookies, identidad, comprobantes, archivos y solicitudes por tienda. Aplicar la activación y recuperación por correo al ámbito verificado antes de habilitarlas en la piloto. |
+| Finanzas | Inicio rápido y utilidades de cálculos compartidos. `FinancePanel` y `ShopFinancePanel` aún son vistas separadas. PR #115 y #118. | Compartir la presentación a partir del flujo de MA². Las ventas de cada tienda necesitan folio persistente y el cobro debe vincularse con una cuenta del mismo negocio. Mantener el registro histórico de MA² con sus integraciones. |
+| Soporte, garantías y proveedores | Formulario del cliente y editor visual compartidos. El soporte avanzado de inventario y el reemplazo del PR #117 aún entran por `SupportPanel` de MA²; la piloto atiende reportes en `CustomerManager`. | Reutilizar la ficha de Soporte, los controles de reemplazo y las plantillas. La consulta y transacción deben validar tienda y permiso sobre venta, stock, cliente, proveedor, garantía, saldo a favor y evidencia. |
+
+Para nuevas fichas, extender primero el componente existente de MA². Los adaptadores solo deben resolver sesión y vigencia de contratación, identidad y configuración comercial, permisos, y consultas o escrituras acotadas al negocio. El servidor comprueba permisos aunque la acción esté oculta en pantalla. Mantener fecha, importe, costo y vínculos históricos. Las fichas usan los tokens actuales de la tienda y los controles existentes; el encabezado, logo, fondo y menú lateral se mantienen.
+
+Se compararon las ramas `work/martgor-ayudas-visuales-ma2` y `work/martgor-inicio-compartido` con los archivos publicados en #109 y #110. Sus componentes coinciden. Las ramas de activación contienen trabajo histórico; la bitácora ya distingue Caja y avisos publicados de activación y recuperación por tienda pendientes.
+
 ### Crédito y cobros de ventas de Stock en MA²
 
 - **PR #118.** Commit de publicación `cba3211e5516fce3971a8f180ecb676b3165fc84`, Netlify activo `6b11e94cc8c58213a15eee19` a las 16:13 del 3 de diciembre de 2026 (Monterrey). GitHub Actions #267 y vista previa aprobados. En Finanzas → Deudas → Ventas y cobros de Stock se separa el precio de la venta, el crédito marcado y los ingresos vinculados. Aplica a entregas manuales de MA² con folio y precio verificables. El crédito no crea un ingreso. Los abonos y anticipos se asocian a ingresos manuales existentes con referencia, sin cambiar su fecha, importe ni cuenta. Una anulación vuelve a dejar el importe por cobrar y mantiene la referencia de la venta. Las compras con monedero, los registros ambiguos y los cobros ya conciliados por el mecanismo anterior no se reclasifican.
