@@ -16,6 +16,14 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 
 ## Continuidad entre cuentas de Work
 
+### Panel, Clientes y Soporte de inventario
+
+- Inicio conserva un indicador compacto del respaldo. Distingue estados pendientes de un fallo confirmado. Bóveda de documentos y Métodos quedan como opciones independientes del menú lateral.
+- Clientes tiene cuatro secciones separadas. Abonos opera sobre la ficha, incluso sin acceso web. Configuración cambia el método de acreditación sin tocar el libro de saldo. Los avisos bancarios de clientes en modo manual quedan para revisión. El método automático conserva la regla de coincidencia exacta.
+- Se puede reportar una cuenta desde Stock, Entregas, Vigencias, Historial del cliente y la ficha de Proveedor. Soporte guarda una copia cifrada de los datos e historial originales. Bloquea la venta y liberación mientras esté abierto, separa las decisiones de cliente y de proveedor y admite evidencia interna cifrada de hasta 3 MB por archivo. Una reposición genera una entrega protegida. Cerrar por falta de servicio reutiliza la regla de Vencidas y conserva el importe y vigencia originales. El saldo confirmado por un proveedor se anota en el caso; no se acredita como movimiento financiero automáticamente.
+- Validación local con datos ficticios: compilación, siete pruebas de navegación, historial y alcance, más la prueba SQL de reintentos, bloqueo, entrega protegida, resolución y acreditación manual y automática. El SQL se ejecutó en PostgreSQL aislado con el esquema necesario para estos recorridos. No modifica clientes, ventas ni saldos reales. El despliegue queda sujeto a las verificaciones existentes.
+- Continúan en la bitácora los pendientes ajenos a este lote. Activación por correo permanece validada por la administradora.
+
 ### Punto de reanudación
 
 - **Producción actual:** `5e785141909c00ed6120d06e92bd5a1f18a5c677`, Netlify `6b1126809f7bb2a602e50da4`, PR #102, GitHub Actions #228 y vista previa correctas. El dominio sirve la misma versión y mantiene «Próximamente» para nuevas contrataciones. Las pruebas cubrieron la clasificación de encargos, el rechazo de reserva para un trámite, los reintentos de entrega, la reutilización de suscripciones push y los destinos Alexa separados. Los dispositivos y rutinas existentes no se modificaron desde producción. No se enviaron correos ni alertas de prueba. La primera recepción real de los nuevos avisos y la restauración completa de PostgreSQL siguen pendientes de observarse.

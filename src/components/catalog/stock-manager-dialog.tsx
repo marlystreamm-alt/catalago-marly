@@ -1,3 +1,4 @@
+import { ReportAccountButton } from "@/components/workspace/support-panel";
 import { isStockFreeOrder } from "@/lib/customer/order-flow";
 import { WhatsAppNotice } from "@/components/workspace/delivery-card";
 import { isMicrosoftInvitation } from "@/lib/stock/delivery-panel";
@@ -60,7 +61,7 @@ import {
   stockAdminDeliver,
   stockAdminHistory,
   stockAdminList,
-  stockAdminSave, stockAdminMarkProviderSupport,
+  stockAdminSave,
   stockAdminProtectedLink,
   stockAdminReview,
   stockAdminRenewal,
@@ -1083,7 +1084,7 @@ export function StockManagerDialog({
                 {can("stock_view_password") && !isContainer(toolsItem) ? <Button size="sm" variant="outline" onClick={() => void copyFullAccess(toolsItem, true)}><MessageCircle className="mr-1 size-3.5" />Copiar mensaje para WhatsApp</Button> : null}
                 {toolsItem.protectedDeliveryId ? <Button size="sm" variant="outline" onClick={() => void copyProtectedLink(toolsItem, true)}><Copy className="mr-1 size-3.5" />Copiar mensaje con link</Button> : null}
                 {toolsItem.protectedDeliveryId ? <Button size="sm" variant="outline" onClick={() => void copyProtectedLink(toolsItem)}><Copy className="mr-1 size-3.5" />Documento protegido</Button> : null}
-                {toolsItem.status === "provider_replacement" && admin && can("stock_edit") &&
+                {toolsItem.status === "provider_replacement" && !toolsItem.supportCaseId && admin && can("stock_edit") &&
                   <Button size="sm" onClick={() => {
                     setForm({ ...toolsItem, status: "assigned", renewalStatus: "Reposición de proveedor" });
                     setBulkMode(false); setSplitOnSave(false); setFormOpen(true); setToolsItem(null);
@@ -1093,19 +1094,7 @@ export function StockManagerDialog({
                 {can("stock_edit") && toolsItem.stockKind === "profile" ? <Button size="sm" variant="outline" onClick={() => void revertToComplete(toolsItem)}>Revertir a completa</Button> : null}
                 {can("stock_assign") && !isContainer(toolsItem) && toolsItem.status === "available" && (!admin||availableIds.has(toolsItem.id)) ? <Button size="sm" variant="outline" onClick={() => openManualDelivery(toolsItem)}><PackageCheck className="mr-1 size-3.5" />Asignar a cliente</Button> : null}
                 <Button size="sm" variant="outline" onClick={() => void openHistory(toolsItem)}><History className="mr-1 size-3.5" />Ver historial</Button>
-                {admin && can("stock_edit") && ["assigned", "expiring", "expired"].includes(toolsItem.status) &&
-                  (toolsItem.clientName || toolsItem.deliveredOn) &&
-                  <Button size="sm" variant="outline" disabled={busy} onClick={async () => {
-                    if (!window.confirm("¿Registrar esta cuenta en soporte con el proveedor? Se conservarán el cliente y su vigencia.")) return;
-                    setBusy(true);
-                    try {
-                      await stockAdminMarkProviderSupport({ data: { code: getSavedCode(), id: toolsItem.id, version: toolsItem.updatedAt } });
-                      setToolsItem(null);
-                      await load();
-                      toast.success("Cuenta registrada en soporte del proveedor");
-                    } catch (error) { toast.error(err(error)); }
-                    finally { setBusy(false); }
-                  }}>Enviar a soporte</Button>}
+                {admin&&can("stock_edit")&&!isContainer(toolsItem)&&<ReportAccountButton stockId={toolsItem.id}/>}
                 {["assigned","expiring","expired","review"].includes(toolsItem.status) && (toolsItem.clientName || toolsItem.deliveredOn) && can("stock_edit") ? <>
                 {!["Sin suscripción", "Baja anticipada"].includes(toolsItem.renewalStatus) && (ownerToken && ownerNoticeTemplates && validWhatsApp(toolsItem.clientWhatsapp) ? (
                   <WhatsAppNotice ownerToken={ownerToken} phone={toolsItem.clientWhatsapp}

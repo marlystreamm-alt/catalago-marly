@@ -27,6 +27,8 @@ export type OpsRecord = {
   data: Payload;
   priceTier?: "retail" | "reseller";
   clientReference?: string;
+  creditMode?: "manual" | "automatic";
+  supportStockId?: string;
   version: number;
   createdAt: string;
   updatedAt: string;

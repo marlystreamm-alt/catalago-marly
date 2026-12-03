@@ -1,3 +1,4 @@
+import { ReportAccountButton } from "./support-panel";
 import { DeliveryCard } from "./delivery-card";
 import { StockManagerDialog } from "@/components/catalog/stock-manager-dialog";
 import { CyberDocsOrdersDialog } from "@/components/catalog/cyberdocs-orders-dialog";
@@ -393,6 +394,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               const release = () => familyContainer && root ? verifyFamily(root, family, true, currentDate) : verifyUnit(r, true);
               const close = () => familyContainer && root ? verifyFamily(root, family, false) : markNoRenewal(r);
               return <DeliveryCard key={r.id} platform={deliveryPlatformLabel(label)} serviceType={r.stockKind === "profile" ? "Perfil" : "Completa"}
+                footer={<ReportAccountButton stockId={r.id}/>}
                 client={r.clientName || linkedClient?.title} phone={phone} expiry={r.expiresOn} amount={webOrder?.amount ?? r.salePrice}
                 countdown={closed ? "Sin suscripción" : countdownText(r.expiresOn)} daysLeft={delta} tone={TONE_CLASSES[closed ? "expired" : color]}
                 edit={() => linkedOrder ? openExternalOrder(linkedOrder) : linkedRequest ? setEditorOrder(linkedRequest) : setEditorStock(items.find(item => item.id === r.id) || r)}

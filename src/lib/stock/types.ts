@@ -30,6 +30,7 @@ export type StockItem = {
   notes: string;
   cost: number;
   salePrice: number;
+  supportCaseId?: string;
   relatedOrderId: string;
   renewalStatus: string;
   renewalNotifiedAt: string | null;

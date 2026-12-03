@@ -70,6 +70,12 @@ export function buildClientHistories(records:OpsRecord[],data:HistoryData){
   add(id,{id:"released:"+s.id,title:s.platform+" · "+(s.account_type||"Cuenta"),date:s.delivered_on,kind:"Cuenta anterior",detail:number?"Historial de entrega · WhatsApp +"+number:"Historial de entrega",amount:Number(s.sale_price),expires:s.expires_on});
  }
  for(const r of records){
+  if(!r.supportStockId)continue;
+  const id=contactId(r.data.supportClientPhone||"",r.data.clientName||"");
+  add(id,{id:"support:"+r.id,title:r.title,date:r.data.failedOn||r.createdAt,kind:"Reporte",
+    detail:r.data.clientOutcome||r.status});
+ }
+ for(const r of records){
   if(!["requests","reports","questions"].includes(r.module)||!r.data.clientId)continue;
   if(r.module==="requests"&&(linkedRequests.has(r.id)||data.orders.some(o=>o.notification_order_id===r.id)))continue;
   add(r.data.clientId,{id:"record:"+r.id,title:r.title,date:r.updatedAt||r.createdAt,kind:r.module==="reports"?"Reporte":r.module==="questions"?"Consulta":r.data.comboStockIds?"Combo":"Solicitud / entrega",detail:r.module==="reports"&&r.data.reply?r.status+" · "+r.data.reply:r.status,amount:r.module==="requests"&&r.data.amount?Number(r.data.amount):undefined});
