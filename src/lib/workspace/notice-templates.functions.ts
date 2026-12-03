@@ -9,7 +9,7 @@ async function authorized(input: z.infer<typeof auth>) {
   if (input.portal === "shop") {
     const { requireOwnerCtx } = await import("@/lib/menus/menus.server");
     const { business, kind } = await requireOwnerCtx(input.credential);
-    if (kind !== "dueno" || business.accessTemp || business.slug === "ma2") {
+    if (kind !== "dueno" || business.accessTemp || business.slug === "ma2" || !business.features.notices) {
       throw new Error("Solo el propietario puede configurar los mensajes de su tienda.");
     }
     scope = business.id;

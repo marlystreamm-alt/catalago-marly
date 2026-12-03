@@ -28,7 +28,11 @@ export const ownerLoad = createServerFn({ method: "POST" })
       throw new Error("Inicia sesión con el acceso de esta tienda.");
     const menu = !mustChange && business.features.catalog_manage
       ? await loadMenu(business.id) : {business,spaces:[],categories:[],items:[]};
-    const spaces=menu.spaces.filter(space=>shopAllowsSpace(business,space.kind));
+    const spaces=menu.spaces.filter(space=>shopAllowsSpace(business,space.kind)).map(space =>
+      business.strictModules && !business.features.notices
+        ? { ...space, noticeEnabled: false, noticeTitle: "", noticeMessage: "" }
+        : space,
+    );
     const allowedSpaceIds=new Set(spaces.map(space=>space.id));
     const expiry = kind === "dueno" && business.expiresOn
       ? await (await import("@/lib/workspace/operations.server")).opsDB()
@@ -177,7 +181,7 @@ export const ownerSaveSpace = createServerFn({ method: "POST" })
     }
     let slug = (data.slug || data.name).trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || `espacio-${Date.now()}`;
     if (!data.id) { let n = 2; while ((await supabaseAdmin.from("menu_spaces").select("id").eq("slug", slug).maybeSingle()).data) slug = `${slug}-${n++}`; }
-    const payload = { business_id: business.id, kind: data.kind, name: data.name.trim(), subtitle: data.subtitle, image_url: data.imageUrl, slug, hidden: data.hidden, sort_index: data.sortIndex, notice_enabled: business.features.notices ? data.noticeEnabled : false, notice_title: business.features.notices ? data.noticeTitle : "", notice_message: business.features.notices ? data.noticeMessage : "", updated_at: new Date().toISOString() };
+    const payload = { business_id: business.id, kind: data.kind, name: data.name.trim(), subtitle: data.subtitle, image_url: data.imageUrl, slug, hidden: data.hidden, sort_index: data.sortIndex, ...(business.features.notices ? { notice_enabled: data.noticeEnabled, notice_title: data.noticeTitle, notice_message: data.noticeMessage } : {}), updated_at: new Date().toISOString() };
     const q = data.id ? supabaseAdmin.from("menu_spaces").update(payload).eq("id", data.id).eq("business_id", business.id).select("*").single() : supabaseAdmin.from("menu_spaces").insert(payload).select("*").single();
     const { data: row, error } = await q; if (error) throw new Error(error.message);
     if (!data.id && !business.strictModules) {

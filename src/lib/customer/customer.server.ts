@@ -47,7 +47,7 @@ export async function customerShop(slug: string) {
     whatsapp: b.features.show_whatsapp ? b.whatsapp : "",
     logoUrl: b.logoUrl,
     appearance: b.appearance || {},
-    features: { stock:b.features.stock_manager, reports:b.features.customer_support, requests:b.features.customer_requests, catalog:b.features.catalog_module },
+    features: { stock:b.features.stock_manager, reports:b.features.customer_support, requests:b.features.customer_requests, catalog:b.features.catalog_module, paymentMethods:b.features.payment_methods },
   };
 }
 export async function customerThrottle(kind: string, key: string, max: number) {

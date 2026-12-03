@@ -2,9 +2,11 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { InstructionMethod } from "./types";
 
-const base = z.object({ code: z.string().min(4) });
+const adminAccess = z.object({ code: z.string().min(4) });
+const shopAccess = z.object({ ownerToken: z.string().min(10).max(500) });
+const auth = z.union([shopAccess, adminAccess]);
 const payload = z.object({
-  name: z.string().min(1).max(160),
+  name: z.string().trim().min(1).max(160),
   instruction: z.string().max(20000).default(""),
   notes: z.string().max(5000).default(""),
   link: z.string().max(3000).default(""),
@@ -12,38 +14,27 @@ const payload = z.object({
   active: z.boolean().default(true),
   sortOrder: z.number().int().min(0).max(100000).default(0),
 });
+const saveInput = z.object({ id: z.string().uuid().optional(), method: payload });
+const deleteInput = z.object({ id: z.string().uuid() });
 
 export const methodsList = createServerFn({ method: "POST" })
-  .validator((v: unknown) => base.parse(v))
+  .validator((v: unknown) => auth.parse(v))
   .handler(async ({ data }): Promise<InstructionMethod[]> => {
     const s = await import("./methods.server");
-    await s.requireAdminCode(data.code);
-    return s.listMethods();
+    return s.listMethods(await s.methodsScope(data));
   });
 
 export const methodsSave = createServerFn({ method: "POST" })
-  .validator((v: unknown) => base.extend({ id: z.string().uuid().optional(), method: payload }).parse(v))
+  .validator((v: unknown) => auth.and(saveInput).parse(v))
   .handler(async ({ data }): Promise<InstructionMethod> => {
     const s = await import("./methods.server");
-    await s.requireAdminCode(data.code);
-    const now = new Date().toISOString();
-    if (data.id) {
-      const current = (await s.listMethods()).find((x) => x.id === data.id);
-      if (!current) throw new Error("Método no encontrado");
-      return s.updateMethod(data.id, {
-        ...data.method,
-        createdAt: current.createdAt,
-        updatedAt: now,
-      });
-    }
-    return s.insertMethod({ ...data.method, createdAt: now, updatedAt: now });
+    return s.saveMethod(await s.methodsScope(data), data.method, data.id);
   });
 
 export const methodsDelete = createServerFn({ method: "POST" })
-  .validator((v: unknown) => base.extend({ id: z.string().uuid() }).parse(v))
+  .validator((v: unknown) => auth.and(deleteInput).parse(v))
   .handler(async ({ data }) => {
     const s = await import("./methods.server");
-    await s.requireAdminCode(data.code);
-    await s.deleteMethod(data.id);
+    await s.deleteMethod(await s.methodsScope(data), data.id);
     return { ok: true };
   });

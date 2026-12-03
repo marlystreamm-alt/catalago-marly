@@ -38,6 +38,8 @@ export const EDIT_FEATURES = [
   "stock_export",
   "protected_deliveries",
   "documents",
+  "instruction_methods",
+  "payment_methods",
   "notices",
   "commercial_fields",
 ] as const;
@@ -81,6 +83,8 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   stock_export: "Stock: exportar respaldo",
   protected_deliveries: "Entregas protegidas desde Stock",
   documents: "Bóveda de documentos",
+  instruction_methods: "Métodos e instrucciones",
+  payment_methods: "Métodos de pago por transferencia",
   notices: "Avisos en su espacio",
   commercial_fields: "Datos comerciales (días, horario, domicilio y pagos)",
 };
@@ -119,6 +123,8 @@ export const DEFAULT_FEATURES: Features = {
   stock_export: false,
   protected_deliveries: false,
   documents: false,
+  instruction_methods: false,
+  payment_methods: false,
   notices: false,
   commercial_fields: false,
 };
@@ -140,7 +146,7 @@ export function resolveShopFeatures(raw: unknown, strict = false): Features {
 
 export const COMMERCIAL_FEATURES = [
   "customer_portal","customer_support","customer_requests","customer_wallet","finance","stock_manager",
-  "stock_add","stock_edit","stock_delete","stock_assign","stock_view_password","stock_export","protected_deliveries","documents",
+  "stock_add","stock_edit","stock_delete","stock_assign","stock_view_password","stock_export","protected_deliveries","documents","instruction_methods","payment_methods",
 ] as const;
 
 export function effectiveCollaboratorFeatures(shop: Features, approved: unknown): Features {
@@ -149,6 +155,7 @@ export function effectiveCollaboratorFeatures(shop: Features, approved: unknown)
   for (const key of VIEW_FEATURES) selected[key] = shop[key] && selected[key];
   selected.manage_team = false;
   selected.finance = false;
+  selected.payment_methods = false;
   return selected;
 }
 

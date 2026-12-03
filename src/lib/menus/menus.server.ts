@@ -217,7 +217,7 @@ export async function loadPublicMenu(slug: string) {
       unavailable: true as const,
       status,
       business: { name: business.name, ownerName: "", whatsapp: business.features.show_whatsapp ? business.whatsapp : "", suspensionMessage: business.suspensionMessage },
-      space: selectedSpace,
+      space: business.strictModules ? null : selectedSpace,
     };
   }
 
@@ -227,14 +227,18 @@ export async function loadPublicMenu(slug: string) {
     db.from("menu_items").select("*").eq("business_id", business.id).eq("available", true).order("sort_index", { ascending: true }),
   ]);
   const visibleSpaceIds = new Set(visibleSpaces.map((space) => space.id));
+  const publicSpace = (space: MenuSpace) => business.strictModules && !f.notices
+    ? { ...space, noticeEnabled: false, noticeTitle: "", noticeMessage: "" }
+    : space;
+
   return {
     unavailable: false as const,
     business: {
       ...business, notes: "", ownerEmail: "", ownerName: business.strictModules ? "" : business.ownerName, accessUsername: "", address: f.show_address ? business.address : "", whatsapp: f.show_whatsapp ? business.whatsapp : "",
       accessTemp: false, accessSuspended: false, accessUpdatedAt: null, hasAccess: false,
     },
-    spaces: visibleSpaces,
-    space: selectedSpace,
+    spaces: visibleSpaces.map(publicSpace),
+    space: publicSpace(selectedSpace),
     categories: (cats.data ?? [])
       .map((r) => rowToCategory(r as Row))
       .filter((c) => !c.hidden && Boolean(c.spaceId && visibleSpaceIds.has(c.spaceId))),
