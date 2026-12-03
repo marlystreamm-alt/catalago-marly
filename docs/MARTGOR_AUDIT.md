@@ -65,6 +65,12 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 - Producción `716c55a`: una solicitud inicial resuelve la configuración de tienda y la sesión del cliente. El alta mantiene sus reglas y permite revisar la contraseña sin repetirla. La consulta de compras exige el ámbito de la tienda. Pasaron 184 pruebas, compilación y navegador con datos ficticios a 390 px. Una sesión de la tienda A vio su compra en A y no pudo verla en B. No se habilitó la activación por correo. Al retomarla, adaptar la rama piloto a la nueva entrada del registro y conservar ambos avances.
 - Las consultas de solo lectura a Supabase no encontraron cruces en los vínculos revisados de pedido e inventario, padre de stock, espacios de catálogo o cuentas de Finanzas. Los enlaces protegidos históricos contabilizados en su registro operativo fueron 102 activos y 105 revocados. Se leyeron solo estados y fechas agregadas. No se abrieron documentos ni se expusieron contenidos. Caja, avisos de vencimiento y los accesos directos publicados siguen fuera del alcance de este cambio.
 
+### Confirmación de entregas del 2 de diciembre
+
+- La usuaria confirmó la compra, venta y entrega del 2 de diciembre de 2026 de los tres paquetes Disney anual + ViX anual. Cada paquete corresponde a su cliente original, contiene dos cuentas completas, tiene costo total de $60, venta total de $150 y vence el 2 de diciembre de 2027. La confirmación deja resuelta la fecha y el estado comercial del lote. No se repitió la búsqueda de faltantes.
+- La carga cifrada está pendiente de las seis contraseñas de servicio o del acceso autorizado al lugar donde están guardadas. Los correos identifican las cuentas. El flujo de combos comprueba que cada cuenta tenga una contraseña recuperable con el cifrado del servidor. Evitar crear placeholders, volver a enviar las entregas o imputar saldos. Al obtener los datos, registrar contra las fichas correspondientes, conservar las fechas históricas explícitas y verificar el agrupamiento y los totales por paquete en producción.
+- La conciliación bancaria permanece separada y no condiciona el alta de inventario ni el registro histórico de entrega. Conservar Max Platino existente y mantener Universal+ pendiente de contraseña confirmada. No se hicieron escrituras operativas, cambios de aplicación ni despliegues en esta revisión.
+
 ## Historial de auditoría
 
 Las siguientes entradas conservan el estado observado en cada etapa. Para retomar, usar la sección de continuidad anterior.
