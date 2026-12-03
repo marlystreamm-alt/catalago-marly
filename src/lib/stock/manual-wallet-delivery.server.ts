@@ -1,5 +1,5 @@
 import { stockDeliveryAccess } from "./delivery-panel";
-import { businessToday, expiresAfterMonths } from "./duration";
+import { businessToday, customerExpiryAtDelivery } from "./duration";
 import type { DeliveryAttachment, ProtectedDeliveryPrivate } from "@/lib/deliveries/types";
 type Input={deferDocument?:boolean;requestId:string;itemId:string;clientId?:string;clientName:string;clientWhatsapp:string;clientEmail?:string;acceptIncomplete?:boolean;stockExpiresOn:string|null;salePrice:number;accessPassword:string;expiresAt:string;maxViews:number|null;notes:string;attachment:DeliveryAttachment|null;images:string[]};
 
@@ -36,8 +36,9 @@ export async function deliverManualWithWallet(input:Input){
  };
  if(item.relatedOrderId===input.requestId&&item.protectedDeliveryId===input.requestId)return saved();
  if(item.status!=="available")throw new Error("La cuenta ya no está disponible.");
- const today=businessToday(),expiry=input.stockExpiresOn||item.expiresOn||expiresAfterMonths(today,item.durationMonths||1);
- if(!/^\d{4}-\d{2}-\d{2}$/.test(expiry)||expiry<today||Date.parse(input.expiresAt)<=Date.now())throw new Error("Revisa las fechas de vigencia.");
+ const today=businessToday(),expiry=customerExpiryAtDelivery(today,item.durationMonths||1,input.stockExpiresOn);
+ if (item.providerExpiresOn && item.providerExpiresOn < today) throw new Error("La vigencia del proveedor ya terminó.");
+ if(Date.parse(input.expiresAt)<=Date.now())throw new Error("Revisa las fechas de vigencia.");
  if(input.accessPassword&&input.accessPassword.length<4)throw new Error("La contraseña de protección debe tener al menos cuatro caracteres.");
  const now=new Date().toISOString(),phone=client.data.whatsapp||"",token=ds.randomToken();
  const document:ProtectedDeliveryPrivate={id:input.requestId,createdAt:now,updatedAt:now,platform:item.platform,client:client.title,whatsapp:phone,...stockDeliveryAccess(item, client.priceTier),accessPassword:input.accessPassword,protectedWithPassword:Boolean(input.accessPassword),notes:[item.profilePin?`Perfil / PIN: ${item.profilePin}`:"",input.notes||item.notes].filter(Boolean).join("\n"),images:input.images,attachment:input.attachment,imageCount:input.images.length,expiresAt:input.expiresAt,maxViews:input.maxViews,viewCount:0,lastViewedAt:null,status:input.deferDocument?"suspended":"active",pendingSetup:input.deferDocument,token,history:[{at:now,kind:"created",detail:"Entrega manual"}]};

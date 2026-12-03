@@ -11,11 +11,14 @@ const deliveryModule = moduleURL(`
   export const saveDeliveryRow = async () => { globalThis.__stockTest.revoked++; };
 `);
 const historyModule = moduleURL("export const logStockHistory = async () => { globalThis.__stockTest.history++; };");
+const durationSource = await readFile(new URL("../src/lib/stock/duration.ts", import.meta.url), "utf8");
+const durationModule = moduleURL(ts.transpileModule(durationSource, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText);
 const source = await readFile(new URL("../src/lib/stock/manual-delivery.server.ts", import.meta.url), "utf8");
 const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText
   .replaceAll('"@/integrations/supabase/client.server"', JSON.stringify(dbModule))
   .replaceAll('"@/lib/deliveries/deliveries.server"', JSON.stringify(deliveryModule))
-  .replaceAll('"./stock.server"', JSON.stringify(historyModule));
+  .replaceAll('"./stock.server"', JSON.stringify(historyModule))
+  .replaceAll('"./duration"', JSON.stringify(durationModule));
 
 function fixture() {
   const row = { id: "stock-1", business_id: null, status: "available", updated_at: "2026-10-18T00:00:00Z", protected_delivery_id: null, username: "fixture@example.invalid" };
@@ -82,4 +85,24 @@ test("a delivery requires a recipient and a future expiry", async () => {
   const { deliverAvailableStock } = await import(moduleURL(compiled));
   await assert.rejects(deliverAvailableStock(item, {...input, clientName: ""}, async () => {}), /a quién/);
   await assert.rejects(deliverAvailableStock(item, {...input, expiresAt: "2000-01-01T00:00:00Z"}, async () => {}), /futura/);
+});
+
+test("delivery expiry starts on the delivery date even when inventory has its own expiry", async () => {
+  const { state, item, input } = fixture();
+  item.expiresOn = "2099-12-30";
+  item.providerExpiresOn = "2099-12-31";
+  item.durationMonths = 3;
+  const { deliverAvailableStock } = await import(moduleURL(compiled));
+  const { expiresAfterMonths } = await import(durationModule);
+  await deliverAvailableStock(item, { ...input, stockExpiresOn: null }, async () => ({ id: "doc-1" }));
+  assert.equal(state.row.expires_on, expiresAfterMonths(state.row.delivered_on, 3));
+  assert.equal(item.providerExpiresOn, "2099-12-31");
+});
+
+test("customer expiry clamps the last day of the month and validates explicit dates", async () => {
+  const { customerExpiryAtDelivery } = await import(durationModule);
+  assert.equal(customerExpiryAtDelivery("2026-01-31", 1), "2026-02-28");
+  assert.equal(customerExpiryAtDelivery("2026-01-31", 1, "2026-03-01"), "2026-03-01");
+  assert.throws(() => customerExpiryAtDelivery("2026-01-31", 1, "2026-02-31"), /fecha válida/);
+  assert.throws(() => customerExpiryAtDelivery("2026-01-31", 1, "2026-01-01"), /posterior/);
 });
