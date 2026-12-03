@@ -1,3 +1,4 @@
+import {ProtectedDeliveriesDialog} from "@/components/catalog/protected-deliveries-dialog";
 import {ShopTeam} from "@/components/workspace/shop-team";
 import {SellerLayout, type Section} from "@/components/workspace/seller-workspace";
 import { ShopFinancePanel } from "@/components/workspace/shop-finance-panel";
@@ -502,6 +503,7 @@ function OwnerPanel() {
   if(can("customer_portal"))sections.push("clients","orders");
   if(can("customer_portal")&&can("customer_support"))sections.push("reports");
   if(can("finance")&&data.actorKind==="dueno")sections.push("finance");
+  if(can("documents"))sections.push("documents");
   if(can("edit_business")||(can("manage_team")&&data.actorKind==="dueno"))sections.push("settings");
   if(can("edit_business"))sections.push("appearance");
   if(can("catalog_manage") && (can("catalog_module")||can("menu_module")||can("directory_module")))sections.push("web-shops");
@@ -997,6 +999,7 @@ function OwnerPanel() {
     </>}
     {active==="reports"&&<CustomerManager ownerToken={token} slug={data.business.slug} mode="reports"/>}
     {active==="finance"&&<ShopFinancePanel token={token}/>}
+    {active==="documents"&&<ProtectedDeliveriesDialog ownerToken={token} embedded/>}
     {active==="settings"&&<>
       {can("edit_business")&&<form className="seller-card space-y-2" onSubmit={async e=>{
         e.preventDefault();

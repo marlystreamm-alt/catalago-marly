@@ -57,14 +57,11 @@ export async function requireAdminCode(code: string) {
   await requireAdminCode(code);
 }
 
-export async function listDeliveryRows() {
-  const db = await admin();
-  const { data, error } = await db
-    .from("notification_log")
-    .select("*")
-    .eq("channel", CHANNEL)
-    .order("created_at", { ascending: false })
-    .limit(250);
+export async function listDeliveryRows(businessId: string|null = null) {
+  const {opsDB}=await import("@/lib/workspace/operations.server");
+  let query=opsDB().from("notification_log").select("*").eq("channel",CHANNEL);
+  query=businessId?query.eq("delivery_business_id",businessId):query.is("delivery_business_id",null);
+  const {data,error}=await query.order("created_at",{ascending:false}).limit(250);
   if (error) throw new Error(error.message);
   return (data ?? []) as Row[];
 }
@@ -96,11 +93,12 @@ export async function saveDeliveryRow(id: string, payload: ProtectedDeliveryPriv
 }
 
 export async function insertDelivery(payload: ProtectedDeliveryPrivate) {
-  const db = await admin();
+  const {opsDB}=await import("@/lib/workspace/operations.server");
+  const db=opsDB();
   const detail = await encryptPayload(payload);
   const { data, error } = await db
     .from("notification_log")
-    .insert({ channel: CHANNEL, kind: "delivery", attempt: 0, status: "active", detail })
+    .insert({ channel: CHANNEL, kind: "delivery", attempt: 0, status: "active", detail, delivery_business_id: payload.businessId || null })
     .select("id,created_at")
     .single();
   if (error) throw new Error(error.message);

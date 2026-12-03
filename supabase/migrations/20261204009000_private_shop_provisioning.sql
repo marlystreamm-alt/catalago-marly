@@ -98,3 +98,9 @@ end $$;
 revoke all on function public.martgor_record_contract_renewal(uuid,date,date,integer,numeric,text) from public,anon,authenticated;
 grant execute on function public.martgor_record_contract_renewal(uuid,date,date,integer,numeric,text) to service_role;
 notify pgrst,'reload schema';
+
+alter table public.notification_log
+  add column delivery_business_id uuid references public.menu_businesses(id) on delete restrict;
+create index notification_protected_delivery_business_idx on public.notification_log(delivery_business_id,created_at desc)
+  where channel='protected_delivery' and delivery_business_id is not null;
+notify pgrst,'reload schema';

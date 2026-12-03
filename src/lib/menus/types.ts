@@ -37,6 +37,7 @@ export const EDIT_FEATURES = [
   "stock_view_password",
   "stock_export",
   "protected_deliveries",
+  "documents",
   "notices",
   "commercial_fields",
 ] as const;
@@ -78,7 +79,8 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   stock_assign: "Stock: asignar / entregar",
   stock_view_password: "Stock: ver contraseñas",
   stock_export: "Stock: exportar respaldo",
-  protected_deliveries: "Entregas protegidas",
+  protected_deliveries: "Entregas protegidas desde Stock",
+  documents: "Bóveda de documentos",
   notices: "Avisos en su espacio",
   commercial_fields: "Datos comerciales (días, horario, domicilio y pagos)",
 };
@@ -116,6 +118,7 @@ export const DEFAULT_FEATURES: Features = {
   stock_view_password: false,
   stock_export: false,
   protected_deliveries: false,
+  documents: false,
   notices: false,
   commercial_fields: false,
 };
@@ -137,7 +140,7 @@ export function resolveShopFeatures(raw: unknown, strict = false): Features {
 
 export const COMMERCIAL_FEATURES = [
   "customer_portal","customer_support","customer_requests","customer_wallet","finance","stock_manager",
-  "stock_add","stock_edit","stock_delete","stock_assign","stock_view_password","stock_export","protected_deliveries",
+  "stock_add","stock_edit","stock_delete","stock_assign","stock_view_password","stock_export","protected_deliveries","documents",
 ] as const;
 
 export function effectiveCollaboratorFeatures(shop: Features, approved: unknown): Features {

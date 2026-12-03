@@ -3,6 +3,22 @@ import { z } from "zod";
 import type { DeliveryPublicView, ProtectedDelivery, ProtectedDeliveryAdminView, ProtectedDeliveryPrivate } from "./types";
 
 const adminSchema = z.object({ code: z.string().min(4) });
+const vaultAuth = z.object({ code: z.string().min(4).optional(), ownerToken:z.string().min(10).max(500).optional() });
+async function vaultScope(data:z.infer<typeof vaultAuth>) {
+  if(data.ownerToken){
+    const auth=await import("@/lib/menus/menus.server");
+    const shop=await auth.requireOwner(data.ownerToken);
+    auth.requireFeature(shop,"documents");
+    return shop.id;
+  }
+  const {requireAdminCode}=await import("./deliveries.server");
+  await requireAdminCode(data.code||"");
+  return null;
+}
+function assertDocumentScope(doc:ProtectedDeliveryPrivate,businessId:string|null) {
+  if((doc.businessId||null)!==businessId)throw new Error("Entrega no disponible.");
+}
+
 const idSchema = z.object({ id: z.string().uuid(), token: z.string().min(20) });
 const accessSchema = idSchema.extend({ accessPassword: z.string().max(200).default("") });
 const attachmentSchema = z.object({
@@ -29,15 +45,16 @@ function canOpen(d: ProtectedDeliveryPrivate) {
 }
 
 export const deliveriesList = createServerFn({ method: "POST" })
-  .validator((v: unknown) => adminSchema.parse(v))
+  .validator((v: unknown) => vaultAuth.parse(v))
   .handler(async ({ data }): Promise<ProtectedDelivery[]> => {
     const s = await import("./deliveries.server");
-    await s.requireAdminCode(data.code);
-    const rows = await s.listDeliveryRows();
+    const businessId=await vaultScope(data);
+    const rows = await s.listDeliveryRows(businessId);
     const out: ProtectedDelivery[] = [];
     for (const row of rows) {
       try {
         const payload = await s.decryptPayload<ProtectedDeliveryPrivate>(String(row["detail"] ?? ""));
+        assertDocumentScope(payload,businessId);
         const normalized = { ...payload, images: Array.isArray(payload.images) ? payload.images.slice(0, 2) : [], attachment: payload.attachment ?? null, imageCount: Array.isArray(payload.images) ? payload.images.length : 0, id: String(row["id"] ?? payload.id) };
         out.push(publicOf(normalized));
       } catch {
@@ -47,7 +64,7 @@ export const deliveriesList = createServerFn({ method: "POST" })
     return out;
   });
 
-const createSchema = adminSchema.extend({
+const createSchema = vaultAuth.extend({
   platform: z.string().min(1).max(80),
   client: z.string().max(120).default(""),
   whatsapp: z.string().max(40).default(""),
@@ -70,11 +87,12 @@ export const deliveriesCreate = createServerFn({ method: "POST" })
   .validator((v: unknown) => createSchema.parse(v))
   .handler(async ({ data }) => {
     const s = await import("./deliveries.server");
-    await s.requireAdminCode(data.code);
+    const businessId=await vaultScope(data);
     const now = new Date().toISOString();
     const token = s.randomToken();
     const draft: ProtectedDeliveryPrivate = {
       id: crypto.randomUUID(),
+      ...(businessId ? {businessId,scopeModule:"documents" as const} : {}),
       createdAt: now,
       updatedAt: now,
       platform: data.platform.trim(),
@@ -109,7 +127,7 @@ export const deliveriesCreate = createServerFn({ method: "POST" })
     return { delivery: publicOf(draft), token };
   });
 
-const patchSchema = adminSchema.extend({
+const patchSchema = vaultAuth.extend({
   id: z.string().uuid(),
   platform: z.string().min(1).max(80).optional(),
   client: z.string().max(120).optional(),
@@ -134,10 +152,11 @@ export const deliveriesPatch = createServerFn({ method: "POST" })
   .validator((v: unknown) => patchSchema.parse(v))
   .handler(async ({ data }) => {
     const s = await import("./deliveries.server");
-    await s.requireAdminCode(data.code);
+    const businessId=await vaultScope(data);
     const row = await s.getDeliveryRow(data.id);
     if (!row) throw new Error("Entrega no encontrada");
     const raw = await s.decryptPayload<ProtectedDeliveryPrivate>(String(row["detail"] ?? ""));
+    assertDocumentScope(raw,businessId);
     const d: ProtectedDeliveryPrivate = { ...raw, images: Array.isArray(raw.images) ? raw.images.slice(0, 2) : [], attachment: raw.attachment ?? null, imageCount: Array.isArray(raw.images) ? raw.images.length : 0 };
     const now = new Date().toISOString();
     const next: ProtectedDeliveryPrivate = {
@@ -172,13 +191,14 @@ export const deliveriesPatch = createServerFn({ method: "POST" })
   });
 
 export const deliveriesGetAdminDetails = createServerFn({ method: "POST" })
-  .validator((v: unknown) => adminSchema.extend({ id: z.string().uuid() }).parse(v))
+  .validator((v: unknown) => vaultAuth.extend({ id: z.string().uuid() }).parse(v))
   .handler(async ({ data }): Promise<ProtectedDeliveryAdminView> => {
     const s = await import("./deliveries.server");
-    await s.requireAdminCode(data.code);
+    const businessId=await vaultScope(data);
     const row = await s.getDeliveryRow(data.id);
     if (!row) throw new Error("Entrega no encontrada");
     const raw = await s.decryptPayload<ProtectedDeliveryPrivate>(String(row["detail"] ?? ""));
+    assertDocumentScope(raw,businessId);
     const { token: _token, ...detail } = raw;
     return {
       ...detail,
@@ -192,22 +212,27 @@ export const deliveriesGetAdminDetails = createServerFn({ method: "POST" })
   });
 
 export const deliveriesDelete = createServerFn({ method: "POST" })
-  .validator((v: unknown) => adminSchema.extend({ id: z.string().uuid() }).parse(v))
+  .validator((v: unknown) => vaultAuth.extend({ id: z.string().uuid() }).parse(v))
   .handler(async ({ data }) => {
     const s = await import("./deliveries.server");
-    await s.requireAdminCode(data.code);
+    const businessId=await vaultScope(data);
+    if(businessId)throw new Error("Revoca el documento para conservar su historial.");
+    const row=await s.getDeliveryRow(data.id);
+    if(!row)throw new Error("Entrega no disponible.");
+    assertDocumentScope(await s.decryptPayload<ProtectedDeliveryPrivate>(String(row.detail)),businessId);
     await s.removeDeliveryRow(data.id);
     return { ok: true };
   });
 
 export const deliveriesGetLinkToken = createServerFn({ method: "POST" })
-  .validator((v: unknown) => adminSchema.extend({ id: z.string().uuid(), markWhatsapp: z.boolean().default(false) }).parse(v))
+  .validator((v: unknown) => vaultAuth.extend({ id: z.string().uuid(), markWhatsapp: z.boolean().default(false) }).parse(v))
   .handler(async ({ data }) => {
     const s = await import("./deliveries.server");
-    await s.requireAdminCode(data.code);
+    const businessId=await vaultScope(data);
     const row = await s.getDeliveryRow(data.id);
     if (!row) throw new Error("Entrega no encontrada");
     const d = await s.decryptPayload<ProtectedDeliveryPrivate>(String(row["detail"] ?? ""));
+    assertDocumentScope(d,businessId);
     if (d.pendingSetup) throw new Error("Primero crea el documento desde 📝 en el pedido");
     if (data.markWhatsapp) {
       const now = new Date().toISOString();
@@ -218,7 +243,7 @@ export const deliveriesGetLinkToken = createServerFn({ method: "POST" })
     return { token: d.token, whatsapp: d.whatsapp, platform: d.platform, client: d.client, accessPassword: d.accessPassword ?? "", platformMessage: d.platformMessage ?? "", passwordMessage: d.passwordMessage ?? "" };
   });
 
-async function requireDeliveryShop(businessId: string | null | undefined) {
+async function requireDeliveryShop(businessId: string | null | undefined, scope?: "documents") {
   if (!businessId) return;
   const {opsDB}=await import("@/lib/workspace/operations.server");
   const {rowToBusiness}=await import("@/lib/menus/menus.server");
@@ -226,7 +251,7 @@ async function requireDeliveryShop(businessId: string | null | undefined) {
   const result=await opsDB().from("menu_businesses").select("*").eq("id",businessId).maybeSingle();
   if (!result.data || result.error) throw new Error("Esta entrega no está disponible.");
   const shop=rowToBusiness(result.data), status=businessStatus(shop);
-  if(shop.accessSuspended || !shop.features.protected_deliveries || status==="apagado" || status==="vencido")
+  if(shop.accessSuspended || !shop.features[scope || "protected_deliveries"] || status==="apagado" || status==="vencido")
     throw new Error("Esta entrega no está disponible.");
 }
 
@@ -241,7 +266,7 @@ export const deliveriesOpen = createServerFn({ method: "POST" })
     const d: ProtectedDeliveryPrivate = { ...raw, images: Array.isArray(raw.images) ? raw.images.slice(0, 2) : [], attachment: raw.attachment ?? null, imageCount: Array.isArray(raw.images) ? raw.images.length : 0 };
     if (d.pendingSetup) throw new Error("El documento aún no está disponible");
     if (d.token !== data.token) throw new Error("Enlace no válido");
-    await requireDeliveryShop(d.businessId);
+    await requireDeliveryShop(d.businessId,d.scopeModule);
     const requiredPassword = d.accessPassword ?? "";
     if (requiredPassword && data.accessPassword !== requiredPassword) throw new Error("Contraseña de acceso incorrecta");
     if (d.status === "revoked") throw new Error("Esta entrega fue revocada");
@@ -283,7 +308,7 @@ export const deliveriesReveal = createServerFn({ method: "POST" })
     const d = await s.decryptPayload<ProtectedDeliveryPrivate>(String(row["detail"] ?? ""));
     if (d.pendingSetup) throw new Error("El documento aún no está disponible");
     if (d.token !== data.token) throw new Error("Enlace no válido");
-    await requireDeliveryShop(d.businessId);
+    await requireDeliveryShop(d.businessId,d.scopeModule);
     const requiredPassword = d.accessPassword ?? "";
     if (requiredPassword && data.accessPassword !== requiredPassword) throw new Error("Contraseña de acceso incorrecta");
     if (d.status !== "active" || expired(d)) throw new Error("Esta entrega ya no está disponible");
