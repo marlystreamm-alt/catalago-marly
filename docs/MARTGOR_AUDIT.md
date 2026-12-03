@@ -273,3 +273,9 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 - En el inventario real, dos perfiles de la Netflix recuperada ya figuraban entregados. Los otros tres continuaban disponibles con vigencia al 2 de enero de 2027.
 - El PR #85 aprobó GitHub Actions #184 y su vista previa. La migración se aplicó antes de integrar `15dfae5`. Netlify publicó el despliegue `6b10bec8db7de98de944b900`. El acceso autenticado de la piloto confirmó el horario inicial de 00:30 y su historial independiente. La piloto carece de cuentas financieras configuradas. El catálogo siguió mostrando 54 productos y el portal de cliente siguió respetando su configuración de WhatsApp.
 - Una ejecución inicial de la función de cortes en producción generó un corte diario, uno semanal y uno mensual para MA². Los tres quedaron provisionales. La programación recurrente usa la función existente de Netlify. En la prueba local también se conservó el comportamiento del borrador diario previo.
+
+## Ficha de Entregas y Vigencias
+
+- La ficha compacta abre cerrada. La cabecera reúne plataforma y tipo, cliente, fecha de vencimiento, precio a la derecha y contador. Al abrirla, Editar lleva al editor existente de su origen y Credenciales conserva el acceso a los documentos protegidos. La ficha de inventario muestra el selector de vigencia separado de Renovó, Liberar y Sin suscripción.
+- WhatsApp aparece con un número registrado y válido. Abre un borrador editable para próximo vencimiento, servicio vencido, renovación o mensaje personalizado. La persona revisa el texto y decide si lo envía en WhatsApp.
+- Se verificó la ficha con una sesión autenticada y un caso ficticio. El navegador comprobó el encabezado, el estado cerrado, los controles visibles y sin solapamientos a 320, 390 y 1280 píxeles, la apertura del editor y del formulario de renovación y los cuatro borradores. No se enviaron mensajes de prueba ni se alteró producción.

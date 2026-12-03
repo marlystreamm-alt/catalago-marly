@@ -494,3 +494,83 @@ body.ma2-appearance-active [role="dialog"],body.ma2-appearance-active [role="lis
 .ma2-shop-card .ma2-card-delivery{font-size:.75rem;font-weight:500;line-height:1.3;min-height:1.3em;}
 .ma2-shop-card .ma2-card-action{width:100%;min-height:38px;padding:6px 10px;border-radius:11px;font-size:.8rem;}
 @media(min-width:761px){.ma2-shop-card .ma2-card-action{min-height:40px;font-size:.875rem}.ma2-shop-card .ma2-card-plan-select,.ma2-shop-card .ma2-card-plan-label,.ma2-shop-card .ma2-card-delivery{font-size:.875rem}}
+
+.delivery-reference-card {
+  border-radius: 16px;
+  background: white;
+  color: #18181b;
+}
+.delivery-reference-card > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 12px;
+}
+.delivery-reference-card > summary::after { display: none; }
+.delivery-reference-main, .delivery-reference-meta { display: grid; gap: 3px; min-width: 0; }
+.delivery-reference-main { font-size: 13px; color: #55555e; }
+.delivery-reference-title, .delivery-reference-meta > strong {
+  font-size: 15px;
+  color: #18181b;
+  font-weight: 700;
+}
+.delivery-reference-title, .delivery-reference-client {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.delivery-reference-meta { justify-items: end; text-align: right; font-variant-numeric: tabular-nums; }
+.delivery-reference-count {
+  display: inline-flex;
+  max-width: 11ch;
+  padding: 2px 7px;
+  border-radius: 12px;
+  font-size: 11px;
+  line-height: 1.3;
+}
+.delivery-reference-card .delivery-reference-body {
+  display: grid;
+  gap: 9px;
+  padding: 10px 12px 12px;
+  border-top-color: #ededf0;
+}
+.delivery-reference-tools { display: flex; gap: 6px; align-items: center; }
+.delivery-reference-tools:empty { display: none; }
+.delivery-reference-tools > button:not(.delivery-whatsapp) {
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+  padding-inline: 4px;
+  background: white;
+  color: #18181b;
+  border-color: #dedee3;
+}
+.delivery-reference-tools svg, .delivery-date-placeholder svg { width: 14px; height: 14px; flex: none; }
+.delivery-reference-date { display: grid; gap: 5px; font-size: 13px; color: #55555e; }
+.delivery-reference-date input {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  box-sizing: border-box;
+  background: white;
+  color: #18181b;
+  border-color: #dedee3;
+}
+.delivery-reference-date input[data-empty="true"]:not(:focus) { color: transparent; }
+.delivery-reference-date input[data-empty="true"]:not(:focus)::-webkit-calendar-picker-indicator { opacity: 0; }
+.delivery-date-placeholder { position: absolute; inset: 0 12px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
+.delivery-reference-date:focus-within .delivery-date-placeholder { display: none; }
+.delivery-reference-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.delivery-reference-actions > button { min-width: 0; padding-inline: 3px; font-size: 12px; }
+.delivery-reference-card .delivery-whatsapp { width: 32px; height: 32px; flex: none; }
+.delivery-reference-card :is(.delivery-release, .delivery-whatsapp) { background: #ddf4e7; color: #145836; }
+.delivery-reference-card :is(.delivery-release, .delivery-whatsapp):hover { background: #c2ebd4; }
+.delivery-reference-card .delivery-renew { background: #eeeef2; color: #24242b; }
+.delivery-reference-card .delivery-renew:hover { background: #e1e1e8; }
+.delivery-reference-card .delivery-unsubscribe { background: #fde4e7; color: #9e252d; }
+.delivery-reference-card .delivery-unsubscribe:hover { background: #fbd4d9; }
+@media (max-width: 360px) {
+  .delivery-reference-title { font-size: 13px; }
+  .delivery-reference-actions > button { font-size: 11px; }
+}
