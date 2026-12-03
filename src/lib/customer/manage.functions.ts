@@ -434,7 +434,7 @@ export const customerManageActive = createServerFn({ method: "POST" })
   });
 
 export const customerManageGenerateAccess = createServerFn({method:"POST"})
- .validator((v:unknown)=>z.object({code:z.string().min(4).max(200),clientId:z.string().uuid()}).parse(v))
+ .validator((v:unknown)=>z.object({code:z.string().min(4).max(200),clientId:z.string().uuid(),email:z.string().trim().email().max(160).optional()}).parse(v))
  .handler(async({data})=>{
   const ctx=await context(data),client=await ctx.s.readRecord(data.clientId),db=ctx.s.opsDB();
   if(client.module!=="clients"||client.status!=="active"||(client.data.shopId&&client.data.shopId!=="main"))throw Error("Cliente no disponible");
@@ -444,6 +444,18 @@ export const customerManageGenerateAccess = createServerFn({method:"POST"})
   const {randomInt,randomBytes}=await import("node:crypto");
   const p=await import("./password.server"),salt=p.customerSalt(),password="MA2-"+randomBytes(16).toString("hex");
   const hash=await p.customerHash(password,salt);
+  if (data.email) {
+   const email = data.email.toLowerCase();
+   const { eligibleIdentityEmail } = await import("./identity-policy");
+   if (!eligibleIdentityEmail(email, (await import("./main-admin.server")).mainAdminEmail()))
+    throw Error("Este correo está reservado. Escribe otro correo del cliente.");
+   const result = await db.from("ma2_customer_accounts").insert({
+    client_id:client.id,business_id:null,email,salt,password_hash:hash,must_change:true,active:true,
+   }).select("id").single();
+   if (result.error?.code === "23505") throw Error("Ese correo o cliente ya tiene acceso. Revisa la cuenta existente.");
+   if (result.error || !result.data) throw Error("No se pudo activar el acceso del cliente.");
+   return {id:String(result.data.id),email,password,reference:client.clientReference||""};
+  }
   for(let i=0;i<20;i++){
    const email=GENERATED_ACCESS_WORDS[randomInt(GENERATED_ACCESS_WORDS.length)]+String(randomInt(1000)).padStart(3,"0")+"@martgor.shop";
    if(email===(await import("./main-admin.server")).mainAdminEmail())continue;
