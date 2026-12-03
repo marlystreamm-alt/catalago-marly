@@ -4,7 +4,7 @@ import {RefreshCw,LayoutDashboard,ArrowLeftRight,Wallet,ClipboardList,CalendarDa
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {getSavedCode} from "@/lib/notify/client";
-import {cashBalance,cashTotals,financeToday,financeClock,canIncludePrevious,movesForCut,chronologicalMoves,chronologicalSources,chronologicalCuts} from "@/lib/workspace/finance";
+import {cashBalance,cashTotals,financeToday,financeClock,canIncludePrevious,movesForCut,chronologicalMoves,chronologicalSources,chronologicalCuts,inventorySourcesToReview} from "@/lib/workspace/finance";
 import {financeLoad,financeAddAccount,financeAddMove,financeReconcile,financeVoid,financeAddDebt,financeCut,financeConfirmCut,financeDeleteCut,financeLinkManual,financeMoveToToday} from "@/lib/workspace/finance.functions";
 import {RechargePanel} from "@/components/recharges/recharge-panel";
 import {exportRows} from "./resource-panel";
@@ -121,6 +121,8 @@ export function FinancePanel({summaryContent}:{summaryContent?:React.ReactNode}=
  const query=search.trim().toLocaleLowerCase("es-MX");
  const matchesSearch=(...values: (string|null|undefined)[])=>!query || values.filter(Boolean).join(" ").toLocaleLowerCase("es-MX").includes(query);
  const pendingSources = data.sources.filter(source=>source.bankTransfer && !matchedDate(source));
+ const inventoryReview = inventorySourcesToReview(data.sources,data.moves).filter(source =>
+   matchesSearch(source.title,source.category,source.reference,source.date,money(source.amount)));
  const visibleNotices = pendingSources.filter(notice=>matchesSearch(notice.title,notice.reference,notice.date,money(notice.amount)));
  const historical = data.sources.filter(source=>source.date>=reconciliationStart && lastCut && source.date<=lastCut && !source.bankTransfer && !matchedDate(source));
  const reconciled = data.sources.flatMap(source => {
@@ -231,6 +233,19 @@ export function FinancePanel({summaryContent}:{summaryContent?:React.ReactNode}=
    {data.incompleteBankNotices.map(notice=><p key={notice.key} className="rounded-xl border p-3 text-sm">
      {notice.kind==="expense"?"Salida":"Entrada"} · {notice.date} · {notice.issue}
    </p>)}
+   <details className="seller-disclosure">
+     <summary>Registros de inventario por revisar · {inventoryReview.length}</summary>
+     <div className="seller-disclosure-body space-y-2">
+       <p className="text-xs text-muted-foreground">Son registros sin vínculo financiero. Revisa si el pago ya está registrado antes de agregar un movimiento.</p>
+       {inventoryReview.map(source=><article key={source.key} className="rounded-xl border p-2 text-sm">
+         <div className="flex justify-between gap-2"><b>{source.title}</b><b>{money(source.amount)}</b></div>
+         <p className="text-xs text-muted-foreground">{source.category} · {source.date}</p>
+       </article>)}
+       {!inventoryReview.length && <p className="text-sm">No hay registros para esta búsqueda.</p>}
+       <Button size="sm" variant="outline" onClick={()=>setTab("moves")}>Revisar movimientos</Button>
+     </div>
+   </details>
+   <Button size="sm" variant="outline" onClick={()=>setTab("cuts")}>Revisar cortes</Button>
  </section>}
  {(tab==="history"||tab==="reconciled")&&<section className="seller-card space-y-3"><h3 className="font-bold">{tab==="history"?"Historial anterior al último corte":"Movimientos conciliados"}</h3>{tab==="history"&&<p className="text-sm">Desde el 25 de noviembre de 2026. Último corte confirmado: {lastCut||"Sin corte confirmado"}.</p>}{!(tab==="history"?historical:reconciled).length&&<p>No hay registros en este periodo.</p>}{chronologicalSources(tab==="history"?historical:reconciled).map(s=><article key={s.key} className="rounded-xl border p-3"><b>{s.category}</b><p>{s.title} · {s.date}</p><b>{money(s.amount)}</b></article>)}</section>}
  {tab==="debts"&&<><form className="seller-card space-y-3" onSubmit={e=>{const f=fields(e);void run(()=>financeAddDebt({data:{code:code(),kind:String(f.get("kind")) as "receivable"|"payable",name:String(f.get("name")),amount:cent(f.get("amount")),due:String(f.get("due")||"")||null,note:String(f.get("note")||"")}}));}}><h3 className="font-bold">Registrar deuda</h3><select className="buyer-select" name="kind"><option value="payable">Debo pagar</option><option value="receivable">Me deben</option></select><Input required name="name" placeholder="Cliente o proveedor"/><Input required name="amount" type="number" min="0.01" step="0.01" placeholder="Importe MXN"/><Input name="due" type="date"/><Input name="note" placeholder="Nota"/><Button disabled={busy}>Guardar deuda</Button></form><section className="seller-card space-y-3"><p>Por cobrar: <b>{money(pendingDebts.filter(d=>d.kind==="receivable").reduce((n,d)=>n+Number(d.amount_cents),0))}</b> · Por pagar: <b>{money(pendingDebts.filter(d=>d.kind==="payable").reduce((n,d)=>n+Number(d.amount_cents),0))}</b></p><select className="buyer-select" value={account} onChange={e=>setAccount(e.target.value)}><option value="">Cuenta para liquidar</option>{data.accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>{data.debts.map(d=><article key={d.id} className="rounded-xl border p-3"><div className="flex justify-between"><b>{d.name}</b><b>{money(Number(d.amount_cents))}</b></div><p className="text-xs">{d.kind==="payable"?"Por pagar":"Por cobrar"} · {d.due_on||"Sin vencimiento"}</p>{pendingDebts.some(p=>p.id===d.id)?<Button size="sm" disabled={busy||!account} onClick={()=>reconcile(`debt:${d.id}`,financeToday())}>Liquidar</Button>:<span>Liquidada</span>}</article>)}</section></>}
