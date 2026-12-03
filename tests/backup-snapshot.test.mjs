@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { BACKUP_TABLES, readSnapshot } from "../src/lib/backups/backup-snapshot.server.mjs";
 
 const migration = new URL(
-  "../supabase/migrations/20261202111500_ma2_backup_snapshot_json.sql",
+  "../supabase/migrations/20261203221500_backup_finance_scope.sql",
   import.meta.url,
 );
 
@@ -17,6 +17,12 @@ test("snapshot scope matches its RPC migration and includes recoverable applicat
   assert.deepEqual(BACKUP_TABLES, [...new Set(BACKUP_TABLES)].sort());
   assert.deepEqual(rpcTables, BACKUP_TABLES);
   for (const name of [
+    "martgor_finance_automation_settings",
+    "martgor_finance_period_reports",
+    "martgor_shop_finance_accounts",
+    "martgor_shop_finance_cuts",
+    "martgor_shop_finance_debts",
+    "martgor_shop_finance_moves",
     "app_backups",
     "menu_backups",
     "ma2_customer_identity_uses",

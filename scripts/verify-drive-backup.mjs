@@ -36,9 +36,16 @@ async function verify(manifestPath, keyText) {
 
   const snapshot = recoverEncryptedBackup(manifestEnvelope, envelopes, key);
   const tables = Object.keys(snapshot.tables ?? {});
+  // Earlier verified backups predate the independent finance tables.
+  const legacyTables = BACKUP_TABLES.filter(name => ![
+    "martgor_finance_automation_settings", "martgor_finance_period_reports",
+    "martgor_shop_finance_accounts", "martgor_shop_finance_cuts",
+    "martgor_shop_finance_debts", "martgor_shop_finance_moves",
+  ].includes(name));
+  const expected = tables.length === legacyTables.length ? legacyTables : BACKUP_TABLES;
   if (snapshot.kind !== "martgor-business-data" || snapshot.schemaVersion !== 1 ||
-      tables.length !== BACKUP_TABLES.length ||
-      !BACKUP_TABLES.every((name) => Array.isArray(snapshot.tables[name]))) {
+      tables.length !== expected.length ||
+      !expected.every((name) => Array.isArray(snapshot.tables[name]))) {
     throw new Error("schema");
   }
   return { verified: true, parts: envelopes.length, tables: tables.length };
