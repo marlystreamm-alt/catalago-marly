@@ -51,7 +51,7 @@ begin
   if p_move is not null then
     select * into payment from public.ma2_finance_moves where id=p_move for update;
     if not found or payment.kind<>'income' or payment.voided_at is not null
-      or payment.occurred_on<p_day or length(trim(payment.reference))<3
+      or length(trim(payment.reference))<3
       or (payment.sale_payment_for is distinct from p_sale and
           (payment.sale_payment_for is not null or payment.source_key is not null)) then
       raise exception 'Selecciona un ingreso vigente con referencia, disponible para esta venta.';

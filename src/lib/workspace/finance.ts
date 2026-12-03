@@ -11,7 +11,7 @@ export function stockSalePaymentBalance(sale: StockSaleForPayment, moves: Financ
   const paid = payments.reduce((sum, move) => move.voided_at ? sum : sum + Number(move.amount_cents), 0);
   const remaining = Math.max(0, sale.amount - paid);
   const available = moves.filter(move => move.kind === "income" && !move.voided_at &&
-    !move.source_key && !move.sale_payment_for && move.occurred_on >= sale.day &&
+    !move.source_key && !move.sale_payment_for &&
     move.reference.trim().length >= 3 && Number(move.amount_cents) <= remaining);
   return { payments, paid, remaining, available };
 }

@@ -18,7 +18,7 @@ begin
     values (stock_a,'QA A',sale_a::text,sale_a,today-2,100),(stock_b,'QA B',sale_b::text,sale_b,today-2,100);
   insert into public.ma2_finance_accounts(id,name,opening_cents) values(account,'QA stock payments '||account,0);
   insert into public.ma2_finance_moves(id,kind,account_id,amount_cents,occurred_on,category,reference)
-    values(part,'income',account,3500,today-1,'QA ingreso','folio-a1'),
+    values(part,'income',account,3500,today-3,'QA anticipo','folio-a1'),
           (final_payment,'income',account,6500,today,'QA ingreso','folio-a2'),
           (extra,'income',account,2000,today,'QA ingreso','folio-a3');
 
@@ -32,7 +32,7 @@ begin
   perform public.ma2_review_stock_sale_payment(sale_a,stock_a,10000,today-2,part,null);
   if (select count(*) from public.ma2_finance_moves where account_id=account) <> 3
     or not exists(select 1 from public.ma2_finance_moves where id=part and sale_payment_for=sale_a and
-        amount_cents=3500 and occurred_on=today-1 and reference='folio-a1') then
+        amount_cents=3500 and occurred_on=today-3 and reference='folio-a1') then
     raise exception 'El enlace cambió o duplicó el movimiento.';
   end if;
 
@@ -41,6 +41,11 @@ begin
     raise exception 'Un pago se usó en dos ventas.' using errcode='XX000';
   exception when raise_exception then null; end;
 
+  insert into public.ma2_released_stock_sales
+    (stock_id,platform,account_type,stock_kind,client_name,client_whatsapp,delivered_on,sale_price,cost,related_order_id)
+    values(stock_a,'QA A','Completa','complete','QA','',today-2,100,25,sale_a::text);
+  update public.stock_items set related_order_id='',protected_delivery_id=null,delivered_on=null
+    where id=stock_a;
   perform public.ma2_review_stock_sale_payment(sale_a,stock_a,10000,today-2,final_payment,null);
   begin
     perform public.ma2_review_stock_sale_payment(sale_a,stock_a,10000,today-2,extra,null);

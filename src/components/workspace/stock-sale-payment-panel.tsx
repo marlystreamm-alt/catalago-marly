@@ -83,7 +83,7 @@ export function StockSalePaymentPanel({
         }}>{sale.credit ? "Quitar marca de crédito" : "Marcar pendiente como crédito"}</Button>}
         {available.length > 0 && <form className="space-y-2" onSubmit={async event => {
           event.preventDefault();
-          if (!move || busy || !confirm(`¿Vincular ${money(Number(move.amount_cents))} con referencia ${move.reference} a esta venta?`)) return;
+          if (!move || busy || !confirm(`¿Vincular ${money(Number(move.amount_cents))} del ${move.occurred_on}, referencia ${move.reference}, a esta venta?`)) return;
           if (await save(sale.id, { kind: "payment", moveId: move.id })) setMoveId("");
         }}>
           <label className="seller-field">
