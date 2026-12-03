@@ -1,7 +1,7 @@
 # Auditoría integral de Martgor
 
 Última actualización: 2026-12-03, hora de Monterrey  
-Estado: correcciones publicadas cerradas. El trabajo pendiente está a la espera de los datos, el acceso o el evento indicados en el punto de reanudación.
+Estado: plantillas compartidas publicadas. Consultar el punto de reanudación para los pendientes operativos.
 
 ## Protocolo permanente de continuidad entre cuentas de ChatGPT Work
 
@@ -18,12 +18,12 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 
 ### Punto de reanudación
 
-- Cerrar como entregadas las correcciones publicadas, incluida **Liberar**. Al comparar GitHub y Netlify, el despliegue activo seguía en `b33a9b0` y solo había documentación posterior. Conservar todo lo publicado y las evidencias previas. No repetir las pruebas ni reabrir esos trabajos por defecto.
+- Producción activa `af44034`, Netlify `6b111e00fb07f44411927e91`. El PR #100 pasó GitHub Actions #221 y su vista previa. El dominio y el despliegue sirvieron la misma entrada pública con «Próximamente». La corrección del selector y la liberación de stock publicadas se conservan. Falta confirmar el picker en Safari de iPhone real.
 - **Esperar datos de la usuaria:** contraseña confirmada de Universal+ de David, vigencia de Max Platino, referencias bancarias del lote del 2 de diciembre y otro buzón autorizado de prueba para la activación del PR #44. Mantener los registros existentes y separar la conciliación de las entregas ya confirmadas.
-- **Esperar acceso en Drive:** lectura del manifiesto y las partes cifradas para `mmarlaarleth@gmail.com` en la carpeta de respaldo activa. Las claves se quedan en su entorno autorizado.
+- **Restauración:** la conexión de Drive ya lista un manifiesto y tres partes cifradas del 2 de diciembre. Falta confirmar el alcance y recuperar los archivos con la clave en un entorno autorizado. Después, cargar la copia con el esquema y restricciones de PostgreSQL aislado. Todavía no se comprobó la restauración real ni se abrió contenido protegido histórico.
 - **Esperar condición operativa:** observar el primer aviso de vencimiento de una tienda elegible. La última revisión confirmó actividad del programador y cero tiendas elegibles.
 - **Plantillas compartidas:** el diálogo de avisos guarda cada plantilla cifrada por tienda. La cuenta principal recupera las plantillas de navegador como alternativa cuando aún no existe una versión compartida para ese tipo. Guardar desde ese dispositivo convierte la plantilla elegida en configuración de la tienda. Los propietarios de otras tiendas acceden desde las acciones del inventario asignado. El código reutiliza el diálogo y el registro respaldado de configuración. Las pruebas aisladas comprobaron lectura en una segunda sesión del mismo ámbito, separación entre dos tiendas y MA², y rechazo de acceso de equipo a la configuración.
-- **Ejecuciones del 3 de diciembre:** cuatro cortes se registraron a las 00:30 de Monterrey (dos diarios, uno semanal y uno mensual). Netlify devolvió HTTP 200 para el lector de correos bancarios en la ventana consultada. La ejecución del lector no acredita por sí sola que se aplicó una conciliación. No había tiendas elegibles a 5, 2 o 1 días. Se programó una revisión única a las 03:15 de Monterrey, después de la tarea programada de respaldo.
+- **Ejecuciones del 3 de diciembre:** cuatro cortes se registraron a las 00:30 de Monterrey (dos diarios, uno semanal y uno mensual). El lector de correos bancarios registró una revisión a las 01:40 sin error. No hubo nuevos avisos bancarios en la ventana consultada, por lo que no se observó una conciliación nueva. No había tiendas elegibles a 5, 2 o 1 días. Se programó una revisión única a las 03:15 de Monterrey, después de la tarea programada de respaldo.
 
 
 - **Producción:** [Martgor en Netlify](https://app.netlify.com/projects/martgor), despliegue `6b1116c5400d8e4ca986b6a2`, estado `ready`, publicado a las 01:14 de Monterrey desde `b33a9b0c0e26789765a3df51092569ec80633eee`.
