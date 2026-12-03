@@ -284,3 +284,9 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 
 - El selector de vigencia se limita al ancho interior de la tarjeta. El botón de contacto usa el icono de WhatsApp y mantiene el diálogo de mensajes.
 - La ficha quita del texto mostrado los sufijos genéricos de tipo ya incluidos en nombres antiguos y muestra el tipo real del inventario. La normalización se aplica únicamente a la presentación y conserva los registros.
+
+## Integridad de clientes y movimientos anulados
+
+- La identificación automática de clientes utiliza el WhatsApp normalizado y el ámbito de MA². Un nombre coincidente con otro número ya no selecciona un cliente distinto. Cuando varios clientes comparten el mismo número se pide seleccionar el correcto. Las altas concurrentes con el mismo número conservan la identidad estable existente. Las pruebas usan datos ficticios y no modifican clientes previos.
+- Una migración añade una referencia histórica del origen al anular un movimiento. Se conserva en la misma transacción y queda visible en Finanzas y su exportación. El identificador activo sigue disponible para corregir una conciliación. Una prueba aislada comprueba origen, repetición idempotente y saldo. Las anulaciones antiguas sin origen no se reconstruyen sin evidencia.
+- Cyberdoc requiere una decisión separada antes de cambiar su interfaz, accesos o configuración. Pedidos usa componentes compartidos con entregas de otros orígenes, y Finanzas conserva cortes y depósitos relacionados. La conexión de Telegram puede admitir otros bots. Consultar la propuesta desglosada antes de cualquier retirada.
