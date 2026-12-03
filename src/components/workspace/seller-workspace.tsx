@@ -2,7 +2,7 @@ import { groupPlatforms } from "@/lib/stock/master-products";
 import { UnifiedClients } from "./unified-clients";
 import { WebOrders } from "@/components/customer/web-orders";
 import { RechargePanel } from "@/components/recharges/recharge-panel";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   Store,
@@ -71,9 +71,12 @@ import { mainAppearanceLoad, mainAppearanceSave } from "@/lib/appearance/main-st
 import { normalizeAppearance, appearanceStyle, type Appearance } from "@/lib/appearance/theme";
 import {useMa2Appearance} from "@/hooks/use-ma2-appearance";
 import { renewalLimits, INVENTORY_DOT_CLASSES, inventoryTone } from "@/lib/stock/traffic-light";
+const CostCalculator = lazy(() => import("./cost-calculator").then(module => ({ default: module.CostCalculator })));
+
 const SECTIONS = [
   ["home", "📊", "Inicio"],
   ["finance", "💰", "Finanzas"],
+  ["calculator", "🧮", "Calculadora"],
   ["shop", "🏷️", "Productos y precios"],
   ["reports", "🛠️", "Reportes"],
   ["questions", "💬", "Dudas de clientes"],
@@ -106,7 +109,7 @@ const NAV_GROUPS: {main:Section; label?:string; children:Section[]}[] = [
   {main:"clients",children:["questions","referrals","wallet","credit"]},
   {main:"web-shops",children:[]},
   {main:"reports",children:[]},
-  {main:"finance",children:[]},
+  {main:"finance",children:["calculator"]},
   {main:"providers",children:[]},
   {main:"gallery",children:[]},
   {main:"notices",children:[]},
@@ -587,6 +590,7 @@ export function SellerWorkspace() {
       </>}
       {inventoryView==="combos"?<StockComboPlanner records={records} onDelivered={()=>{changeInventoryView("deliveries");void load();}}/>:inventoryView==="deliveries"?deliveryHistory:inventoryView!=="stock"&&inventoryHistory(inventoryView)}
     </div>;
+  else if (section === "calculator") content = <Suspense fallback={<p role="status">Cargando calculadora…</p>}><CostCalculator /></Suspense>;
   else if (section === "finance") content = <FinancePanel summaryContent={<>{summary&&<SalesMetrics summary={summary} clients={records.filter(r=>r.module==="clients").length} onNavigate={navigate}/>}<details className="seller-disclosure"><summary>Consultar ventas registradas</summary><div className="seller-disclosure-body"><StockInsights sales showSummary={false}/></div></details></>} />;
   else if (section === "wallet")
     content = (

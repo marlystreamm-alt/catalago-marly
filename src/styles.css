@@ -531,6 +531,7 @@ body.ma2-appearance-active [role="dialog"],body.ma2-appearance-active [role="lis
 }
 .delivery-reference-card .delivery-reference-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 9px;
   padding: 10px 12px 12px;
   border-top-color: #ededf0;
@@ -558,6 +559,12 @@ body.ma2-appearance-active [role="dialog"],body.ma2-appearance-active [role="lis
   background: white;
   color: #18181b;
   border-color: #dedee3;
+}
+@supports (-webkit-touch-callout: none) {
+  .delivery-reference-date input[type="date"] {
+    -webkit-appearance: none;
+    display: block;
+  }
 }
 .delivery-reference-date input::-webkit-date-and-time-value { min-width: 0; text-align: left; }
 .delivery-reference-date input[data-empty="true"]:not(:focus) { color: transparent; }
