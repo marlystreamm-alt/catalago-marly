@@ -1,3 +1,5 @@
+import { exportRows } from "./resource-panel";
+import { FinanceAutomationPanel } from "./finance-automation-panel";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -112,7 +114,12 @@ export function ShopFinancePanel({ token }: { token: string }) {
               onClick={() => { if (window.confirm("¿Anular este movimiento? Se conservará en el historial.")) void save({ kind: "void", id: move.id }); }}>Anular</Button>}
           </li>)}
         </ul>}
+        {view === "cut" && <FinanceAutomationPanel credential={token} portal="shop" />}
         {view === "cut" && <ul className="divide-y text-sm">
+          <li className="py-2"><Button size="sm" variant="outline" disabled={!data.cuts.length} onClick={() => exportRows(data.cuts.map(cut => ({
+            Cuenta: data.accounts.find(account => account.id === cut.account_id)?.name, Fecha: cut.cut_on,
+            Esperado: Number(cut.expected_cents) / 100, Contado: Number(cut.counted_cents) / 100,
+          })), "martgor-cortes-manuales")}>Descargar cortes manuales</Button></li>
           {data.cuts.map(cut => <li key={cut.id} className="py-2">
             <strong>{cut.cut_on} · {accountName(cut.account_id)}</strong>
             <p>Esperado {formatMoney(Number(cut.expected_cents))} · Contado {formatMoney(Number(cut.counted_cents))} · Diferencia {formatMoney(cut.counted_cents - cut.expected_cents)}</p>
