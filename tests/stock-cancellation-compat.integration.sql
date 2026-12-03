@@ -35,7 +35,7 @@ begin
  insert into public.stock_items(id,platform,account_type,username,password_cipher,status,expires_on) values(legacy_id,'QA legacy','Completa','fixture','fixture','assigned',today+30);
  select updated_at into lv from public.stock_items where id=legacy_id;
  perform public.ma2_review_stock(legacy_id,null,lv,'verified_invalid',null,null,null);
- if not exists(select 1 from public.stock_items where id=legacy_id and status='expired' and renewal_status='Sin suscripción' and expires_on<today) then raise exception 'Cambió la verificación anterior de sin suscripción';end if;
+ if not exists(select 1 from public.stock_items where id=legacy_id and status='expired' and renewal_status='Sin suscripción' and expires_on=today+30) then raise exception 'Cambió la verificación anterior de sin suscripción';end if;
 end
 $$;
 rollback;

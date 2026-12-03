@@ -113,8 +113,8 @@ export const mainClientHistory = createServerFn({method:"POST"})
     const [accounts,purchases,stock,released,orders]=await Promise.all([
       page(from=>db.from("ma2_customer_accounts").select("id,client_id,email,active,must_change,price_tier").is("business_id",null).order("id").range(from,from+999)),
       page(from=>db.from("ma2_customer_orders").select("id,client_id,stock_id,title,amount_cents,expires_on,created_at").is("business_id",null).order("id").range(from,from+999)),
-      page(from=>db.from("stock_items").select("id,platform,account_type,client_whatsapp,client_name,delivered_on,expires_on,sale_price,related_order_id,status").is("business_id",null).not("delivered_on","is",null).order("id").range(from,from+999)),
-      page(from=>db.from("ma2_released_stock_sales").select("id,stock_id,platform,account_type,client_whatsapp,client_name,delivered_on,expires_on,sale_price").is("business_id",null).order("id").range(from,from+999)),
+      page(from=>db.from("stock_items").select("id,platform,account_type,client_whatsapp,client_name,delivered_on,expires_on,sale_price,related_order_id,status,renewal_status").is("business_id",null).not("delivered_on","is",null).order("id").range(from,from+999)),
+      page(from=>db.from("ma2_released_stock_sales").select("id,stock_id,platform,account_type,client_whatsapp,client_name,delivered_on,expires_on,sale_price,related_order_id").is("business_id",null).order("id").range(from,from+999)),
       page(from=>db.from("cyberdocs_orders").select("id,source_key,client_name,whatsapp,contact_label,contact_value,service_name,status,stock_item_id,notification_order_id,assigned_at,delivered_on,expires_on,finalized_at,created_at").order("id").range(from,from+999)),
     ]);
     const replacements:any[]=[];

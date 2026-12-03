@@ -41,3 +41,17 @@ test("similar names and shared phone numbers never merge unrelated client histor
  assert.equal(histories.get("one").rows.length,0);
  assert.equal(histories.get("four").rows.length,0);
 });
+
+test("a released purchase keeps its original sale while the reused stock belongs to the next client", () => {
+ const records=[contact("first","8441111111"),contact("second","8442222222")];
+ const data={accounts:[],purchases:[
+  {id:"old",client_id:"first",stock_id:"unit",title:"ViX",created_at:"2026-11-10",amount_cents:7500,expires_on:"2026-11-28"},
+  {id:"next",client_id:"second",stock_id:"unit",title:"ViX",created_at:"2026-11-29",amount_cents:8500,expires_on:"2026-12-29"},
+ ],stock:[{id:"unit",related_order_id:"next",renewal_status:"Renovado",expires_on:"2027-01-29"}],
+ released:[{id:"archive",stock_id:"unit",related_order_id:"old",client_whatsapp:"8441111111",delivered_on:"2026-11-10",expires_on:"2026-12-10",sale_price:75}],orders:[],replacements:[]};
+ const histories=buildClientHistories(records,data);
+ assert.deepEqual(histories.get("first").rows.map(({id,detail,amount,expires})=>({id,detail,amount,expires})),
+  [{id:"purchase:old",detail:"Cuenta liberada",amount:75,expires:"2026-12-10"}]);
+ assert.deepEqual(histories.get("second").rows.map(({id,detail,amount,expires})=>({id,detail,amount,expires})),
+  [{id:"purchase:next",detail:"Renovado",amount:85,expires:"2027-01-29"}]);
+});

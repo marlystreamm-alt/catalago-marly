@@ -853,20 +853,29 @@ export async function updateOrderRenewal(input: {
   if (error || !data) throw new Error(error?.message || "No se guardaron las fechas");
 
   if (order.stockItemId) {
-    const stockDates: Row = {
-      delivered_on: input.deliveredOn || null,
-      expires_on: input.expiresOn || null,
-      updated_at: new Date().toISOString(),
-    };
-    if (expiryChanged) {
-      stockDates["renewal_status"] = "";
-      stockDates["renewal_notified_at"] = null;
+    // A historical order keeps its stock ID after release, while the current assignment changes.
+    const { data: unit, error: unitError } = await db.from("stock_items")
+      .select("id,status,related_order_id,protected_delivery_id,updated_at")
+      .eq("id", order.stockItemId).is("business_id", null).maybeSingle();
+    if (unitError) throw new Error(unitError.message);
+    const ownsCurrentUnit = unit && unit.status !== "available" && (
+      unit.related_order_id === order.id ||
+      (order.notificationOrderId && unit.related_order_id === order.notificationOrderId) ||
+      (order.protectedDeliveryId && unit.protected_delivery_id === order.protectedDeliveryId)
+    );
+    if (ownsCurrentUnit && unit) {
+      const stockDates: Row = {
+        delivered_on: input.deliveredOn || null,
+        expires_on: input.expiresOn || null,
+        updated_at: new Date().toISOString(),
+      };
+      if (expiryChanged) {
+        stockDates["renewal_notified_at"] = null;
+      }
+      const { error: stockError } = await db.from("stock_items").update(stockDates)
+        .eq("id", unit.id).eq("updated_at", unit.updated_at).is("business_id", null);
+      if (stockError) throw new Error(stockError.message);
     }
-    const { error: stockError } = await db
-      .from("stock_items")
-      .update(stockDates)
-      .eq("id", order.stockItemId);
-    if (stockError) throw new Error(stockError.message);
   }
 
   await recordOrderEvent(

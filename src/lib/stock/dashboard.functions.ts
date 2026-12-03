@@ -32,7 +32,7 @@ export const adminDashboard = createServerFn({ method: 'POST' })
     const rows: DashboardStock[] = [];
     for (let from = 0; ; from += 1000) {
       const result = await db.from('stock_items')
-        .select('id,platform,status,parent_stock_id,expires_on,delivered_on,cost,sale_price')
+        .select('id,platform,status,parent_stock_id,expires_on,delivered_on,cost,sale_price,renewal_status')
         .is('business_id', null).order('id').range(from, from + 999);
       if (result.error) throw new Error('No se pudo cargar el resumen de stock');
       rows.push(...(result.data ?? []) as DashboardStock[]);
