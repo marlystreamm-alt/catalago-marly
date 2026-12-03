@@ -27,7 +27,7 @@ const auth = url(
   `export const requireAdminCode=async code=>{if(code!=='ma2s_valid')throw new Error('Unauthorized')};`,
 );
 const ctx = url(
-  `export const customerContext=async slug=>{if(!globalThis.__customer.allowed)throw new Error('Denied');return globalThis.__customer.context;};export const customerRecords=async()=>globalThis.__customer.records;export const customerShop=async()=>globalThis.__customer.context.shop;export const customerThrottle=async()=>{};export const customerOwner=async token=>{if(token!=='owner_valid')throw new Error('Unauthorized owner');return{business:{id:globalThis.__customer.context.shop.id}}};export const customerLogoutSession=async()=>{};`,
+  `export const customerContext=async slug=>{if(!globalThis.__customer.allowed)throw new Error('Denied');return globalThis.__customer.context;};export const customerRecords=async()=>globalThis.__customer.records;export const customerShop=async()=>globalThis.__customer.context.shop;export const customerThrottle=async()=>{};export const customerOwner=async token=>{if(token!=='owner_valid')throw new Error('Unauthorized owner');return{business:{id:globalThis.__customer.context.shop.id,features:globalThis.__customer.ownerFeatures}}};export const customerLogoutSession=async()=>{};`,
 );
 const ops = url(
   `export const opsDB=()=>({from:table=>{const calls=globalThis.__customer.calls;calls.push({table});const q={select:()=>q,eq:(key,value)=>{calls.push({key,value});return q;},is:(key,value)=>{calls.push({key,value});return q;},not:()=>q,neq:()=>q,gt:()=>q,order:()=>q,limit:()=>q,update:value=>{calls.push({update:value});return q;},insert:value=>{calls.push({table,insert:value});return q;},delete:()=>{calls.push({table,delete:true});return q;},in:()=>q,maybeSingle:async()=>{const by=globalThis.__customer.byTable||{};const has=Object.prototype.hasOwnProperty.call(by,table);return{data:has?by[table]:globalThis.__customer.single,error:null};},single:async()=>({data:globalThis.__customer.single,error:null}),then:(resolve,reject)=>Promise.resolve({data:table==='stock_items'?globalThis.__customer.stock:[],error:null}).then(resolve,reject)};return q;},rpc:async(name,data)=>{globalThis.__customer.calls.push({name,data});if(name==='ma2_customer_prices')return{data:globalThis.__customer.stock.map(v=>({stock_id:v.id,price_cents:globalThis.__customer.context.account.price_tier==='reseller'?v.reseller_cents:Math.round(v.sale_price*100)})),error:null};return{data:'request-id',error:null}}});export const walletEntries=async()=>[];export const readRecords=async()=>globalThis.__customer.records;export const readRecord=async id=>globalThis.__customer.recordsById?.[id]??globalThis.__customer.record;export const changeRecord=async(record,patch)=>{globalThis.__customer.calls.push({changeRecord:patch});Object.assign(record,patch);record.version=(record.version||0)+1;return record};export const totals=()=>({balance:0,debt:0});export const createRecord=async(module,title,status,data)=>{globalThis.__customer.calls.push({module,title,status,data})};`,
@@ -491,4 +491,20 @@ test("a valid legacy commercial session is scoped without replacing the MA² coo
   assert.equal(fixture.set.value, fixture.cookie);
   assert.ok(fixture.set.options.maxAge <= 60);
   assert.equal(fixture.deletedCookie, undefined);
+});
+
+test("report evidence is returned only to the authorized store", async () => {
+  const state = fixture(), a = crypto.randomUUID(), b = crypto.randomUUID(), report = crypto.randomUUID();
+  state.context.shop.id = a;
+  state.ownerFeatures = { customer_support: true };
+  const attachment = "data:image/jpeg;base64,/9j/2Q==";
+  state.recordsById[report] = { module: "reports", data: { shopId: a, attachment } };
+  const load = () => manage.customerManageReportEvidence({ data: { ownerToken: "owner_valid", id: report } });
+  assert.equal((await load()).image, attachment);
+  state.context.shop.id = b;
+  await assert.rejects(load(), /no disponible en esta tienda/);
+  await assert.rejects(manage.customerManageReportEvidence({ data: { code: "ma2s_valid", id: report } }), /no disponible en esta tienda/);
+  state.context.shop.id = a;
+  state.ownerFeatures.customer_support = false;
+  await assert.rejects(load(), /no está autorizado/);
 });

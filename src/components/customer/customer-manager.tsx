@@ -10,6 +10,7 @@ import { getSavedCode } from "@/lib/notify/client";
 import { mainStoreLink } from "@/lib/catalog/links";
 import {
   customerManageLoad,
+  customerManageReportEvidence,
   customerManageCredit,
   customerManageReset,
   customerManageReply,
@@ -35,6 +36,7 @@ export function CustomerManager({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [temporary, setTemporary] = useState<{ title: string; value: string; note: string } | null>(null);
+  const [evidence, setEvidence] = useState<{ id: string; image: string } | null>(null);
   const [query, setQuery] = useState("");
   const requests = useRef(new Map<string, string>());
   const auth = useCallback(
@@ -50,6 +52,7 @@ export function CustomerManager({
     }
   }, [auth]);
   useEffect(() => {
+    setEvidence(null);
     void load();
   }, [load]);
   const action = async (fn: () => Promise<void>) => {
@@ -270,6 +273,18 @@ export function CustomerManager({
             {data.accounts.find((a) => a.client_id === r.clientId)?.name || "Cliente"}
           </p>
           <p className="text-sm whitespace-pre-wrap">{r.message}</p>
+          {r.confirmationVersion && <p className="text-xs text-muted-foreground">Tres confirmaciones registradas</p>}
+          {r.hasEvidence && <div className="space-y-2">
+            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => {
+              if (evidence?.id === r.id) setEvidence(null);
+              else void action(async () => {
+                const result = await customerManageReportEvidence({ data: { ...auth(), id: r.id } });
+                setEvidence({ id: r.id, image: result.image });
+              });
+            }}>{evidence?.id === r.id ? "Ocultar captura" : "Ver captura de la falla"}</Button>
+            {evidence?.id === r.id && <img className="max-h-80 max-w-full rounded-lg border object-contain" src={evidence.image} alt="Captura enviada por el cliente" />}
+          </div>}
+
           {!ownerToken && r.module === "reports" && r.orderId && (
             <div className="rounded-xl border p-3 space-y-2">
               <p className="text-sm font-semibold">Reposición temporal · 3 días</p>

@@ -81,10 +81,26 @@ export const customerManageLoad = createServerFn({ method: "POST" })
           orderId: String(r.data.orderId || ""),
           purchaseTitle: String(r.data.purchaseTitle || ""),
           message: r.data.message || "",
+          hasEvidence: r.module === "reports" && /^data:image\/(jpeg|png|webp);base64,/.test(r.data.attachment || ""),
+          confirmationVersion: r.module === "reports" ? (r.data.reportConfirmationVersion || "") : "",
           reply: r.data.reply || "",
         })),
     };
   });
+export const customerManageReportEvidence = createServerFn({ method: "POST" })
+  .validator((input: unknown) => auth.extend({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ data }) => {
+    const ctx = await context(data);
+    if (ctx.features && !ctx.features.customer_support) throw new Error("Reportes no está autorizado.");
+    const report = await ctx.s.readRecord(data.id);
+    const scope = ctx.business || "main";
+    if (!report || report.module !== "reports" || (report.data.shopId || "main") !== scope ||
+        !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(report.data.attachment || "")) {
+      throw new Error("Captura no disponible en esta tienda.");
+    }
+    return { image: report.data.attachment };
+  });
+
 export const customerOwnerPurchases = createServerFn({ method: "POST" })
   .validator((value: unknown) => z.object({ ownerToken: z.string().min(10).max(500) }).parse(value))
   .handler(async ({ data }) => {
