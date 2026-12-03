@@ -8,7 +8,7 @@ const compile=source=>ts.transpileModule(source,{compilerOptions:{target:ts.Scri
 const db=url("export const supabaseAdmin={from:()=>{const row={id:'stock-1',updated_at:'version-1',protected_delivery_id:null,status:'assigned',expires_on:'2026-12-10'};const query={select:()=>query,eq:()=>query,is:()=>query,in:()=>query,maybeSingle:async()=>({data:row,error:null}),then:(resolve,reject)=>Promise.resolve({data:globalThis.__stockDbRows||[],error:null}).then(resolve,reject)};return query;}};");
 const delivery=url("export const getDeliveryRow=async()=>null;");
 const operations=url("export const opsDB=()=>({rpc:async(name,args)=>{globalThis.__stockCancellationCall={name,args};return {data:'expired',error:null};}});");
-const duration=url("export const businessToday=()=> '2026-11-30'; export const expiresAfterMonths=()=> '2026-12-30';");
+const duration=url("export const businessToday=()=> '2026-11-30'; export const newStockPurchaseDates=()=>{throw Error('La prueba no crea cuentas');};export const expiresAfterMonths=()=> '2026-12-30';");
 const source=compile(await readFile(new URL("../src/lib/stock/stock.server.ts",import.meta.url),"utf8"))
  .replaceAll('"@/integrations/supabase/client.server"',JSON.stringify(db))
  .replaceAll('"@/lib/deliveries/deliveries.server"',JSON.stringify(delivery))

@@ -13,7 +13,7 @@ import {stockRevertPlan} from "@/lib/stock/revert";
 import { duplicateComplete } from "@/lib/stock/duplicate";
 import { parseStockBulkLine } from "@/lib/stock/bulk";
 import { Switch } from '@/components/ui/switch';
-import { expiresAfterMonths, businessToday } from '@/lib/stock/duration';
+import { expiresAfterMonths, businessToday, newStockPurchaseDates } from '@/lib/stock/duration';
 import { daysRemaining } from '@/lib/stock/traffic-light';
 import { ToolFrame } from '@/components/workspace/tool-frame';
 import { StockPlatformMark } from "@/components/workspace/stock-platform-mark";
@@ -421,6 +421,10 @@ export function StockManagerDialog({
     return saved;
   }
 
+  const calculatedProviderExpiry = !form.id && !form.parentStockId
+    ? newStockPurchaseDates(form.acquiredOn, null, form.durationMonths || 1).providerExpiresOn
+    : null;
+
   async function save() {
     if (!form.platform.trim()) return toast.error("Escribe la plataforma");
     if (form.id && !can("stock_edit")) return toast.error("No tienes permiso para editar stock");
@@ -428,7 +432,7 @@ export function StockManagerDialog({
     const splitting = !bulkMode && form.stockKind === "complete" && form.status === "available" && splitOnSave;
     const count = Number(profileCount);
     if (splitting && (!can("stock_edit") || !can("stock_add"))) return toast.error("Necesitas permiso para agregar y editar stock");
-    if (splitting && [form.expiresOn, form.providerExpiresOn].some(date => date && date < businessToday())) {
+    if (splitting && [form.expiresOn, form.providerExpiresOn || calculatedProviderExpiry].some(date => date && date < businessToday())) {
       return toast.error("Revisa el vencimiento antes de dividir la cuenta: la fecha capturada ya pasó.");
     }
     if (splitting && (!Number.isInteger(count) || count < 1 || count > 10)) return toast.error("Indica entre 1 y 10 perfiles");
@@ -819,14 +823,6 @@ export function StockManagerDialog({
     return expiredCount;
   };
 
-  let suggestedProviderExpiry: string | null = null;
-  if (form.acquiredOn && !form.providerExpiresOn && !form.startsOnSale) {
-    try {
-      suggestedProviderExpiry = expiresAfterMonths(form.acquiredOn, form.durationMonths || 1);
-    } catch {
-      // Leave the estimate blank until the operator enters a valid purchase date.
-    }
-  }
   const suggestedCost = formPrice?.costCents == null ? null : formPrice.costCents / 100;
   const editor = <Dialog open={formOpen} onOpenChange={(value) => { setFormOpen(value); if (!value) { setForm(blank()); setBulkMode(false); setSplitOnSave(false); onEditClose?.(false); } }}>
           <DialogContent className="max-h-[90dvh] w-[calc(100%_-_1rem)] max-w-3xl overflow-y-auto">
@@ -903,11 +899,15 @@ export function StockManagerDialog({
                 <CalendarDays className="size-4" aria-hidden="true" /> Vigencias y fechas
               </h3>
               <div className="min-w-0"><Label htmlFor="stock-acquired">Fecha de compra</Label><Input id="stock-acquired" className="min-w-0 max-w-full" type="date" value={form.acquiredOn || ""} onChange={(e) => setForm({ ...form, acquiredOn: e.target.value || null })} /><p className="mt-1 text-xs text-muted-foreground">Hora de Monterrey</p></div>
-              <div className="sm:col-span-3 rounded-2xl border bg-muted/20 p-3 space-y-3"><Label>Duración y fecha de inicio</Label><div className="flex flex-wrap gap-2">{[1,2,3,6,12].map(months=><Button key={months} type="button" size="sm" variant={(form.durationMonths||1)===months?"default":"outline"} onClick={()=>setForm({...form,durationMonths:months})}>{months===12?"1 año":`${months} ${months===1?"mes":"meses"}`}</Button>)}</div><label className="flex items-center justify-between gap-3 text-sm"><span>Contar la vigencia desde la venta</span><Switch checked={form.startsOnSale!==false} onCheckedChange={v=>setForm({...form,startsOnSale:v})}/></label><p className="text-xs text-muted-foreground">{form.startsOnSale!==false?"Al entregar, se propondrá el vencimiento automáticamente. Puedes ajustarlo antes de confirmar.":"Si no indicas un vencimiento base, se calcula desde la fecha de compra."}</p></div><div className="min-w-0"><Label htmlFor="stock-provider-expires">Vencimiento del proveedor</Label><Input id="stock-provider-expires" className="min-w-0 max-w-full" type="date" value={form.providerExpiresOn||""} onChange={e=>setForm({...form,providerExpiresOn:e.target.value||null})}/><p className="text-xs text-muted-foreground">Control independiente del vencimiento del cliente.</p>
-                {suggestedProviderExpiry && <Button size="sm" type="button" variant="outline"
-                  className="mt-2 h-auto whitespace-normal py-1"
-                  onClick={() => setForm(current => ({ ...current, providerExpiresOn: suggestedProviderExpiry }))}>
-                  Usar fecha calculada · {suggestedProviderExpiry.split("-").reverse().join("/")}
+              <div className="sm:col-span-3 rounded-2xl border bg-muted/20 p-3 space-y-3"><Label>Duración y fecha de inicio</Label><div className="flex flex-wrap gap-2">{[1,2,3,6,12].map(months=><Button key={months} type="button" size="sm" variant={(form.durationMonths||1)===months?"default":"outline"} onClick={()=>setForm({...form,durationMonths:months})}>{months===12?"1 año":`${months} ${months===1?"mes":"meses"}`}</Button>)}</div><label className="flex items-center justify-between gap-3 text-sm"><span>Contar la vigencia desde la venta</span><Switch checked={form.startsOnSale!==false} onCheckedChange={v=>setForm({...form,startsOnSale:v})}/></label><p className="text-xs text-muted-foreground">{form.startsOnSale!==false?"Al entregar, se propondrá el vencimiento automáticamente. Puedes ajustarlo antes de confirmar.":"Si no indicas un vencimiento base, se calcula desde la fecha de compra."}</p></div><div className="min-w-0"><Label htmlFor="stock-provider-expires">Vencimiento del proveedor</Label><Input id="stock-provider-expires" className="min-w-0 max-w-full" type="date" value={form.providerExpiresOn || calculatedProviderExpiry || ""}
+                  onChange={e=>setForm({...form,providerExpiresOn:e.target.value||null})}/>
+                <p className="text-xs text-muted-foreground">
+                  {calculatedProviderExpiry && !form.providerExpiresOn ? "Calculado desde la compra. Puedes ajustar la fecha." : "Control independiente del vencimiento del cliente."}
+                </p>
+                {calculatedProviderExpiry && form.providerExpiresOn && <Button size="sm" type="button" variant="ghost"
+                  className="mt-1 h-auto whitespace-normal py-1"
+                  onClick={() => setForm(current => ({ ...current, providerExpiresOn: null }))}>
+                  Volver a la fecha calculada
                 </Button>}
               </div><div className="min-w-0"><Label htmlFor="stock-base-expires">{isContainer(form)?"Vigencia base de perfiles":"Vencimiento del cliente / base"}</Label><Input id="stock-base-expires" className="min-w-0 max-w-full" type="date" value={form.expiresOn || ""} onChange={(e) => setForm({ ...form, expiresOn: e.target.value || null })} /></div>
               {form.id && !isContainer(form) && form.status !== "available" ? <><div><Label>Cliente</Label><Input value={form.clientName} onChange={(e) => setForm({ ...form, clientName: e.target.value })} /></div><div><Label>WhatsApp</Label><Input value={form.clientWhatsapp} onChange={(e) => setForm({ ...form, clientWhatsapp: e.target.value })} /></div><div><Label>Pedido relacionado</Label><Input value={form.relatedOrderId} onChange={(e) => setForm({ ...form, relatedOrderId: e.target.value })} /></div></> : null}

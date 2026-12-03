@@ -1,4 +1,4 @@
-import { expiresAfterMonths, businessToday } from './duration';
+import { expiresAfterMonths, businessToday, newStockPurchaseDates } from './duration';
 import type { StockItem, StockStatus } from "./types";
 import type { ProtectedDeliveryPrivate } from "@/lib/deliveries/types";
 type Row = Record<string, unknown>;
@@ -17,7 +17,12 @@ export async function listStock(businessId: string | null){
  const db=await admin(); let q=db.from("stock_items").select("*").order("created_at",{ascending:false}); q=businessId ? q.eq("business_id",businessId) : q.is("business_id",null); const {data,error}=await q; if(error) throw new Error(error.message); const out=[] as StockItem[]; for(const r of data??[]) out.push(await rowToStock(r as Row)); return out;
 }
 export async function saveStock(item: Omit<StockItem,"createdAt"|"updatedAt">){
- if(!item.id && !item.acquiredOn) item={...item, acquiredOn:businessToday()};
+ if (!item.id) {
+   const acquiredOn = item.acquiredOn || businessToday();
+   item = item.parentStockId
+     ? { ...item, acquiredOn }
+     : { ...item, ...newStockPurchaseDates(acquiredOn, item.providerExpiresOn, item.durationMonths || 1) };
+ }
  const db=await admin(); const d=await import("@/lib/deliveries/deliveries.server"); const payload={ duration_months:item.durationMonths||1, starts_on_sale:item.startsOnSale!==false, business_id:item.businessId, platform:item.platform, account_type:item.accountType, stock_kind:item.stockKind||"complete", parent_stock_id:item.parentStockId||null, username:item.username, password_cipher: item.password ? await d.encryptPayload({password:item.password}) : "", profile_pin:item.profilePin, ...(item.profileName!==undefined?{profile_name:item.profileName.trim()||null}:{}), ...(item.providerExpiresOn!==undefined?{provider_expires_on:item.providerExpiresOn}:{}), panel_url:item.panelUrl, panel_username:item.panelUsername, panel_password_cipher: item.panelPassword ? await d.encryptPayload({password:item.panelPassword}) : "", provider:item.provider, catalog_ref:item.catalogRef, client_name:item.clientName, client_whatsapp:item.clientWhatsapp, status:item.status, acquired_on:item.acquiredOn||null, delivered_on:item.deliveredOn||null, expires_on:item.expiresOn||(item.startsOnSale===false?expiresAfterMonths(item.acquiredOn||businessToday(),item.durationMonths||1):null), notes:item.notes, cost:item.cost, sale_price:item.salePrice||0, related_order_id:item.relatedOrderId||"", renewal_status:item.renewalStatus||"", renewal_notified_at:item.renewalNotifiedAt||null, protected_delivery_id:item.protectedDeliveryId||null, updated_at:new Date().toISOString() };
  const {platform,username,password_cipher,panel_url,panel_username,panel_password_cipher,provider,provider_expires_on,acquired_on,...profilePayload}=payload;
  // Shared credentials are owned by the parent; editing a linked profile cannot overwrite them.
