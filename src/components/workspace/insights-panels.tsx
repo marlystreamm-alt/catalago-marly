@@ -383,8 +383,10 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               const closed = isClosed(r) || withoutSubscription;
               const currentDate = unitExpiries[r.id] || "";
               const familyContainer = profiles.length > 0 && r.id === root?.id;
-              const canRelease = Boolean(root && !closed && (familyContainer || r.status === "review" || r.status === "expired" ||
-                (r.status !== "available" && r.expiresOn && r.expiresOn < today)));
+              const original = items.find(item => item.id === r.id) || r;
+              const canRelease = Boolean(root && (familyContainer || original.status === "review" ||
+                original.status === "expired" || (original.expiresOn && original.expiresOn < today)) &&
+                !(linkedOrder?.expiresOn && linkedOrder.expiresOn >= today));
               const canRenew = !closed && (Boolean(linkedOrder) || Boolean(r.clientName || r.deliveredOn) && ["assigned","expired","expiring"].includes(r.status));
               const docId = r.protectedDeliveryId || linkedOrder?.protectedDeliveryId || (linkedRequest ? linkedRequest.id : undefined);
               const setDate = (value: string) => setUnitExpiries(current => ({ ...current, [r.id]: value }));
@@ -396,7 +398,8 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                 edit={() => linkedOrder ? openExternalOrder(linkedOrder) : linkedRequest ? setEditorOrder(linkedRequest) : setEditorStock(items.find(item => item.id === r.id) || r)}
                 credentials={() => webOrder?.credentials ? setDialog({ title: "Credenciales", content: <div className="flex flex-wrap gap-2">{webOrder.credentials}</div> }) : openCredentials(copy, docId)}
                 onMark={linkedOrder ? () => markExternalNotice(linkedOrder) : canRenew ? () => void saveRenewal(r) : undefined}
-                validity={{ date: currentDate, setDate, busy,
+                validity={{ date: currentDate, setDate, busy, releaseAfter: today,
+                  dateLabel: canRelease && !r.parentStockId && r.stockKind === "complete" ? "Vigencia verificada del proveedor" : undefined,
                   renew: canRenew ? () => setDialog({ title: "Confirmar renovación", content: <RenewalForm
                     date={currentDate || expiresAfterMonths(r.expiresOn && r.expiresOn > today ? r.expiresOn : today, r.durationMonths || 1)}
                     onConfirm={async value => { if (await saveRenewal(r, value)) setDialog(null); }} /> }) : undefined,
@@ -431,9 +434,9 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                   </li>)}
                 </ul></details>}
                 {(!profiles.length || r.id!==root.id) && <div className="seller-actions">
-                  <label className="seller-field"><span>Vigencia verificada</span><Input type="date"
+                  <label className="seller-field"><span>{scope && !r.parentStockId && r.stockKind === "complete" ? "Vigencia verificada del proveedor" : "Vigencia verificada"}</span><Input type="date"
                     value={scope?unitExpiries[r.id]||"":familyExpiry} onChange={e=>scope?setUnitExpiries(current=>({...current,[r.id]:e.target.value})):setFamilyExpiry(e.target.value)} /></label>
-                  <Button size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700" disabled={busy||!(scope?unitExpiries[r.id]:familyExpiry)} onClick={()=>void (scope?verifyUnit(r,true):verifyFamily(root,family,true))}>Liberar</Button>
+                  <Button size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700" disabled={busy||(scope?unitExpiries[r.id]||"":familyExpiry)<=today} onClick={()=>void (scope?verifyUnit(r,true):verifyFamily(root,family,true))}>Liberar</Button>
                   {!withoutSubscription && <Button size="sm" variant="destructive" disabled={busy}
                     onClick={()=>void (scope?markNoRenewal(r):verifyFamily(root,family,false))}>Sin suscripción</Button>}
                 </div>}

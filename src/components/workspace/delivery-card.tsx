@@ -129,7 +129,7 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
   edit?: () => void;
   credentials?: () => void;
   onMark?: () => void;
-  validity?: { date: string; setDate: (date: string) => void; busy: boolean;
+  validity?: { date: string; dateLabel?: string; releaseAfter?: string; setDate: (date: string) => void; busy: boolean;
     renew?: () => void; release?: () => void; close?: () => void };
   footer?: ReactNode;
 }) {
@@ -154,7 +154,7 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
       </div>
       {validity && <>
         <label className="delivery-reference-date">
-          <span>Vigencia verificada</span>
+          <span>{validity.dateLabel || "Vigencia verificada"}</span>
           <span className="relative block">
             {!validity.date && <span aria-hidden="true" className="delivery-date-placeholder">Seleccionar fecha <CalendarDays /></span>}
             <Input type="date" value={validity.date} data-empty={!validity.date}
@@ -163,7 +163,7 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
         </label>
         <div className="delivery-reference-actions">
           <Button size="sm" className="delivery-renew" disabled={validity.busy || !validity.renew} onClick={validity.renew}>Renovó</Button>
-          <Button size="sm" className="delivery-release" disabled={validity.busy || !validity.release || !validity.date} onClick={validity.release}>Liberar</Button>
+          <Button size="sm" className="delivery-release" disabled={validity.busy || !validity.release || !validity.date || Boolean(validity.releaseAfter && validity.date <= validity.releaseAfter)} onClick={validity.release}>Liberar</Button>
           <Button size="sm" className="delivery-unsubscribe" disabled={validity.busy || !validity.close} onClick={validity.close}>Sin suscripción</Button>
         </div>
       </>}

@@ -81,7 +81,7 @@ export async function logStockHistory(stockId:string,businessId:string|null,acti
  const db=await admin(); const {error}=await db.from("stock_history").insert({stock_id:stockId,business_id:businessId,action,detail}); if(error) throw new Error(error.message);
 }
 
-export async function reviewStock(id: string, businessId: string | null, version: string, action: "nonrenewal" | "release" | "expire" | "verified_release" | "verified_invalid" | "early_cancel", expiresOn?: string, reason?: string) {
+export async function reviewStock(id: string, businessId: string | null, version: string, action: "nonrenewal" | "release" | "expire" | "verified_release" | "verified_invalid" | "early_cancel", expiresOn?: string, reason?: string, verifyRenewedUnit = false) {
   const db = await admin();
   let query = db.from("stock_items").select("id,updated_at,protected_delivery_id,status,expires_on").eq("id", id);
   query = businessId ? query.eq("business_id", businessId) : query.is("business_id", null);
@@ -100,7 +100,10 @@ export async function reviewStock(id: string, businessId: string | null, version
     }
   }
   const {opsDB}=await import("@/lib/workspace/operations.server");
-  const result = await opsDB().rpc("ma2_review_stock", { p_id: id, p_business: businessId, p_version: version, p_action: action, p_expiry: expiresOn || null, p_document: document, p_reason: reason?.trim() || null });
+  const dbRpc = opsDB();
+  const result = verifyRenewedUnit
+    ? await dbRpc.rpc("ma2_release_renewed_stock_unit", { p_id: id, p_version: version, p_expiry: expiresOn || null, p_document: document })
+    : await dbRpc.rpc("ma2_review_stock", { p_id: id, p_business: businessId, p_version: version, p_action: action, p_expiry: expiresOn || null, p_document: document, p_reason: reason?.trim() || null });
   if (result.error) throw new Error(result.error.message);
   return { status: String(result.data) };
 }
@@ -113,7 +116,7 @@ export async function verifyStockUnit(id:string,version:string,active:boolean,ex
   const children=await db.from("stock_items").select("id").eq("parent_stock_id",id).limit(1);
   if(children.error||children.data?.length)throw new Error("Valida los perfiles individualmente.");
   if(active&&!["expired","review"].includes(data.status)&&!(data.expires_on&&data.expires_on<businessToday()))throw new Error("La cuenta todavía está vigente; no se puede liberar.");
-  return reviewStock(id,null,version,active?"verified_release":"verified_invalid",expiry);
+  return reviewStock(id,null,version,active?"verified_release":"verified_invalid",expiry,undefined,active);
 }
 
 export async function expireStockReviews() {
