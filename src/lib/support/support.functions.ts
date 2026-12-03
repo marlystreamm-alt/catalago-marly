@@ -382,6 +382,37 @@ export const supportReplacementOptions = createServerFn({ method: "POST" })
     return result.data as { id: string; label: string; version: string }[];
   });
 
+async function readReplacementOriginal(
+  ops: Awaited<ReturnType<typeof access>>,
+  caseId: string,
+) {
+  const stored = await ops.opsDB()
+    .from("notification_log")
+    .select("detail")
+    .eq("channel", "support_snapshot:" + caseId)
+    .maybeSingle();
+  if (stored.error || !stored.data)
+    throw new Error("No se pudo consultar la vigencia de la entrega original.");
+  const { decryptPayload } = await import("@/lib/deliveries/deliveries.server");
+  return decryptPayload<import("@/lib/stock/types").StockItem>(stored.data.detail);
+}
+
+export const supportReplacementSummary = createServerFn({ method: "POST" })
+  .validator((value: unknown) => caseAuth.parse(value))
+  .handler(async ({ data }) => {
+    const ops = await access(data.code);
+    const report = await ops.readRecord(data.caseId);
+    if (report.module !== "reports" || !report.supportStockId || report.status === "resolved")
+      throw new Error("Reporte no disponible.");
+    const { businessToday } = await import("@/lib/stock/duration");
+    const original = await readReplacementOriginal(ops, report.id);
+    return {
+      replacementOn: businessToday(),
+      expiresOn: original.expiresOn,
+      warrantyUntil: report.data.warrantyUntil || null,
+    };
+  });
+
 export const supportPrepareReplacement = createServerFn({ method: "POST" })
   .validator((v: unknown) =>
     caseAuth
@@ -422,16 +453,7 @@ export const supportPrepareReplacement = createServerFn({ method: "POST" })
     const db = ops.opsDB();
     if (report.data.replacementDocumentId)
       throw new Error("Ya hay una reposición en este reporte. Puedes copiarla desde Más acciones.");
-    const stored = await db
-      .from("notification_log")
-      .select("detail")
-      .eq("channel", "support_snapshot:" + report.id)
-      .maybeSingle();
-    if (stored.error || !stored.data)
-      throw new Error("No se pudo consultar la vigencia de la entrega original.");
-    const snapshot = await crypto.decryptPayload<import("@/lib/stock/types").StockItem>(
-      stored.data.detail,
-    );
+    const snapshot = await readReplacementOriginal(ops, report.id);
     const { businessToday } = await import("@/lib/stock/duration");
     if (snapshot.expiresOn && snapshot.expiresOn < businessToday())
       throw new Error("La entrega original ya venció.");

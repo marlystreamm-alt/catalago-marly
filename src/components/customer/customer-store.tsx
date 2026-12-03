@@ -125,9 +125,9 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
     [sku,setSku]=useState(initialSku),
     [kind, setKind] = useState("all"),
     [ledger, setLedger] = useState("all");
-  const [delivery, setDelivery] = useState<Awaited<ReturnType<typeof customerDelivery>> | null>(
-      null,
-    ),
+  const [delivery, setDelivery] = useState<
+      Awaited<ReturnType<typeof customerDelivery | typeof customerWebDelivery>> | null
+    >(null),
     [showPassword, setShowPassword] = useState(false),
     [reportTitle, setReportTitle] = useState(""),
     [reportMessage, setReportMessage] = useState(""),
