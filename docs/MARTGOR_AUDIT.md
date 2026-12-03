@@ -1,7 +1,7 @@
 # Auditoría integral de Martgor
 
 Última actualización: 2026-12-03, hora de Monterrey  
-Estado: Panel, Clientes y Soporte de inventario publicados. Activación por correo validada por la administradora.
+Estado: reposiciones, garantías y saldo de proveedores publicados. Activación por correo validada por la administradora.
 
 ## Protocolo permanente de continuidad entre cuentas de ChatGPT Work
 
@@ -18,15 +18,19 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 
 ### Reposiciones, garantías y saldo de proveedores
 
+- **Producción actual:** `68fd6e953ac4924ce07f660a6365912192f2977d`, PR #104, GitHub Actions #233, Netlify `6b11321616257e35b545437f`. La vista previa pasó. El dominio y la URL del despliegue sirvieron la misma versión y «Próximamente». Supabase registró `20261203091032 support_provider_workflows` y confirmó que el listado de candidatos y los movimientos de proveedor requieren acceso de servidor.
+- La inspección comprobó respuesta HTTP 200 en portada, Cuenta, Mi catálogo, Acceso, Plataforma y Contratar. El chequeo de TypeScript quedó limpio en las fichas y funciones modificadas. Persisten errores de tipos en módulos preexistentes ajenos a este lote, entre ellos compras, stock y tiendas.
+
+
 - Se conserva el recorrido publicado en #103. Reemplazar permite asignar una unidad disponible de Stock o preparar una entrega protegida con credenciales nuevas. Stock exige la misma variante, modalidad y duración, y cobertura de la vigencia original. La unidad se asigna una sola vez, sin venta nueva y con el caso original bloqueado. La entrega de reemplazo se comparte desde Soporte; no se reescribe el pedido histórico.
 - Proveedores conserva su saldo previo y reúne garantías, condiciones, abonos y consumos confirmados en la ficha existente. Los movimientos requieren importe y referencia, quedan en historial cifrado y no impactan saldos de clientes, Caja ni Finanzas. El caso de garantía solo puede acreditar un abono. El consumo se registra manualmente al confirmarlo.
 - El borrador de WhatsApp se genera con los datos de la cuenta reportada y siempre queda disponible para revisión. El formato compartido recuperado de Monky y Román usa P./C., falla y correo; los días, fecha inicial y reglas pueden configurarse por proveedor. La contraseña requiere habilitación individual, y Copiar ficha la excluye. No se recuperó el texto literal de Yasmin ni condiciones individuales completas; su plantilla está editable, con un formato general de partida. Los plazos particulares solo se muestran cuando hay regla registrada y fecha original.
 - Inspección dirigida de flujos administrativos: separación de pedidos, trámites y asignaciones ya publicada en #102. Celular, Echo y app Alexa aparecen habilitados en producción y aún no registran envíos posteriores a #102 en la última consulta. Se corrigieron las etiquetas de retirada fuera de Clientes y los datos de contacto que recibe la lista unificada de pedidos. La revisión visual autenticada de iPhone queda con la administradora. No se enviaron mensajes, modificaron clientes reales ni repitieron pruebas de activación por correo.
-- Pruebas nuevas: formato, privacidad del borrador, garantía y cálculo en centavos. En PostgreSQL aislado se verificaron selección, rechazo de una unidad obsoleta, asignación de reposición, conservación de la venta, deduplicación del abono y registro del consumo. La migración queda pendiente de las verificaciones existentes para publicar.
+- Pruebas nuevas: formato, privacidad del borrador, garantía y cálculo en centavos. En PostgreSQL aislado se verificaron selección, rechazo de una unidad obsoleta, asignación de reposición, conservación de la venta, deduplicación del abono y registro del consumo. La migración y la publicación quedaron verificadas por separado.
 
 ### Panel, Clientes y Soporte de inventario
 
-- **Producción actual:** `ffe2f473e8f99d1e7ace599513587e4396594066`, PR #103 y Netlify `6b112e56df0c8bbd214518d1`. El dominio y el enlace del despliegue sirvieron la misma versión. La contratación pública siguió en «Próximamente». Supabase registró `20261203085432 compact_customer_and_support` y confirmó el bloqueo de stock activo y las operaciones de Soporte limitadas al servidor.
+- **Publicación anterior:** `ffe2f473e8f99d1e7ace599513587e4396594066`, PR #103 y Netlify `6b112e56df0c8bbd214518d1`. El dominio y el enlace del despliegue sirvieron la misma versión. La contratación pública siguió en «Próximamente». Supabase registró `20261203085432 compact_customer_and_support` y confirmó el bloqueo de stock activo y las operaciones de Soporte limitadas al servidor.
 - La comprobación posterior a la publicación fue de la página pública y de los permisos de la base. El recorrido visual autenticado en celular y la primera evidencia cargada desde un equipo autorizado quedan pendientes. Las pruebas de datos se hicieron en una base aislada.
 
 - Inicio conserva un indicador compacto del respaldo. Distingue estados pendientes de un fallo confirmado. Bóveda de documentos y Métodos quedan como opciones independientes del menú lateral.
@@ -34,6 +38,13 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 - Se puede reportar una cuenta desde Stock, Entregas, Vigencias, Historial del cliente y la ficha de Proveedor. Soporte guarda una copia cifrada de los datos e historial originales. Bloquea la venta y liberación mientras esté abierto, separa las decisiones de cliente y de proveedor y admite evidencia interna cifrada de hasta 3 MB por archivo. Una reposición genera una entrega protegida. Cerrar por falta de servicio reutiliza la regla de Vencidas y conserva el importe y vigencia originales. El saldo confirmado por un proveedor se anota en el caso; no se acredita como movimiento financiero automáticamente.
 - Validación local con datos ficticios: compilación, siete pruebas de navegación, historial y alcance, más la prueba SQL de reintentos, bloqueo, entrega protegida, resolución y acreditación manual y automática. El SQL se ejecutó en PostgreSQL aislado con el esquema necesario para estos recorridos. No modifica clientes, ventas ni saldos reales. GitHub Actions #230 y la vista previa de Netlify pasaron.
 - Continúan en la bitácora los pendientes ajenos a este lote. Activación por correo permanece validada por la administradora.
+
+### Verificación operativa del 3 de diciembre
+
+- Netlify mostró solicitudes HTTP 499 para el respaldo y una falla en la fase de lectura de la base. Supabase registró dos fallas y posteriormente confirmó el respaldo cifrado a las 03:02:44 de Monterrey. En la carpeta privada de Drive aparecen un manifiesto y las tres partes cifradas del mismo lote. Solo se consultaron los metadatos. La restauración completa sigue sin verificarse.
+- A las 00:30 se generaron cuatro reportes provisionales (diarios del 1 y 2 de diciembre, semanal al 29 y mensual al 30 de noviembre). El corte automático de Caja del 2 de diciembre sigue pendiente de confirmar.
+- El programador devolvió HTTP 200 y el lector bancario registró su revisión a las 03:10 sin error. No se encontraron nuevos avisos bancarios ni movimientos nuevos con vínculo bancario. El registro disponible no fecha los cambios de vínculo en movimientos ya existentes.
+- Hubo cero tiendas elegibles en cada umbral de 5, 2 y 1 días y cero avisos de vencimiento creados. La revisión no forzó ejecuciones ni envíos.
 
 ### Punto de reanudación
 
