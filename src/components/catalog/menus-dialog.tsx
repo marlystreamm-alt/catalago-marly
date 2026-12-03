@@ -44,10 +44,12 @@ import {
   menusSaveItem,
   menusSetAccess,
   menusSetCredentials,
+  menusGenerateAccess,
   menusSetFeatures,
 } from "@/lib/menus/menus.functions";
 import {
   businessStatus,
+  COMMERCIAL_FEATURES,
   EDIT_FEATURES,
   FEATURE_LABELS,
   VIEW_FEATURES,
@@ -57,6 +59,11 @@ import {
   type MenuItem,
   type MenuSpace,
 } from "@/lib/menus/types";
+
+const serviceLabels = {
+  store:"Tienda contratada", catalog:"Catálogo digital", menu:"Menú digital", directory:"Directorio",
+} as const;
+type NewService = keyof typeof serviceLabels;
 
 const money = (n: number) =>
   new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format(n);
@@ -83,6 +90,8 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
   const [accessPassword, setAccessPassword] = useState("");
   const [accessPassword2, setAccessPassword2] = useState("");
   const [showAccessPassword, setShowAccessPassword] = useState(false);
+  const [creation,setCreation]=useState<NewService|null>(null);
+  const [ownerSetup,setOwnerSetup]=useState<Awaited<ReturnType<typeof menusGenerateAccess>>|null>(null);
   const [masterSection, setMasterSection] = useState<BusinessToolsSection>("todo");
 
   const refreshList = useCallback(async (value: string) => {
@@ -96,6 +105,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
 
   const openMenu = useCallback(
     async (businessId: string) => {
+      setOwnerSetup(null);
       setBusy(true);
       try {
         const data = await menusLoad({ data: { code, businessId } });
@@ -140,31 +150,35 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
 
   /* --------------------------------- Negocios -------------------------------- */
 
-  const addBusiness = async () => {
+  const addBusiness = async (form:FormData) => {
+    if (!creation || busy) return;
+    const text=(name:string)=>String(form.get(name)||"").trim();
     setBusy(true);
     try {
-      await menusSaveBusiness({
-        data: {
-          code,
-          business: {
-            slug: "",
-            name: "Negocio nuevo",
-            ownerName: "",
-            whatsapp: "",
-            address: "",
-            notes: "",
-            active: true,
-            sortIndex: businesses.length,
-          },
-        },
-      });
+      const created = await menusSaveBusiness({data:{code,business:{
+        serviceKind:creation,slug:text("slug"),name:text("name"),ownerName:text("ownerName"),
+        ownerEmail:text("ownerEmail"),whatsapp:text("whatsapp"),notes:text("notes"),active:creation!=="store",
+        contractStartedOn:text("contractStartedOn")||undefined,expiresOn:text("expiresOn")||null,
+        renewalPrice:Number(text("renewalPrice"))||0,planName:serviceLabels[creation],sortIndex:businesses.length,
+      }}});
+      setCreation(null);
       await refreshList(code);
-      toast.success("Negocio creado");
-    } catch (e) {
-      toast.error(errText(e));
-    } finally {
-      setBusy(false);
-    }
+      await openMenu(created.id);
+      toast.success(`${serviceLabels[creation]} creado`);
+    }catch(e){toast.error(errText(e));}
+    finally{setBusy(false);}
+  };
+
+  const issueOwnerAccess=async(business:MenuBusiness)=>{
+    const username=accessUsername.trim().toLowerCase() || business.slug;
+    if(business.hasAccess&&!confirm("¿Generar un acceso nuevo para la persona propietaria? Su acceso anterior dejará de funcionar."))return;
+    setBusy(true);
+    try{
+      const issued=await menusGenerateAccess({data:{code,id:business.id,username}});
+      setOwnerSetup(issued);
+      await refreshList(code);
+    }catch(e){toast.error(errText(e));}
+    finally{setBusy(false);}
   };
 
   const patchBusiness = async (business: MenuBusiness) => {
@@ -405,10 +419,30 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
         ) : !business ? (
           <div className="space-y-3">
             <div className="flex flex-wrap gap-2">
-              <Button onClick={addBusiness} disabled={busy} size="sm" className="rounded-xl">
-                <Plus className="mr-1.5 size-4" />
-                Agregar negocio
-              </Button>
+              {(["store","catalog","menu","directory"] as const).map(kind=><Button key={kind} onClick={()=>setCreation(kind)} disabled={busy} size="sm" variant={kind==="store"?"default":"outline"}>
+                <Plus className="size-4"/>{kind==="store"?"Crear tienda":kind==="catalog"?"Crear catálogo":kind==="menu"?"Crear menú":"Crear directorio"}
+              </Button>)}
+              {creation&&<Dialog open onOpenChange={open=>{if(!open&&!busy)setCreation(null);}}>
+                <DialogContent className="max-h-[90dvh] overflow-y-auto">
+                  <DialogHeader><DialogTitle>{serviceLabels[creation]}</DialogTitle>
+                    <DialogDescription>Se crea un servicio independiente y vacío.</DialogDescription>
+                  </DialogHeader>
+                  <form className="grid gap-2" onSubmit={e=>{e.preventDefault();void addBusiness(new FormData(e.currentTarget));}}>
+                    <label className="seller-field">Nombre<Input name="name" required maxLength={120}/></label>
+                    <label className="seller-field">Dirección del enlace<Input name="slug" placeholder="mi-negocio" maxLength={60} pattern="[a-z0-9][a-z0-9-]{2,59}"/></label>
+                    <label className="seller-field">Nombre del propietario<Input name="ownerName" maxLength={120}/></label>
+                    <label className="seller-field">Correo del propietario<Input type="email" name="ownerEmail" maxLength={200}/></label>
+                    <label className="seller-field">Teléfono<Input type="tel" name="whatsapp" maxLength={40}/></label>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <label className="seller-field">Fecha de contratación<Input type="date" name="contractStartedOn"/></label>
+                      <label className="seller-field">Vigencia<Input type="date" name="expiresOn"/></label>
+                    </div>
+                    <label className="seller-field">Importe contratado<Input name="renewalPrice" type="number" min={0} step="0.01"/></label>
+                    <label className="seller-field">Observaciones<Textarea name="notes" rows={2} maxLength={1000}/></label>
+                    <Button size="sm" disabled={busy}>Crear servicio</Button>
+                  </form>
+                </DialogContent>
+              </Dialog>}
               <Button onClick={() => void masterBackup()} disabled={busy || businesses.length === 0} size="sm" variant="outline" className="rounded-xl">
                 <DatabaseBackup className="mr-1.5 size-4" />
                 Respaldo maestro
@@ -435,7 +469,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                           onClick={() => void openMenu(b.id)}
                           className="min-w-0 flex-1 text-left"
                         >
-                          <span className="block truncate text-sm font-semibold">{b.name}</span>
+                          <span className="block truncate text-sm font-semibold">{b.name}<small className="block text-muted-foreground">{b.serviceKind?serviceLabels[b.serviceKind]:"Registro anterior"}</small></span>
                           <span className="block truncate text-xs text-muted-foreground">
                             {b.ownerName || "Sin dueño"} · {b.whatsapp || "sin WhatsApp"}
                           </span>
@@ -749,7 +783,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
               </div>
               <h3 className="pt-1 text-sm font-semibold">Lo que el dueño puede editar</h3>
               <div className="grid gap-2 sm:grid-cols-2">
-                {EDIT_FEATURES.map((k) => (
+                {EDIT_FEATURES.filter(k=>!business.serviceKind||business.serviceKind==="store"||!COMMERCIAL_FEATURES.some(key=>key===k)).map((k) => (
                   <label key={k} className="flex items-center gap-2 text-sm">
                     <Switch
                       checked={business.features[k]}
@@ -764,7 +798,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
             </section>
 
             <section className="card-soft space-y-3 rounded-2xl border border-border bg-card p-3">
-              <h3 className="text-sm font-semibold">Acceso del cliente</h3>
+              <h3 className="text-sm font-semibold">Acceso de propietario</h3>
               <p className="text-xs text-muted-foreground">
                 Tú eliges el usuario y la contraseña. No se genera ninguna clave predeterminada.
               </p>
@@ -787,12 +821,22 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" disabled={busy} onClick={()=>void issueOwnerAccess(business)}>Generar acceso temporal</Button>
                 <Button size="sm" className="rounded-xl" onClick={() => void saveCredentials(business)} disabled={!accessUsername.trim() || !accessPassword || accessPassword !== accessPassword2}>Guardar acceso</Button>
                 {business.hasAccess ? <>
                   <Button size="sm" variant="outline" className="rounded-xl" onClick={() => void patchAccess(business, { suspended: !business.accessSuspended })}>{business.accessSuspended ? "Reactivar acceso" : "Suspender acceso"}</Button>
                   <Button size="sm" variant="outline" className="rounded-xl" onClick={() => void patchAccess(business, { revoke: true })}>Quitar acceso</Button>
                 </> : null}
               </div>
+              {ownerSetup?.slug===business.slug&&<div className="rounded-lg border p-2 text-sm">
+                <p>Comparte la clave temporal únicamente con la persona propietaria. Se le pedirá establecer su contraseña al entrar.</p>
+                <p className="mt-2 break-all">Usuario: {ownerSetup.username}</p>
+                <p className="break-all">Contraseña temporal: <code>{ownerSetup.password}</code></p>
+                <div className="mt-2 flex gap-2">
+                  <Button size="sm" variant="outline" onClick={()=>void copyText(`${origin}/acceso?usuario=${encodeURIComponent(ownerSetup.username)}\nContraseña temporal: ${ownerSetup.password}`)}>Copiar acceso</Button>
+                  <Button size="sm" variant="ghost" onClick={()=>setOwnerSetup(null)}>Ocultar clave</Button>
+                </div>
+              </div>}
               <p className="text-xs text-muted-foreground">
                 {business.hasAccess ? `${business.accessSuspended ? "Suspendido" : "Activo"} · usuario: ${business.accessUsername || "pendiente"}` : "Todavía no tiene usuario y contraseña."}
               </p>

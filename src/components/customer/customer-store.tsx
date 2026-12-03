@@ -287,7 +287,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
       </main>
     );
   if (loading || !shop) return <AccessLoading/>;
-  const renderClientMenu=()=>data?<nav className="ma2-client-menu space-y-1" aria-label="Panel de cliente"><div className="rounded-2xl bg-card border p-3 mb-4"><div className="flex items-center gap-2"><span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/15 font-bold text-primary">{data.name.slice(0,1).toUpperCase()}</span><div className="min-w-0"><strong className="block truncate">{data.name}</strong><span className="block truncate text-xs text-muted-foreground">{data.email}</span></div></div><p className="mt-3 text-xs text-muted-foreground">Saldo disponible</p><strong className="text-xl text-primary">{money(data.balance)}</strong></div><p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Mi cuenta</p>{tabs.map(([key,label,Icon])=><button key={key} className={tab===key?"active":""} aria-current={tab===key?"page":undefined} disabled={data.mustChange&&key!=="cuenta"} onClick={()=>{setTab(key);if(key==="tienda"){setSku("");setQuery("");setKind("all");}if(key==="reportes")setReportKind("reports");if(key==="ayuda")setReportKind("questions");setMenu(false);setError("");window.scrollTo({top:0,behavior:"instant"});}}><Icon className="size-4"/>{label}</button>)}{support && <a href={support} target="_blank" rel="noopener noreferrer"><LifeBuoy className="size-4"/> Ayuda por WhatsApp</a>}<StoreInvitation /></nav>:null;
+  const renderClientMenu=()=>data?<nav className="ma2-client-menu space-y-1" aria-label="Panel de cliente"><div className="rounded-2xl bg-card border p-3 mb-4"><div className="flex items-center gap-2"><span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/15 font-bold text-primary">{data.name.slice(0,1).toUpperCase()}</span><div className="min-w-0"><strong className="block truncate">{data.name}</strong><span className="block truncate text-xs text-muted-foreground">{data.email}</span></div></div><p className="mt-3 text-xs text-muted-foreground">Saldo disponible</p><strong className="text-xl text-primary">{money(data.balance)}</strong></div><p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Mi cuenta</p>{tabs.filter(([key])=>!shop?.features || (key==="reportes"?shop.features.reports:key==="ayuda"?(shop.features.reports||shop.features.requests):key!=="avisos")).map(([key,label,Icon])=><button key={key} className={tab===key?"active":""} aria-current={tab===key?"page":undefined} disabled={data.mustChange&&key!=="cuenta"} onClick={()=>{setTab(key);if(key==="tienda"){setSku("");setQuery("");setKind("all");}if(key==="reportes")setReportKind("reports");if(key==="ayuda")setReportKind(shop?.features&&!shop.features.reports?"requests":"questions");setMenu(false);setError("");window.scrollTo({top:0,behavior:"instant"});}}><Icon className="size-4"/>{label}</button>)}{support && <a href={support} target="_blank" rel="noopener noreferrer"><LifeBuoy className="size-4"/> Ayuda por WhatsApp</a>}<StoreInvitation /></nav>:null;
   return (
     <main
       className="buyer-app seller-app ma2-unified"
@@ -630,7 +630,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                     con saldo.
                   </p>
                 ) : null}
-                {shop.id&&<Button variant="outline" className="mt-5" asChild><a href={`/${encodeURIComponent(shop.slug)}`}>Catálogo y pedidos por WhatsApp</a></Button>}
+                {shop.id&&shop.features?.catalog&&<Button variant="outline" className="mt-5" asChild><a href={`/${encodeURIComponent(shop.slug)}`}>Catálogo y pedidos por WhatsApp</a></Button>}
               </>
             ) : null}
             {tab === "saldo" ? (
@@ -793,9 +793,9 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                         setTab(kind === "reports" ? "reportes" : "ayuda");
                       }}
                     >
-                      <option value="reports">Reportar falla</option>
-                      <option value="questions">Pregunta / ayuda</option>
-                      <option value="requests">Pedido por encargo</option>
+                      {(!shop.features||shop.features.reports)&&<option value="reports">Reportar falla</option>}
+                      {(!shop.features||shop.features.reports)&&<option value="questions">Pregunta / ayuda</option>}
+                      {(!shop.features||shop.features.requests)&&<option value="requests">Pedido por encargo</option>}
                     </select>
                   </label>
                   {reportsClosed && <p role="status" className="rounded-xl border bg-muted/40 p-3 text-sm">

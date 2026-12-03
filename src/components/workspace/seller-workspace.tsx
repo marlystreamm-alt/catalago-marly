@@ -85,7 +85,7 @@ const SECTIONS = [
   ["reports", "🛠️", "Soporte"],
   ["questions", "💬", "Dudas de clientes"],
   ["clients", "👥", "Clientes"],
-  ["web-shops", "🏪", "Tiendas web"],
+  ["web-shops", "🏪", "Tiendas contratadas y servicios"],
   ["wallet", "💸", "Recargas"],
   ["credit", "💳", "Créditos"],
   ["inventory", "📦", "Inventario"],
@@ -134,6 +134,8 @@ export function SellerLayout({
   children,
   onNotifications,
   appearance,
+  availableSections,
+  showStoreLink = true,
 }: {
   section: Section;
   onSection: (section: Section) => void;
@@ -145,6 +147,8 @@ export function SellerLayout({
   children: ReactNode;
   onNotifications?: () => void;
   appearance?: Appearance;
+  availableSections?: readonly Section[];
+  showStoreLink?: boolean;
 }) {
   useMa2Appearance(appearance);
   const [open, setOpen] = useState(false);
@@ -152,14 +156,18 @@ export function SellerLayout({
   const [qrData, setQrData] = useState("");
   const [expanded,setExpanded]=useState<Section|null>(null);
   const selected = SECTIONS.find((s) => s[0] === section)!;
-  const go=(id:Section)=>{onSection(id);setOpen(false);};
+  const isVisible=(id:Section)=>!availableSections || availableSections.includes(id);
+  const go=(id:Section)=>{onSection(isVisible(id)?id:"home");setOpen(false);};
+  const groups=availableSections?NAV_GROUPS.filter(group=>isVisible(group.main)).map(group=>({
+    ...group,children:group.children.filter(isVisible),
+  })):NAV_GROUPS;
   const parent = section==="shop"||section==="combos"?"inventory":NAV_GROUPS.find((group) => group.children.includes(section))?.main ?? "home";
   const navButton=(id:Section,label?:string)=>{const item=SECTIONS.find(s=>s[0]===id)!;return <button key={id} onClick={()=>go(id)} className={`w-full ${id===section?"active":""}`} aria-current={id===section?"page":undefined}><span aria-hidden="true">{item[1]}</span>{label||item[2]}</button>;};
   const nav = (
     <>
       <p className="seller-nav-caption">PANEL</p>
       <nav aria-label="Panel de tu negocio">
-        {NAV_GROUPS.map(group=>{const active=group.main===section||group.children.includes(section),show=expanded===group.main;return <div key={group.main} className="min-w-0">
+        {groups.map(group=>{const active=group.main===section||group.children.includes(section),show=expanded===group.main;return <div key={group.main} className="min-w-0">
           <div className={`flex items-center gap-1 rounded-xl ${active&&group.main!==section?"bg-primary/5":""}`}><div className="min-w-0 flex-1">{navButton(group.main,group.label)}</div>{group.children.length>0&&<button type="button" aria-label={`${show?"Ocultar":"Mostrar"} opciones de ${group.label||SECTIONS.find(s=>s[0]===group.main)?.[2]}`} aria-expanded={show} onClick={()=>setExpanded(show?null:group.main)} className="!w-9 !shrink-0 !justify-center !px-1"><span aria-hidden="true">{show?"▴":"▾"}</span></button>}</div>
           {show&&<div className="ml-3 border-l border-border pl-2">{group.children.map(id=>navButton(id))}</div>}
         </div>;})}
@@ -198,9 +206,9 @@ export function SellerLayout({
           setQrData(code.createDataURL(5, 8));
           setQr(true);
         }}><QrCode /> QR</Button>
-        <Button type="button" size="sm" variant="ghost" onClick={() => go("appearance")}>
+        {isVisible("appearance")&&<Button type="button" size="sm" variant="ghost" onClick={() => go("appearance")}>
           <Pencil /> {appearance?.logoImage ? "Cambiar logo" : "Agregar logo"}
-        </Button>
+        </Button>}
       </div>
     </section>
   );
@@ -231,19 +239,19 @@ export function SellerLayout({
                 className="h-full w-full object-contain"
               />
             ) : (
-              "MA²"
+              availableSections ? name.trim().slice(0,1).toUpperCase() : "MA²"
             )}
           </button>
           <span className="seller-topbar-name">{name}</span>
         </div>
         <div className="flex items-center gap-1">
-          <button
+          {(!availableSections || onNotifications)&&<button
             className="seller-icon-button"
             aria-label="Avisos y notificaciones"
             onClick={() => (onNotifications ? onNotifications() : onSection("settings"))}
           >
             <Bell className="size-4" />
-          </button>
+          </button>}
           <button
             className="seller-icon-button"
             aria-label={dark ? "Activar modo claro" : "Activar modo oscuro"}
@@ -298,7 +306,7 @@ export function SellerLayout({
           ) : null}
         </div>
         <div className="space-y-4">
-          {section === "home" && shareCard}
+          {section === "home" && showStoreLink && shareCard}
           {children}
         </div>
       </main>

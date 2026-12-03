@@ -1,3 +1,5 @@
+import {ShopTeam} from "@/components/workspace/shop-team";
+import {SellerLayout, type Section} from "@/components/workspace/seller-workspace";
 import { ShopFinancePanel } from "@/components/workspace/shop-finance-panel";
 import { OwnerPurchases } from "@/components/customer/owner-purchases";
 import { CustomerManager } from "@/components/customer/customer-manager";
@@ -23,6 +25,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { StockManagerDialog } from "@/components/catalog/stock-manager-dialog";
 import {
   ownerChangePassword,
+  ownerSaveBusiness,
   ownerDeleteCategory,
   ownerDeleteItem,
   ownerDeleteSpace,
@@ -181,6 +184,14 @@ function SubcategoryCoverEditor({
 function OwnerPanel() {
   const nav = useNavigate();
   const [financeOpen, setFinanceOpen] = useState(false);
+  const [section,setSection] = useState<Section>("home");
+  const [dark,setDark] = useState(false);
+  useEffect(()=>{
+    const root=document.documentElement;
+    const previous=root.classList.contains("dark");
+    if(dark)root.classList.add("dark");
+    return ()=>{root.classList.toggle("dark",previous);};
+  },[dark]);
   const [data, setData] = useState<OwnerData | null>(null),
     [busy, setBusy] = useState(true),
     [spaceId, setSpaceId] = useState(""),
@@ -192,7 +203,7 @@ function OwnerPanel() {
       : "";
   const load = useCallback(async () => {
     if (!token) {
-      void nav({ to: "/" });
+      void nav({ to: "/acceso" });
       return;
     }
     setBusy(true);
@@ -210,7 +221,7 @@ function OwnerPanel() {
     } catch (e) {
       toast.error(er(e));
       clearOwnerToken();
-      void nav({ to: "/" });
+      void nav({ to: "/acceso" });
     } finally {
       setBusy(false);
     }
@@ -456,127 +467,55 @@ function OwnerPanel() {
     setData((d) =>
       d ? { ...d, items: d.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) } : d,
     );
-  return (
-    <main className="min-h-screen bg-background px-3 py-4">
+  const exit=()=>{
+    clearOwnerToken();
+    setData(null);
+    void ownerSignOut({data:{token}}).catch(()=>undefined);
+    window.location.replace("/acceso");
+  };
+  const contract = <section className="seller-card space-y-2">
+    <h2 className="font-semibold">Mi contratación</h2>
+    <p className="text-sm">{data.business.planName} · {status}</p>
+    {data.business.expiresOn&&<p className="text-sm">Vigencia hasta {data.business.expiresOn.split("-").reverse().join("/")}</p>}
+    {data.expiryNotice&&days!==null&&days>0&&<p role="status" className="text-sm text-amber-700">Tu tienda vence en {days} {days===1?"día":"días"}.</p>}
+  </section>;
+  if (data.mustChangePassword) return <main className="mx-auto max-w-md p-4">
+    <form className="seller-card space-y-3" onSubmit={async event=>{
+      event.preventDefault();
+      try{
+        await ownerChangePassword({data:{token,password:newPass}});
+        clearOwnerToken();
+        toast.success("Contraseña actualizada. Entra con tu nueva contraseña.");
+        void nav({to:"/acceso"});
+      }catch(e){toast.error(er(e));}
+    }}>
+      <h1 className="font-semibold">Establece tu contraseña</h1>
+      <label className="seller-field">Nueva contraseña<Input type="password" required minLength={12}
+        maxLength={120} autoComplete="new-password" value={newPass} onChange={e=>setNewPass(e.target.value)}/></label>
+      <Button size="sm">Guardar contraseña</Button>
+    </form>
+  </main>;
+
+  const commercial=data.business.serviceKind==="store";
+  const sections:Section[]=["home"];
+  if(can("stock_manager"))sections.push("inventory");
+  if(can("customer_portal"))sections.push("clients","orders");
+  if(can("customer_portal")&&can("customer_support"))sections.push("reports");
+  if(can("finance")&&data.actorKind==="dueno")sections.push("finance");
+  if(can("edit_business")||(can("manage_team")&&data.actorKind==="dueno"))sections.push("settings");
+  if(can("edit_business"))sections.push("appearance");
+  if(can("catalog_manage") && (can("catalog_module")||can("menu_module")||can("directory_module")))sections.push("web-shops");
+  const active=sections.includes(section)?section:"home";
+  const shareUrl=typeof window==="undefined"?"":`${window.location.origin}/tienda/${encodeURIComponent(data.business.slug)}`;
+  const ownerStock=<StockManagerDialog ownerToken={token} ownerFeatures={data.features}
+    ownerNoticeTemplates={data.actorKind==="dueno"&&can("notices")} whatsappTemplate={data.business.whatsappTemplate} embedded/>;
+  const customers=<CustomerManager ownerToken={token} slug={data.business.slug} canWallet={can("customer_wallet")}/>;
+  const ownerAppearance=<BusinessAppearanceEditor businessId={data.business.id} initial={data.business.appearance} ownerToken={token}/>;
+
+  const serviceContent = (
+    <div className={commercial?"":"min-h-screen bg-background px-3 py-4"}>
       <div className="mx-auto max-w-5xl space-y-4">
-        <header className="flex items-center gap-2">
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-semibold text-primary">Administración de tienda</p>
-            <h1 className="truncate text-xl font-bold">{data.business.name}</h1>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              clearOwnerToken();
-              setData(null);
-              void ownerSignOut({ data: { token } }).catch(() => undefined);
-              window.location.replace("/");
-            }}
-          >
-            <LogOut className="mr-1 size-4" />
-            Salir
-          </Button>
-        </header>
-        {data.expiryNotice && days !== null && days > 0 ? (
-          <section aria-label="Aviso de vencimiento" className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-            <b>Vencimiento de tu tienda</b>
-            <p>Fecha de vencimiento: {data.expiryNotice.expiresOn.split("-").reverse().join("/")}. {days === 1 ? "Queda 1 día." : `Quedan ${days} días.`}</p>
-          </section>
-        ) : null}
-        {((!data.expiryNotice || days === 0) && days !== null && days <= 7) || status === "prorroga" ? (
-          <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-            <b>
-              {status === "prorroga"
-                ? "Tu servicio está en día de prórroga."
-                : days === 0
-                  ? "Tu servicio vence hoy."
-                  : `Tu servicio vence en ${days} día(s).`}
-            </b>
-            <p>
-              Al terminar la prórroga se suspenderán el acceso y los enlaces públicos hasta que el
-              administrador reactive tu servicio.
-            </p>
-          </div>
-        ) : null}
-        {can("edit_business") ? (
-          <section className="rounded-3xl border bg-card p-4">
-            <BusinessAppearanceEditor
-              businessId={data.business.id}
-              initial={data.business.appearance}
-              ownerToken={token}
-            />
-          </section>
-        ) : null}
-        <section className="rounded-3xl border bg-card p-4">
-          <h2 className="font-semibold">Mi contratación</h2>
-          <div className="mt-2 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-            <div>
-              <span className="text-muted-foreground">Plan</span>
-              <p className="font-medium">{data.business.planName}</p>
-            </div>
-            <div>
-              <span className="text-muted-foreground">Pestañas</span>
-              <p className="font-medium">
-                {visibleSpaces.length}
-                {requestedSpace ? " visible" : " / " + data.business.allowedSpaces}
-              </p>
-            </div>
-            <div>
-              <span className="text-muted-foreground">Vigencia</span>
-              <p className="font-medium">{data.business.expiresOn || "Sin fecha"}</p>
-            </div>
-            <div>
-              <span className="text-muted-foreground">Renovación</span>
-              <p className="font-medium">${data.business.renewalPrice.toFixed(2)}</p>
-            </div>
-            <div>
-              <span className="text-muted-foreground">Día de corte</span>
-              <p className="font-medium">{data.business.billingDay || "—"}</p>
-            </div>
-            <div>
-              <span className="text-muted-foreground">Prórroga</span>
-              <p className="font-medium">{data.business.graceDays} día</p>
-            </div>
-            <div>
-              <span className="text-muted-foreground">Estado</span>
-              <p className="font-medium capitalize">{status}</p>
-            </div>
-            <div>
-              <span className="text-muted-foreground">Módulos</span>
-              <p className="font-medium">
-                {Object.entries(data.features).filter(([, v]) => v).length} activos
-              </p>
-            </div>
-          </div>
-        </section>
-        {data.mustChangePassword ? (
-          <section className="rounded-2xl border border-primary/30 p-3">
-            <p className="text-sm font-semibold">Cambia tu contraseña temporal</p>
-            <div className="mt-2 flex gap-2">
-              <Input
-                type="password"
-                value={newPass}
-                onChange={(e) => setNewPass(e.target.value)}
-                placeholder="Nueva contraseña"
-              />
-              <Button
-                onClick={async () => {
-                  try {
-                    await ownerChangePassword({ data: { token, password: newPass } });
-                    setNewPass("");
-                    await load();
-                    toast.success("Contraseña actualizada");
-                  } catch (e) {
-                    toast.error(er(e));
-                  }
-                }}
-              >
-                Guardar
-              </Button>
-            </div>
-          </section>
-        ) : null}
+        {!commercial&&<>{contract}{can("edit_business")&&ownerAppearance}</>}
         <section className="rounded-3xl border bg-card p-4">
           <div className="flex flex-wrap items-center gap-2">
             <div className="mr-auto">
@@ -588,7 +527,7 @@ function OwnerPanel() {
             <Button
               size="sm"
               onClick={() => void addSpace()}
-              disabled={!!requestedSpace || data.spaces.length >= data.business.allowedSpaces}
+              disabled={!!requestedSpace || (commercial&&!can("edit_categories")) || data.spaces.length >= data.business.allowedSpaces}
             >
               <Plus className="mr-1 size-4" />
               Agregar sección
@@ -1019,19 +958,19 @@ function OwnerPanel() {
             ))}
           </div>
         </section>
-        {data.actorKind === "dueno" && !data.mustChangePassword && data.business.slug !== "ma2" && can("finance") && (
+        {!commercial && data.actorKind === "dueno" && !data.mustChangePassword && data.business.slug !== "ma2" && can("finance") && (
           <details onToggle={event => setFinanceOpen(event.currentTarget.open)} className="rounded-3xl border bg-card p-4">
             <summary className="cursor-pointer font-semibold">Finanzas</summary>
             {financeOpen && <div className="mt-3"><ShopFinancePanel token={token} /></div>}
           </details>
         )}
-        {can("stock_manager") ? (
+        {!commercial&&can("customer_portal") ? (
           <>
             <OwnerPurchases ownerToken={token} />
-            <CustomerManager ownerToken={token} slug={data.business.slug} />
+            {customers}
           </>
         ) : null}
-        {can("stock_manager") ? (
+        {!commercial&&can("stock_manager") ? (
           <section className="rounded-3xl border bg-card p-4">
             <h2 className="mb-2 font-semibold">Módulos contratados</h2>
             <StockManagerDialog
@@ -1043,6 +982,39 @@ function OwnerPanel() {
           </section>
         ) : null}
       </div>
-    </main>
+    </div>
   );
+  if (!commercial) return <><div className="flex items-center justify-between px-3 py-2"><strong>{data.business.name}</strong><Button size="sm" variant="outline" onClick={exit}>Salir</Button></div>{serviceContent}</>;
+  return <SellerLayout section={active} onSection={setSection} availableSections={sections}
+    shareUrl={shareUrl} showStoreLink={can("customer_portal")} name={data.business.name} appearance={data.business.appearance}
+    dark={dark} onTheme={()=>setDark(value=>!value)} onLogout={exit}>
+    {active==="home"&&contract}
+    {active==="inventory"&&ownerStock}
+    {active==="clients"&&customers}
+    {active==="orders"&&<>
+      <OwnerPurchases ownerToken={token}/>
+      {can("customer_requests")&&<CustomerManager ownerToken={token} slug={data.business.slug} mode="requests"/>}
+    </>}
+    {active==="reports"&&<CustomerManager ownerToken={token} slug={data.business.slug} mode="reports"/>}
+    {active==="finance"&&<ShopFinancePanel token={token}/>}
+    {active==="settings"&&<>
+      {can("edit_business")&&<form className="seller-card space-y-2" onSubmit={async e=>{
+        e.preventDefault();
+        const values=new FormData(e.currentTarget);
+        try{
+          await ownerSaveBusiness({data:{token,name:String(values.get("name")||""),
+            whatsapp:String(values.get("whatsapp")||""),address:String(values.get("address")||""),logoUrl:data.business.logoUrl}});
+          await load();toast.success("Datos guardados");
+        }catch(err){toast.error(er(err));}
+      }}>
+        <label className="seller-field">Nombre comercial<Input name="name" required maxLength={80} defaultValue={data.business.name}/></label>
+        <label className="seller-field">WhatsApp<Input name="whatsapp" type="tel" maxLength={40} defaultValue={data.business.whatsapp}/></label>
+        <label className="seller-field">Domicilio<Input name="address" maxLength={160} defaultValue={data.business.address}/></label>
+        <Button size="sm">Guardar datos</Button>
+      </form>}
+      {can("manage_team")&&data.actorKind==="dueno"&&<ShopTeam token={token} features={data.features}/>}
+    </>}
+    {active==="appearance"&&ownerAppearance}
+    {active==="web-shops"&&serviceContent}
+  </SellerLayout>;
 }

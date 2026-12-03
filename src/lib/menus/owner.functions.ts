@@ -1,6 +1,7 @@
 /** Funciones del dueño del catálogo (modo "Mi menú"), validadas con su token de sesión. */
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import {shopAllowsSpace} from "./types";
 import type { MenuCategory, MenuItem, MenuSpace, OwnerData } from "./types";
 
 const token = z.string().min(10);
@@ -10,6 +11,8 @@ export const ownerSignIn = createServerFn({ method: "POST" })
     z.object({ username: z.string().min(1).max(200), password: z.string().min(4).max(120) }).parse(d),
   )
   .handler(async ({ data }): Promise<{ token: string; mustChangePassword: boolean }> => {
+    const { customerThrottle } = await import("@/lib/customer/customer.server");
+    await customerThrottle("owner-login", data.username.trim().toLowerCase(), 10);
     const { ownerLogin } = await import("./menus.server");
     const { token: t, mustChange } = await ownerLogin(data.username, data.password);
     return { token: t, mustChangePassword: mustChange };
@@ -19,8 +22,11 @@ export const ownerLoad = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ token }).parse(d))
   .handler(async ({ data }): Promise<OwnerData> => {
     const { requireOwnerCtx, loadMenu } = await import("./menus.server");
-    const { business, actor, kind } = await requireOwnerCtx(data.token);
-    const menu = await loadMenu(business.id);
+    const { business, actor, kind, mustChange } = await requireOwnerCtx(data.token,true);
+    const menu = !mustChange && business.features.catalog_manage
+      ? await loadMenu(business.id) : {business,spaces:[],categories:[],items:[]};
+    const spaces=menu.spaces.filter(space=>shopAllowsSpace(business,space.kind));
+    const allowedSpaceIds=new Set(spaces.map(space=>space.id));
     const expiry = kind === "dueno" && business.expiresOn
       ? await (await import("@/lib/workspace/operations.server")).opsDB()
           .from("martgor_shop_expiry_notices").select("days_before,expires_on")
@@ -29,10 +35,11 @@ export const ownerLoad = createServerFn({ method: "POST" })
       : null;
     const notice = expiry?.data;
     return {
-      ...menu,
+      ...menu, spaces, categories:menu.categories.filter(r=>r.spaceId && allowedSpaceIds.has(r.spaceId)),
+      items:menu.items.filter(r=>r.spaceId && allowedSpaceIds.has(r.spaceId)),
       expiryNotice: notice ? { daysBefore: notice.days_before, expiresOn: notice.expires_on } : undefined,
       features: business.features,
-      mustChangePassword: kind === "dueno" ? business.accessTemp : false,
+      mustChangePassword: mustChange,
       actorName: actor,
       actorKind: kind,
     };
@@ -48,20 +55,20 @@ export const ownerSignOut = createServerFn({ method: "POST" })
 
 export const ownerChangePassword = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
-    z.object({ token, password: z.string().min(6, "Mínimo 6 caracteres").max(120) }).parse(d),
+    z.object({ token, password: z.string().min(12, "Mínimo 12 caracteres").max(120) }).parse(d),
   )
   .handler(async ({ data }) => {
     const { requireOwnerCtx, hashPassword, randomSalt, logAudit } = await import("./menus.server");
-    const { business, actor, kind, adminId } = await requireOwnerCtx(data.token);
+    const { business, actor, kind, adminId } = await requireOwnerCtx(data.token,true);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const salt = randomSalt();
     const hash = await hashPassword(data.password, salt);
     const error =
       kind === "equipo"
         ? (
-            await supabaseAdmin
+            await (await import("@/lib/workspace/operations.server")).opsDB()
               .from("menu_admins")
-              .update({ access_salt: salt, access_hash: hash, access_temp: false })
+              .update({ access_salt: salt, access_hash: hash, access_temp: false, credentials_issued_at:new Date().toISOString() })
               .eq("id", adminId)
           ).error
         : (
@@ -84,6 +91,8 @@ export const ownerChangePassword = createServerFn({ method: "POST" })
       target: "Contraseña",
       field: "Cambió su contraseña",
     });
+    const {ownerLogout}=await import("./menus.server");
+    await ownerLogout(data.token);
     return { ok: true as const };
   });
 
@@ -153,8 +162,11 @@ export const ownerSaveSpace = createServerFn({ method: "POST" })
     noticeMessage: z.string().max(500).default(""),
   }).parse(d))
   .handler(async ({ data }): Promise<MenuSpace> => {
-    const { requireOwnerCtx, rowToSpace } = await import("./menus.server");
+    const { requireOwnerCtx, requireFeature, rowToSpace } = await import("./menus.server");
     const { business } = await requireOwnerCtx(data.token);
+    requireFeature(business, "catalog_manage");
+    if (business.strictModules) requireFeature(business, "edit_categories");
+    if (!shopAllowsSpace(business,data.kind)) throw new Error("El tipo de sección no está autorizado.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     if (!data.id) {
       const { count } = await supabaseAdmin.from("menu_spaces").select("id", { count: "exact", head: true }).eq("business_id", business.id);
@@ -165,7 +177,7 @@ export const ownerSaveSpace = createServerFn({ method: "POST" })
     const payload = { business_id: business.id, kind: data.kind, name: data.name.trim(), subtitle: data.subtitle, image_url: data.imageUrl, slug, hidden: data.hidden, sort_index: data.sortIndex, notice_enabled: business.features.notices ? data.noticeEnabled : false, notice_title: business.features.notices ? data.noticeTitle : "", notice_message: business.features.notices ? data.noticeMessage : "", updated_at: new Date().toISOString() };
     const q = data.id ? supabaseAdmin.from("menu_spaces").update(payload).eq("id", data.id).eq("business_id", business.id).select("*").single() : supabaseAdmin.from("menu_spaces").insert(payload).select("*").single();
     const { data: row, error } = await q; if (error) throw new Error(error.message);
-    if (!data.id) {
+    if (!data.id && !business.strictModules) {
       const saved = rowToSpace(row as Record<string, unknown>);
       const cname = data.kind === "menu" ? "Platillos" : data.kind === "directory" ? "Negocios" : data.kind === "marketplace" ? "Productos" : "General";
       const { data: cat } = await supabaseAdmin.from("menu_categories").insert({ business_id: business.id, space_id: saved.id, name: cname, sort_index: 0 }).select("id").single();
@@ -177,15 +189,25 @@ export const ownerSaveSpace = createServerFn({ method: "POST" })
 export const ownerDeleteSpace = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ token, id: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
-    const { requireOwnerCtx } = await import("./menus.server");
+    const { requireOwnerCtx, requireFeature } = await import("./menus.server");
     const { business } = await requireOwnerCtx(data.token);
+    requireFeature(business, "catalog_manage");
+    if (business.strictModules) requireFeature(business, "edit_categories");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { count } = await supabaseAdmin.from("menu_spaces").select("id", { count: "exact", head: true }).eq("business_id", business.id);
-    if ((count ?? 0) <= 1) throw new Error("Debes conservar al menos una pestaña.");
+    if (!business.strictModules && (count ?? 0) <= 1) throw new Error("Debes conservar al menos una pestaña.");
     const { error } = await supabaseAdmin.from("menu_spaces").delete().eq("id", data.id).eq("business_id", business.id);
     if (error) throw new Error(error.message);
     return { ok: true as const };
   });
+
+async function requireOwnerSpace(business: OwnerData["business"], spaceId: string) {
+  const {supabaseAdmin}=await import("@/integrations/supabase/client.server");
+  const {rowToSpace}=await import("./menus.server");
+  const result=await supabaseAdmin.from("menu_spaces").select("*").eq("business_id",business.id).eq("id",spaceId).maybeSingle();
+  if (!result.data || result.error || !shopAllowsSpace(business,rowToSpace(result.data).kind))
+    throw new Error("Sección no disponible.");
+}
 
 export const ownerSaveCategory = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
@@ -206,6 +228,8 @@ export const ownerSaveCategory = createServerFn({ method: "POST" })
     const { requireOwnerCtx, requireFeature, rowToCategory, logAudit } =
       await import("./menus.server");
     const { business, actor, kind } = await requireOwnerCtx(data.token);
+    requireFeature(business, "catalog_manage");
+    await requireOwnerSpace(business,data.spaceId);
     requireFeature(business, "edit_categories");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const payload = {
@@ -244,6 +268,7 @@ export const ownerDeleteCategory = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { requireOwnerCtx, requireFeature, logAudit } = await import("./menus.server");
     const { business, actor, kind } = await requireOwnerCtx(data.token);
+    requireFeature(business, "catalog_manage");
     requireFeature(business, "edit_categories");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: prev } = await supabaseAdmin
@@ -292,6 +317,8 @@ export const ownerSaveItem = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<MenuItem> => {
     const { requireOwnerCtx, requireFeature, rowToItem, logAudit } = await import("./menus.server");
     const { business, actor, kind } = await requireOwnerCtx(data.token);
+    requireFeature(business, "catalog_manage");
+    await requireOwnerSpace(business,data.spaceId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     if (!data.id) {
@@ -405,6 +432,7 @@ export const ownerDeleteItem = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { requireOwnerCtx, requireFeature, logAudit } = await import("./menus.server");
     const { business, actor, kind } = await requireOwnerCtx(data.token);
+    requireFeature(business, "catalog_manage");
     requireFeature(business, "delete_items");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: prev } = await supabaseAdmin
@@ -427,4 +455,51 @@ export const ownerDeleteItem = createServerFn({ method: "POST" })
       field: "Eliminó el producto",
     });
     return { ok: true as const };
+  });
+
+
+async function ownerTeamContext(accessToken:string) {
+  const auth=await import("./menus.server");
+  const context=await auth.requireOwnerCtx(accessToken);
+  if(context.kind!=="dueno")throw new Error("Solo el propietario puede administrar su equipo.");
+  auth.requireFeature(context.business,"manage_team");
+  const {opsDB}=await import("@/lib/workspace/operations.server");
+  return {business:context.business,db:opsDB(),auth};
+}
+
+export const ownerTeamLoad = createServerFn({method:"POST"})
+  .validator((v:unknown)=>z.object({token}).parse(v))
+  .handler(async({data})=>{
+    const {business,db}=await ownerTeamContext(data.token);
+    const result=await db.from("menu_admins").select("id,name,username,suspended,delegated_features")
+      .eq("business_id",business.id).order("name");
+    if(result.error)throw new Error("No se pudo consultar el equipo.");
+    return result.data as {id:string;name:string;username:string|null;suspended:boolean;delegated_features:Partial<OwnerData["features"]>|null}[];
+  });
+
+export const ownerTeamSave = createServerFn({method:"POST"})
+  .validator((v:unknown)=>z.object({token,id:z.string().uuid().optional(),
+    name:z.string().trim().min(2).max(60),username:z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9._-]{2,29}$/),
+    features:z.record(z.string(),z.boolean()),suspended:z.boolean().default(false),
+  }).parse(v))
+  .handler(async({data})=>{
+    const {business,db,auth}=await ownerTeamContext(data.token);
+    const {effectiveCollaboratorFeatures}=await import("./types");
+    const payload={name:data.name,username:data.username,suspended:data.suspended,
+      delegated_features:effectiveCollaboratorFeatures(business.features,data.features)};
+    if(data.id){
+      const result=await db.from("menu_admins").update(payload).eq("business_id",business.id).eq("id",data.id).select("id").single();
+      if(result.error)throw new Error("No se pudo actualizar el colaborador.");
+      return {username:`${business.slug}/${data.username}`,password:""};
+    }
+    // The existing sign-in resolves the tenant before looking for a teammate.
+    const salt=auth.randomSalt();
+    const password=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");
+    const result=await db.from("menu_admins").insert({...payload,business_id:business.id,
+      access_salt:salt,access_hash:await auth.hashPassword(password,salt),access_temp:true,
+      credentials_issued_at:new Date().toISOString()});
+    if(result.error)throw new Error("No se pudo agregar el colaborador. Verifica que el usuario sea único en la tienda.");
+    const activated=await db.from("menu_businesses").update({multi_admin:true}).eq("id",business.id);
+    if(activated.error)throw new Error("El equipo quedó pendiente de activación.");
+    return {username:`${business.slug}/${data.username}`,password};
   });

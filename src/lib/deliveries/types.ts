@@ -28,6 +28,7 @@ export interface ProtectedDelivery {
 }
 
 export interface ProtectedDeliveryPrivate extends ProtectedDelivery {
+  businessId?: string | null;
   /** Contraseña/código que se entrega al cliente para la plataforma. */
   password: string;
   /** Link que forma parte del contenido protegido. */

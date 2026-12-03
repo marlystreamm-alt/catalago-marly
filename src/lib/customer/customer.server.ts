@@ -18,6 +18,7 @@ export async function customerShop(slug: string) {
       whatsapp: String(support || "528443852364"),
       logoUrl: appearance.logoImage,
       appearance,
+      features: null,
     };
   }
   const { data, error } = await opsDB()
@@ -34,7 +35,8 @@ export async function customerShop(slug: string) {
   if (
     !b.active ||
     b.accessSuspended ||
-    !b.features.stock_manager ||
+    !b.features.customer_portal ||
+    (b.serviceKind && b.serviceKind !== "store") ||
     (end && end.toISOString().slice(0, 10) < today)
   )
     throw new Error("Tienda no disponible. Contacta al negocio.");
@@ -45,6 +47,7 @@ export async function customerShop(slug: string) {
     whatsapp: b.features.show_whatsapp ? b.whatsapp : "",
     logoUrl: b.logoUrl,
     appearance: b.appearance || {},
+    features: { stock:b.features.stock_manager, reports:b.features.customer_support, requests:b.features.customer_requests, catalog:b.features.catalog_module },
   };
 }
 export async function customerThrottle(kind: string, key: string, max: number) {
@@ -115,7 +118,8 @@ export async function customerContextForShop(shop: Awaited<ReturnType<typeof cus
   if (accountError || !a || a.business_id !== shop.id)
     throw new Error("Inicia sesión en esta tienda");
   const client = await readRecord(a.client_id);
-  if (client.status !== "active" || client.module !== "clients")
+  if (client.status !== "active" || client.module !== "clients" ||
+    (shop.id ? client.data.shopId !== shop.id : Boolean(client.data.shopId && client.data.shopId !== "main")))
     throw new Error("Tu acceso está suspendido");
   return { account: a, client, shop };
 }
@@ -133,7 +137,8 @@ export async function customerLogoutSession() {
 export async function customerOwner(token: string) {
   const { requireOwnerCtx, requireFeature } = await import("@/lib/menus/menus.server");
   const ctx = await requireOwnerCtx(token);
-  requireFeature(ctx.business, "stock_manager");
+  requireFeature(ctx.business, "customer_portal");
+  if (ctx.business.serviceKind && ctx.business.serviceKind !== "store") throw new Error("Portal no disponible.");
   return ctx;
 }
 export async function customerRecords(clientId: string, shared = false) {
