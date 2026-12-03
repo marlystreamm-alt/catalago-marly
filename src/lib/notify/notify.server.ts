@@ -1,4 +1,4 @@
-import { alexaOrderEvent, alexaRouting, readAlexaDestinations } from "./alexa-routing";
+import { alexaOrderEvent, alexaRouting, pendingOrderChannels, readAlexaDestinations } from "./alexa-routing";
 import { requestDetailsHeading } from "@/lib/customer/service-request";
 import { extractVoiceMonkeyQuotaUntil } from "./quota";
 /**
@@ -158,6 +158,7 @@ export async function runPendingReminders() {
     catch (error) { console.error("Aviso inicial pendiente falló:", error); }
   }
 
+  const reminded = new Set<string>();
   if (settings.repeatEnabled) {
     const cutoff = new Date(Date.now() - settings.repeatMinutes * 60_000).toISOString();
     const { data, error } = await db
@@ -170,7 +171,9 @@ export async function runPendingReminders() {
     if (error) throw new Error(error.message);
     for (const row of data ?? []) {
       try {
-        await notifyOrder(rowToOrder(row as Record<string, unknown>), settings, true);
+        const order = rowToOrder(row as Record<string, unknown>);
+        await notifyOrder(order, settings, true);
+        reminded.add(order.id);
         sent += 1;
       } catch (error) {
         console.error("Recordatorio falló:", error);
@@ -190,8 +193,8 @@ export async function runPendingReminders() {
       .limit(20);
     for (const row of data ?? []) {
       try {
-        await escalateOrder(rowToOrder(row as Record<string, unknown>), settings);
-        escalated += 1;
+        const order = rowToOrder(row as Record<string, unknown>);
+        if (await escalateOrder(order, settings, reminded.has(order.id))) escalated += 1;
       } catch (error) {
         console.error("Escalamiento falló:", error);
       }
@@ -1061,20 +1064,23 @@ export async function notifyOrder(
   return results;
 }
 
-/** Escalamiento: avisa por el canal alterno si el pedido sigue sin atenderse. */
-export async function escalateOrder(order: CloudOrder, settings: NotifySettings) {
-  const channel = settings.escalateChannel;
-  const detail = await sendByChannel(channel, order, settings, true);
-  await logEvent({
-    orderId: order.id,
-    channel,
-    kind: "escalamiento",
-    attempt: order.notifyAttempts + 1,
-    detail,
-  });
+/** Give an unattended order one escalation, including the selected phone and Alexa destinations. */
+export async function escalateOrder(order: CloudOrder, settings: NotifySettings, alreadyReminded = false) {
+  const appQuotaPaused = alexaRouting(settings, "order_reminder").app && Boolean(await currentVoiceMonkeyQuotaUntil());
+  const channels = pendingOrderChannels(settings, alreadyReminded, appQuotaPaused);
+  if (!channels.length && !alreadyReminded) return false;
   const db = await admin();
-  await db.from("orders").update({ escalated_at: new Date().toISOString() }).eq("id", order.id);
-  return detail;
+  const claim = await db.from("orders").update({ escalated_at: new Date().toISOString() })
+    .eq("id", order.id).eq("status", "nuevo").is("escalated_at", null).select("id").maybeSingle();
+  if (claim.error) throw claim.error;
+  if (!claim.data) return false;
+
+  const notice = { ...order, message: order.message.split(`\n${requestDetailsHeading}`)[0] };
+  await Promise.all(channels.map(async channel => {
+    const detail = await sendByChannel(channel, notice, settings, true).catch(() => "No se pudo enviar por este canal");
+    await logEvent({ orderId: order.id, channel, kind: "escalamiento", attempt: order.notifyAttempts + 1, detail });
+  }));
+  return true;
 }
 
 /* ------------------------- Código de acceso admin --------------------------- */

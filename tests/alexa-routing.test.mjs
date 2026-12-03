@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { alexaOrderEvent, alexaRouting, readAlexaDestinations } from "../src/lib/notify/alexa-routing.ts";
+import { alexaOrderEvent, alexaRouting, pendingOrderChannels, readAlexaDestinations } from "../src/lib/notify/alexa-routing.ts";
 
 test("the same event can reach Echo, the Alexa app, both or neither", () => {
   const { echo, app } = readAlexaDestinations({
@@ -20,4 +20,13 @@ test("previous settings preserve Echo stock notices without activating new Alexa
   assert.equal(app.renewal_due, false);
   assert.equal(alexaOrderEvent({catalogId:"renewal-wallet-1"}, false), "renewal_due");
   assert.equal(alexaOrderEvent({catalogId:"stock-review-1"}, false), "stock_review");
+});
+
+test("unattended orders reach the phone and the chosen Alexa destination once", () => {
+  const {echo,app}=readAlexaDestinations({order_reminder:false,app:{order_reminder:true}});
+  const settings={channelPush:true,channelAlexa:true,channelAlexaApp:true,
+    alexaEvents:echo,alexaEventsApp:app,escalateChannel:"alexa"};
+  assert.deepEqual(pendingOrderChannels(settings,false,false),["push","alexa_app"]);
+  assert.deepEqual(pendingOrderChannels(settings,true,false),[]);
+  assert.deepEqual(pendingOrderChannels(settings,false,true),["push"]);
 });

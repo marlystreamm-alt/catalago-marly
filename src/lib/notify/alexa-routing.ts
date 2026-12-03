@@ -1,4 +1,4 @@
-import { DEFAULT_ALEXA_EVENTS, type AlexaEventKey, type CloudOrder, type NotifySettings } from "./types.ts";
+import { DEFAULT_ALEXA_EVENTS, type AlexaEventKey, type CloudOrder, type NotifySettings, type EscalateChannel } from "./types.ts";
 
 function settingsObject(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -35,4 +35,17 @@ export function alexaOrderEvent(order: Pick<CloudOrder, "catalogId">, repeat: bo
   if (order.catalogId.startsWith("stock-review-")) return "stock_review";
   if (order.catalogId.startsWith("renewal-")) return "renewal_due";
   return repeat ? "order_reminder" : "order_new";
+}
+
+export function pendingOrderChannels(settings: NotifySettings, alreadyReminded: boolean, appQuotaPaused: boolean) {
+  const channels = new Set<EscalateChannel | "alexa_app">();
+  const routes = alexaRouting(settings, "order_reminder");
+  if (!alreadyReminded) {
+    if (settings.channelPush) channels.add("push");
+    if (routes.echo) channels.add("alexa");
+    if (routes.app && !appQuotaPaused) channels.add("alexa_app");
+  }
+  if (settings.escalateChannel === "email" && (!alreadyReminded || !settings.channelEmail)) channels.add("email");
+  if (settings.escalateChannel === "whatsapp" && (!alreadyReminded || !settings.channelWhatsapp)) channels.add("whatsapp");
+  return [...channels];
 }
