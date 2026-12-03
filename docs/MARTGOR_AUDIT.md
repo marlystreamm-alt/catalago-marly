@@ -1,7 +1,7 @@
 # Auditoría integral de Martgor
 
 Última actualización: 2026-12-03, hora de Monterrey  
-Estado: vigencias, separación de pedidos y avisos por destino publicados. Activación por correo validada por la administradora.
+Estado: Panel, Clientes y Soporte de inventario publicados. Activación por correo validada por la administradora.
 
 ## Protocolo permanente de continuidad entre cuentas de ChatGPT Work
 
@@ -18,15 +18,18 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 
 ### Panel, Clientes y Soporte de inventario
 
+- **Producción actual:** `ffe2f473e8f99d1e7ace599513587e4396594066`, PR #103 y Netlify `6b112e56df0c8bbd214518d1`. El dominio y el enlace del despliegue sirvieron la misma versión. La contratación pública siguió en «Próximamente». Supabase registró `20261203085432 compact_customer_and_support` y confirmó el bloqueo de stock activo y las operaciones de Soporte limitadas al servidor.
+- La comprobación posterior a la publicación fue de la página pública y de los permisos de la base. El recorrido visual autenticado en celular y la primera evidencia cargada desde un equipo autorizado quedan pendientes. Las pruebas de datos se hicieron en una base aislada.
+
 - Inicio conserva un indicador compacto del respaldo. Distingue estados pendientes de un fallo confirmado. Bóveda de documentos y Métodos quedan como opciones independientes del menú lateral.
 - Clientes tiene cuatro secciones separadas. Abonos opera sobre la ficha, incluso sin acceso web. Configuración cambia el método de acreditación sin tocar el libro de saldo. Los avisos bancarios de clientes en modo manual quedan para revisión. El método automático conserva la regla de coincidencia exacta.
 - Se puede reportar una cuenta desde Stock, Entregas, Vigencias, Historial del cliente y la ficha de Proveedor. Soporte guarda una copia cifrada de los datos e historial originales. Bloquea la venta y liberación mientras esté abierto, separa las decisiones de cliente y de proveedor y admite evidencia interna cifrada de hasta 3 MB por archivo. Una reposición genera una entrega protegida. Cerrar por falta de servicio reutiliza la regla de Vencidas y conserva el importe y vigencia originales. El saldo confirmado por un proveedor se anota en el caso; no se acredita como movimiento financiero automáticamente.
-- Validación local con datos ficticios: compilación, siete pruebas de navegación, historial y alcance, más la prueba SQL de reintentos, bloqueo, entrega protegida, resolución y acreditación manual y automática. El SQL se ejecutó en PostgreSQL aislado con el esquema necesario para estos recorridos. No modifica clientes, ventas ni saldos reales. El despliegue queda sujeto a las verificaciones existentes.
+- Validación local con datos ficticios: compilación, siete pruebas de navegación, historial y alcance, más la prueba SQL de reintentos, bloqueo, entrega protegida, resolución y acreditación manual y automática. El SQL se ejecutó en PostgreSQL aislado con el esquema necesario para estos recorridos. No modifica clientes, ventas ni saldos reales. GitHub Actions #230 y la vista previa de Netlify pasaron.
 - Continúan en la bitácora los pendientes ajenos a este lote. Activación por correo permanece validada por la administradora.
 
 ### Punto de reanudación
 
-- **Producción actual:** `5e785141909c00ed6120d06e92bd5a1f18a5c677`, Netlify `6b1126809f7bb2a602e50da4`, PR #102, GitHub Actions #228 y vista previa correctas. El dominio sirve la misma versión y mantiene «Próximamente» para nuevas contrataciones. Las pruebas cubrieron la clasificación de encargos, el rechazo de reserva para un trámite, los reintentos de entrega, la reutilización de suscripciones push y los destinos Alexa separados. Los dispositivos y rutinas existentes no se modificaron desde producción. No se enviaron correos ni alertas de prueba. La primera recepción real de los nuevos avisos y la restauración completa de PostgreSQL siguen pendientes de observarse.
+- **Publicación anterior:** `5e785141909c00ed6120d06e92bd5a1f18a5c677`, Netlify `6b1126809f7bb2a602e50da4`, PR #102, GitHub Actions #228 y vista previa correctas. El dominio sirve la misma versión y mantiene «Próximamente» para nuevas contrataciones. Las pruebas cubrieron la clasificación de encargos, el rechazo de reserva para un trámite, los reintentos de entrega, la reutilización de suscripciones push y los destinos Alexa separados. Los dispositivos y rutinas existentes no se modificaron desde producción. No se enviaron correos ni alertas de prueba. La primera recepción real de los nuevos avisos y la restauración completa de PostgreSQL siguen pendientes de observarse.
 
 - **Activación:** validada por la administradora. No reabrir pruebas ni crear usuarios de prueba salvo un cambio que afecte el flujo.
 - **Separación de Pedidos:** Agregar distingue solicitud de trámite, entrega manual de un producto fuera del inventario y asignación a cliente externo desde Stock. El filtro permite separar los tipos. Los trámites se entregan sin reservar un perfil o cuenta. La lista y el servidor rechazan vincular inventario a los encargos, conservando las operaciones históricas.
