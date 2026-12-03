@@ -1,16 +1,23 @@
 # Auditoría integral de Martgor
 
-Última actualización: 2026-12-02  
-Estado: ampliación del respaldo aplicada en producción. Primera copia real y restauración pendientes.
+Última actualización: 2026-12-02, hora de Monterrey  
+Estado: producción verificada en el PR #98. La única mejora nueva de esta revisión quedó en una rama sin publicar.
 
-## Continuidad
+## Continuidad entre cuentas de Work
 
-- Proyecto: repositorio `marlystreamm-alt/catalago-marly`; sitio `martgor.shop`.
-- Diagnóstico publicado: deploy `6b0ffcae1f22217d7654e05c`.
-- Base activa observada: Supabase `MA2-Connect` (`dqynxsayqpwhjtfuonyd`).
-- Rama de trabajo relacionada: `fix/delivery-copy-customer-credentials-only` (PR #75, pendiente).
-- Punto exacto para retomar: verificar/habilitar una copia real recuperable en un entorno aislado; después continuar la auditoría funcional módulo por módulo. No fusionar ni publicar cambios funcionales hasta completar las pruebas controladas.
-- Decisiones vigentes: no crear ventas, cargos ni movimientos ficticios en datos reales; conservar ventas e historiales; no borrar registros sin analizar sus relaciones; pedir autorización antes de cambios de esquema, finanzas o acciones de impacto.
+- **Producción:** [martgor.shop](https://martgor.shop), proyecto [Martgor en Netlify](https://app.netlify.com/projects/martgor). Deploy activo `6b10f2f157a5a47cee9f43ad`, contexto `production`, estado `ready`, publicado a las 22:42 de Monterrey. Antes de esta actualización documental, `main` coincidía exactamente con `3c024e296f4bb894a65ea04bb363e159070b3bd1` y no había commits de aplicación pendientes de publicar desde esa rama.
+- **Supabase:** proyecto activo MA2-Connect. El listado devolvió 57 tablas públicas y 92 migraciones. Última migración registrada `20261203042933 shop_finance_permission`. Las consultas de esta revisión fueron de solo lectura.
+- **Ya resuelto:** Max Platino fue agregado al inventario según confirmación de la usuaria. El PR #98 mantiene la contratación pública en «Próximamente» con el control administrativo existente apagado. Se comprobó ese texto en la respuesta pública de `/plataforma`; `/contratar` respondió HTTP 200 y resuelve la disponibilidad después de cargar su configuración. Entregas y Vigencias (#75 y #80), requisitos por producto, identificación de clientes, acceso administrado por correo (#96) y permiso financiero por tienda (#97) ya tienen avances publicados, detallados en el historial.
+- **Esperando datos de la usuaria:** entrega de Universal+ y confirmación de vigencia de Max Platino. Mantener ambos pendientes y reutilizar el inventario existente de Max Platino.
+- **Mejora preparada:** [rama fix/martgor-backup-first-result](https://github.com/marlystreamm-alt/catalago-marly/tree/fix/martgor-backup-first-result), commit `3b96650a740afb93c3d4bf5319518914d17d394a`. El panel muestra que aún no se registran resultados cuando Supabase devuelve un historial vacío. Se conservan los avisos existentes de fallo, consulta no disponible y confirmación vencida. Pasaron 184 pruebas locales y la compilación. Pendiente comprobar visualmente con una sesión administrativa de prueba y publicar en un lote autorizado, sin iniciar un despliegue adicional para esta revisión.
+- **Respaldo:** Netlify mantiene la programación a las 03:00 de Monterrey. Supabase aún no devolvió filas para `martgor_backup` / `daily_backup`. Revisar el siguiente resultado programado y el manifiesto privado en Drive. La primera copia real de 48 tablas ya pasó una restauración aislada en SQLite. Siguen pendientes verificar el archivo real de 54 tablas y ensayar la reconstrucción aislada con el esquema y restricciones de PostgreSQL. Usar los recursos existentes y mantener la clave en su entorno seguro.
+- **PR abiertos previos y pendientes de publicación:** [#1 Calculadora](https://github.com/marlystreamm-alt/catalago-marly/pull/1), [#44 Activación de clientes](https://github.com/marlystreamm-alt/catalago-marly/pull/44) y [#62 Caja](https://github.com/marlystreamm-alt/catalago-marly/pull/62). Los tres figuraban sin posibilidad de fusión directa. #44 y #62 son borradores. Para #44, recuperar solo la activación verificable por correo sobre el flujo de #96 y conservar el estado de contratación de #98. Para #62, revisar compatibilidad con Finanzas actual, aislamiento por negocio e idempotencia de cobros en un entorno ficticio antes de considerar la migración. Para #1, revisar la integración con el menú actual del vendedor y conservar los datos locales.
+- **Siguientes revisiones autorizadas:** respaldo y prueba visual del aviso, activación verificable, módulos por giro y garantías. El programador existente de recordatorios de pedidos no confirma envíos independientes de vencimiento de tiendas a cinco, dos y un días. Las plantillas publicadas de WhatsApp son locales al navegador. La conciliación histórica requiere evidencia de pago antes de cualquier intervención.
+- **Límites operativos:** conservar Cyberdoc y sus integraciones, proteger saldos e historiales, evitar registros duplicados y gastos adicionales. Probar con datos ficticios aislados. Registrar aquí commits, despliegues, pruebas, decisiones y el siguiente paso concreto al terminar cada sesión. Mantener secretos, credenciales y documentos privados fuera del repositorio.
+
+## Historial de auditoría
+
+Las siguientes entradas conservan el estado observado en cada etapa. Para retomar, usar la sección de continuidad anterior.
 
 ## Resumen verificado
 
