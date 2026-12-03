@@ -3,6 +3,17 @@
 Última actualización: 2026-12-03, hora de Monterrey  
 Estado: accesos directos y carga diferida publicados. Activación, Caja y avisos preparados en rama de revisión.
 
+## Protocolo permanente de continuidad entre cuentas de ChatGPT Work
+
+Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Martgor.shop, desde cualquiera de las dos cuentas.
+
+1. **Sincronizar antes de editar.** Consultar las referencias remotas de GitHub, actualizar el entorno de trabajo con la versión más reciente de la rama pertinente y leer la última versión remota de este archivo. Si el entorno tiene cambios locales o trabajo de otra sesión, conservarlos y usar una rama o un directorio de trabajo separado para revisar la versión remota.
+2. **Revisar los avances compartidos.** Consultar commits recientes, ramas activas, PR abiertos y fusionados, verificaciones y despliegues disponibles de ambas cuentas. Comparar los commits de las ramas pendientes con `main` y revisar los archivos afectados antes de decidir qué queda por hacer. Usar la evidencia actual de GitHub, Netlify y esta bitácora. Los informes y conversaciones anteriores sirven como contexto histórico.
+3. **Confirmar producción.** Consultar en Netlify el despliegue activo de `martgor.shop` y registrar su identificador y SHA. Comparar ese SHA con `main` y con los avances anotados aquí. Si hay diferencias, verificar si corresponden a documentación, código pendiente de publicar, un despliegue fallido o una versión activa distinta. Resolver la discrepancia antes de editar o publicar.
+4. **Continuar solo los pendientes reales.** Dar por completadas las mejoras de cualquiera de las cuentas cuando se confirme su estado. Reutilizar las evidencias de pruebas existentes y repetirlas solo con un motivo concreto, como cambios en el código, una regresión o falta de evidencia para el entorno actual. Diferenciar trabajo en rama, cambios integrados, cambios publicados y resultados verificados.
+5. **Preservar el trabajo concurrente.** Conservar los cambios, commits y ramas de ambas cuentas. Evitar restauraciones, sobrescrituras y reescrituras de historial como forma de sincronización. Volver a comprobar la punta remota y los archivos afectados antes de integrar o publicar. Si aparece un avance nuevo, incorporarlo conservando el historial y adaptar el trabajo pendiente a esa versión.
+6. **Guardar el punto de reanudación.** Actualizar este archivo en GitHub con los commits, ramas o PR, el despliegue real, las pruebas, los bloqueos y el próximo paso concreto. Mantener la continuidad incluso si un pendiente queda bloqueado y avanzar con los demás trabajos autorizados. Usar los recursos existentes, sin contratar servicios, comprar créditos ni generar gastos adicionales.
+
 ## Continuidad entre cuentas de Work
 
 - **Producción:** [Martgor en Netlify](https://app.netlify.com/projects/martgor), despliegue `6b110815a3cf206f84bc4a85`, estado `ready`, publicado a las 00:12 de Monterrey desde `da620c88d9d223f58e784d9f9fc56dd4fd0cbf7e`.
