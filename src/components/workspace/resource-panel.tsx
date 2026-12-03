@@ -1,4 +1,6 @@
-import { ReportAccountButton } from "./support-panel";
+import { ReportAccountButton, SupportCaseLink } from "./support-panel";
+import { ProviderSupportSection } from "./provider-support";
+import { providerReportTemplate } from "@/lib/support/provider-report";
 import { orderFlowLabels, type ManualOrderFlow } from "@/lib/customer/order-flow";
 import { OrderDocumentButton } from "@/components/catalog/order-document-button";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -323,7 +325,7 @@ export function ResourcePanel({
         <button type="button" aria-pressed={filter === "pending"} className={filter === "pending" ? "active" : ""} onClick={()=>setFilter("pending")}>Pendientes</button>
         <button type="button" aria-pressed={filter === "resolved"} className={filter === "resolved" ? "active" : ""} onClick={()=>setFilter("resolved")}>Resueltos</button>
       </div> : <p className="text-xs text-muted-foreground">{rows.length} registros</p>}</>}
-      {(() => {const cardRows=rows.map((r):WebOrderRow=>({flow:r.data.requestFlow==="manual"?"manual":"request",id:r.id,createdAt:r.createdAt,search:[r.id,r.title,names.get(r.data.clientId),clients.find(c=>c.id===r.data.clientId)?.data.whatsapp,...Object.values(r.data)].filter(Boolean).join(" "),content:(
+      {(() => {const cardRows=rows.map((r):WebOrderRow=>({flow:r.data.requestFlow==="manual"?"manual":"request",id:r.id,createdAt:r.createdAt,client:names.get(r.data.clientId)||"",whatsapp:clients.find(c=>c.id===r.data.clientId)?.data.whatsapp||"",amount:0,search:[r.id,r.title,names.get(r.data.clientId),clients.find(c=>c.id===r.data.clientId)?.data.whatsapp,...Object.values(r.data)].filter(Boolean).join(" "),content:(
             <details className="seller-disclosure" key={r.id}>
               <summary>
                 <span className="min-w-0 flex-1 break-words text-sm font-semibold">{r.title}{module==="clients"&&clientOrigin&&<small className="block text-muted-foreground font-normal">{clientOrigin(r).map(o=>o==="web"?"🌎 Tienda web":o==="cyberdoc"?"🔗 Cyberdoc":"🌻 Manual").join(" · ")}</small>}{renderRows&&module==="requests"&&<small className="block text-muted-foreground font-normal">{orderFlowLabels[r.data.requestFlow==="manual"?"manual":"request"]} · {names.get(r.data.clientId)||"Cliente"}</small>}</span>
@@ -348,7 +350,7 @@ export function ResourcePanel({
               ) : null}
               {module==="clients"&&<details className="seller-disclosure my-2"><summary>Datos de contacto</summary><div className="seller-disclosure-body">{def.fields.filter(f=>r.data[f.key]&&f.key!=="clientId").map(f=><p key={f.key} className="text-xs break-words"><span className="text-muted-foreground">{f.label}: </span>{r.data[f.key]}</p>)}</div></details>}
               {module!=="clients"&&def.fields
-                .filter((f) => r.data[f.key] && f.key !== "clientId" && !(module === "requests" && f.key === "platform" && r.data[f.key].trim().toLowerCase() === r.title.trim().toLowerCase()))
+                .filter((f) => r.data[f.key] && f.key !== "clientId" && !(module === "providers" && ["credit","notes","reportTemplate","reportPassword","warrantyDays","warrantyStart"].includes(f.key)) && !(module === "requests" && f.key === "platform" && r.data[f.key].trim().toLowerCase() === r.title.trim().toLowerCase()))
                 .slice(0, 5)
                 .map((f) => (
                   <div className="mt-2" key={f.key}>
@@ -397,7 +399,7 @@ export function ResourcePanel({
                 {clientSections[r.id]==="options"&&clientExtras?.(r,"options")}
               </>}
               {module==="clients"&&clientSections[r.id]==="history"&&<ReportAccountButton clientId={r.id}/>}
-              {module==="providers"&&<ReportAccountButton provider={r.title}/>}
+              {module==="providers"&&<><ProviderSupportSection record={r} reload={reload} caseLink={id=><SupportCaseLink id={id}/>}/><ReportAccountButton provider={r.title}/></>}
               <ClientActionGroup compact={module==="clients"} visible={module!=="clients"||clientSections[r.id]==="options"}><div className={module==="clients"?"grid grid-cols-4 gap-1 [&_button]:min-w-0 [&_button]:px-1 [&_button]:text-xs [&_a]:min-w-0 [&_a]:px-1 [&_a]:text-xs":"seller-actions"}>
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => void edit(r)}>
                   <Pencil className="size-3.5" />
@@ -502,7 +504,7 @@ export function ResourcePanel({
 {module!=="clients"&&                <Button
                   size="sm"
                   variant="ghost"
-                  aria-label="Retirar cliente"
+                  aria-label={`Retirar ${def.singular}`}
                   disabled={busy}
                   onClick={async () => {
                     if (
@@ -525,7 +527,7 @@ export function ResourcePanel({
                     }
                   }}
                 >
-                  {module==="clients"?<Trash2 className="size-4 text-destructive"/>:<><Archive className="size-3.5" />Retirar</>}
+                  <Archive className="size-3.5" />Retirar
                 </Button>}
               </div></ClientActionGroup>
               </div>
@@ -603,9 +605,17 @@ export function ResourcePanel({
             </label>}
             {def.fields.filter(f => {
               if (module === "requests") return f.key !== "platform" && (payload.requestFlow === "manual" || !["deliveryUrl", "reply"].includes(f.key));
+              if (module==="providers" && f.key==="credit" && editing) return false;
               return module !== "clients" || editing || f.key !== "email";
             }).map((f) =>
-              module === "requests" && f.key === "message" ? (
+              module === "providers" && f.key === "reportTemplate" ? (
+                <label className="seller-field" key={f.key}>
+                  <span>{f.label}</span>
+                  <Textarea rows={5} placeholder={providerReportTemplate(title)} value={payload.reportTemplate||""}
+                    onChange={e=>setPayload(p=>({...p,reportTemplate:e.target.value}))}/>
+                  <small>Variables: {["plataforma","tipo","tipo_corto","membresía","correo","contraseña","falla","compra","entrega","fecha_falla","vigencia","garantía_hasta"].map(key=>"{{"+key+"}}").join(" ")}</small>
+                </label>
+              ) : module === "requests" && f.key === "message" ? (
                 <div className="space-y-2" key={f.key}>
                   <label className="seller-field">
                     <span>{payload.requestFlow==="manual"?"Notas privadas":"Datos necesarios"}</span>

@@ -273,6 +273,7 @@ export const notifyListLog = createServerFn({ method: "POST" })
       .not("channel", "like", "martgor_notice_templates:%")
       .not("channel", "like", "support_snapshot:%")
       .not("channel", "like", "support_evidence:%")
+      .not("channel", "like", "provider_credit:%")
       .order("created_at", { ascending: false })
       .limit(150);
     if (error) throw new Error(error.message);
