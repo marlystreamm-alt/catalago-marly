@@ -18,9 +18,9 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { InventoryFilterMenu } from "./inventory-filter-menu";
 import { Input } from "@/components/ui/input";
-import { stockAdminList, stockAdminRenewal, stockAdminReactivate, stockAdminReview, stockAdminVerifyFamily, stockAdminVerifyUnit, stockAdminReleasedSales } from "@/lib/stock/stock.functions";
+import { stockAdminHistory, stockAdminList, stockAdminRenewal, stockAdminReactivate, stockAdminReview, stockAdminVerifyFamily, stockAdminVerifyUnit, stockAdminReleasedSales } from "@/lib/stock/stock.functions";
 import { businessToday, expiresAfterMonths } from "@/lib/stock/duration";
-import { compareDeliveries, deliveryDateKey, newestDeliveryFirst } from "@/lib/stock/delivery-sort";
+import { compareDeliveries, deliveryDateKey, deliveryDateLabel, newestDeliveryFirst } from "@/lib/stock/delivery-sort";
 import { daysRemaining, renewalTone, TONE_CLASSES, DEFAULT_RENEWAL_LIMITS, type RenewalLimits } from "@/lib/stock/traffic-light";
 import { getSavedCode } from "@/lib/notify/client";
 import type { StockItem } from "@/lib/stock/types";
@@ -395,6 +395,21 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               const close = () => familyContainer && root ? verifyFamily(root, family, false) : markNoRenewal(r);
               return <DeliveryCard key={r.id} deliveredOn={r.deliveredOn || date} platform={deliveryPlatformLabel(label)} serviceType={r.stockKind === "profile" ? "Perfil" : "Completa"}
                 footer={<ReportAccountButton stockId={r.id}/>}
+                administration={scope === "deliveries" ? {
+                  copy: webOrder?.credentials ? undefined : () => openCredentials(copy),
+                  document: docId ? () => openCredentials(undefined, docId) : undefined,
+                  history: items.some(item => item.id === r.id) ? async () => {
+                    try {
+                      const history = await stockAdminHistory({ data: { code: getSavedCode(), id: r.id } });
+                      setDialog({ title: "Historial de Stock", content: history.length
+                        ? <ul className="grid max-h-[60dvh] gap-2 overflow-y-auto">{history.map(event => <li key={event.id}
+                            className="rounded-lg border p-2 text-sm"><b>{event.action}</b> · {deliveryDateLabel(event.createdAt)}</li>)}</ul>
+                        : <p className="text-sm">Sin movimientos registrados.</p> });
+                    } catch (cause) { toast.error(errorText(cause)); }
+                  } : undefined,
+                  cost: r.cost, provider: r.provider, acquiredOn: r.acquiredOn,
+                  providerExpiresOn: r.providerExpiresOn, durationMonths: r.durationMonths,
+                } : undefined}
                 client={r.clientName || linkedClient?.title} phone={phone} expiry={r.expiresOn} amount={webOrder?.amount ?? r.salePrice}
                 countdown={closed ? "Sin suscripción" : countdownText(r.expiresOn)} daysLeft={delta} tone={TONE_CLASSES[closed ? "expired" : color]}
                 edit={() => linkedOrder ? openExternalOrder(linkedOrder) : linkedRequest ? setEditorOrder(linkedRequest) : setEditorStock(items.find(item => item.id === r.id) || r)}

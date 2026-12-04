@@ -1,19 +1,21 @@
 import { deliveryDateLabel } from "@/lib/stock/delivery-sort";
 import { DeliveryDates } from "./delivery-dates";
+import { StockPlatformMark } from "./stock-platform-mark";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { defaultNoticeTemplates, noticeKinds, noticeTemplateKey, readNoticeTemplates, renderNoticeTemplate, type NoticeKind } from "@/lib/workspace/notice-templates";
 import { noticeTemplatesLoad, noticeTemplateSave } from "@/lib/workspace/notice-templates.functions";
 import { getSavedCode } from "@/lib/notify/client";
-import { CalendarDays, KeyRound, Pencil } from "lucide-react";
+import { CalendarDays, Copy, Ellipsis, FileLock2, History, KeyRound, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { money, phoneNumber, validWhatsApp } from "@/lib/workspace/model";
 
-export function WhatsAppNotice({ phone, client, service, expiry, daysLeft, onMark, ownerToken }: {
+export function WhatsAppNotice({ phone, client, service, expiry, daysLeft, onMark, ownerToken, labelled }: {
   ownerToken?: string;
+  labelled?: boolean;
   phone: string;
   client?: string;
   service: string;
@@ -48,7 +50,7 @@ export function WhatsAppNotice({ phone, client, service, expiry, daysLeft, onMar
     : defaultDraft(selected);
   if (!validWhatsApp(phone)) return null;
   return <>
-    <Button size="icon" type="button" className="delivery-whatsapp" aria-label="WhatsApp" title="WhatsApp"
+    <Button size={labelled ? "sm" : "icon"} type="button" className={labelled ? "delivery-whatsapp delivery-whatsapp-labelled" : "delivery-whatsapp"} aria-label="WhatsApp" title="WhatsApp"
       onClick={async () => {
         let saved = {};
         try { if (!ownerToken) saved = readNoticeTemplates(localStorage.getItem(noticeTemplateKey)); } catch { /* Usar mensajes predeterminados. */ }
@@ -67,7 +69,7 @@ export function WhatsAppNotice({ phone, client, service, expiry, daysLeft, onMar
         finally { setLoading(false); }
       }}><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path d="M20.52 3.48A11.88 11.88 0 0 0 12.05 0C5.46 0 .1 5.36.1 11.95c0 2.11.55 4.17 1.6 5.99L0 24l6.2-1.63a11.96 11.96 0 0 0 5.84 1.49h.01c6.59 0 11.95-5.36 11.95-11.95 0-3.19-1.24-6.19-3.48-8.43ZM12.05 21.84a9.9 9.9 0 0 1-5.05-1.38l-.36-.21-3.68.96.98-3.59-.23-.37a9.91 9.91 0 0 1-1.53-5.3c0-5.45 4.43-9.88 9.88-9.88a9.82 9.82 0 0 1 6.99 2.9 9.82 9.82 0 0 1 2.89 6.99c0 5.45-4.43 9.88-9.89 9.88Zm5.42-7.39c-.3-.15-1.77-.87-2.04-.97-.28-.1-.48-.15-.68.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.18-.3-.02-.46.13-.61.14-.13.3-.35.45-.52.15-.18.2-.3.3-.5.1-.2.05-.37-.03-.52-.07-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.68-.51h-.58c-.2 0-.52.07-.79.37-.28.3-1.05 1.02-1.05 2.49s1.07 2.89 1.22 3.09c.15.2 2.1 3.21 5.08 4.5.71.31 1.26.49 1.69.63.71.22 1.35.19 1.86.11.57-.09 1.77-.73 2.02-1.42.25-.7.25-1.3.18-1.42-.08-.13-.28-.2-.58-.35Z" />
-      </svg></Button>
+      </svg>{labelled && "WhatsApp"}</Button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent>
         <DialogHeader><DialogTitle>Avisar por WhatsApp</DialogTitle><DialogDescription>{client || "Cliente"} · {service}</DialogDescription></DialogHeader>
@@ -117,7 +119,7 @@ export function WhatsAppNotice({ phone, client, service, expiry, daysLeft, onMar
 }
 
 export function DeliveryCard({ platform, serviceType, client, phone = "", amount, expiry, deliveredOn, countdown, tone, daysLeft,
-  edit, credentials, onMark, validity, footer,
+  edit, credentials, onMark, validity, footer, administration,
 }: {
   platform: string;
   serviceType?: string;
@@ -135,14 +137,30 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
   validity?: { date: string; dateLabel?: string; releaseAfter?: string; setDate: (date: string) => void; busy: boolean;
     renew?: () => void; release?: () => void; close?: () => void };
   footer?: ReactNode;
+  administration?: {
+    copy?: () => void;
+    document?: () => void;
+    history?: () => void;
+    cost: number | null;
+    provider?: string;
+    acquiredOn?: string | null;
+    providerExpiresOn?: string | null;
+    durationMonths?: number;
+  };
 }) {
   const service = serviceType ? `${platform} · ${serviceType}` : platform;
   return <details className="seller-disclosure delivery-reference-card">
     <summary>
-      <span className="delivery-reference-main">
-        <strong className="delivery-reference-title" title={service}>{service}</strong>
-        <span className="delivery-reference-client">{client || "Sin cliente"}</span>
-        <span>{expiry ? `Vence: ${deliveryDateLabel(expiry)}` : "Sin fecha de vencimiento"}</span>
+      <span className="flex min-w-0 items-center gap-2">
+        {administration && <StockPlatformMark name={platform} />}
+        <span className="delivery-reference-main">
+          <strong className="delivery-reference-title" title={service}>{service}</strong>
+          <span className="delivery-reference-client">{client || "Sin cliente"}</span>
+          <span className="flex flex-wrap gap-x-2">
+            {administration && deliveredOn && <span>Entrega: {deliveryDateLabel(deliveredOn)}</span>}
+            <span>{expiry ? `Vence: ${deliveryDateLabel(expiry)}` : "Sin fecha de vencimiento"}</span>
+          </span>
+        </span>
       </span>
       <span className="delivery-reference-meta">
         {amount != null && <strong>{money(amount)}</strong>}
@@ -150,12 +168,42 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
       </span>
     </summary>
     <div className="seller-disclosure-body delivery-reference-body">
-      <div className="delivery-reference-tools">
-        {edit && <Button type="button" size="sm" variant="outline" onClick={edit}><Pencil />Editar</Button>}
-        {credentials && <Button type="button" size="sm" variant="outline" onClick={credentials}><KeyRound />Credenciales</Button>}
-        <WhatsAppNotice phone={phone} client={client} service={service} expiry={expiry} daysLeft={daysLeft} onMark={onMark} />
-      </div>
-      {deliveredOn && <DeliveryDates deliveredOn={deliveredOn} expiresOn={expiry} />}
+      {administration ? <>
+        <div className="delivery-sheet-actions">
+          {administration.copy && <Button type="button" size="sm" onClick={administration.copy}><Copy />Copiar ficha</Button>}
+          <WhatsAppNotice phone={phone} client={client} service={service} expiry={expiry} daysLeft={daysLeft} onMark={onMark} labelled />
+          {administration.document && <Button type="button" size="sm" onClick={administration.document}><FileLock2 />Documento protegido</Button>}
+        </div>
+        <div className="delivery-sheet-actions">
+          {validity?.renew && <Button type="button" size="sm" variant="outline" disabled={validity.busy} onClick={validity.renew}>Renovar</Button>}
+          {footer}
+          {edit && <Button type="button" size="sm" variant="outline" onClick={edit}><Pencil />Editar</Button>}
+        </div>
+        <details className="seller-disclosure">
+          <summary className="bg-secondary text-sm font-semibold text-secondary-foreground"><Ellipsis className="size-4" aria-hidden="true" /> Detalles administrativos</summary>
+          <div className="seller-disclosure-body grid gap-2">
+            <dl className="grid grid-cols-2 gap-2 text-xs">
+              <div><dt>Proveedor</dt><dd className="break-words font-semibold">{administration.provider || "Sin registrar"}</dd></div>
+              <div><dt>Costo registrado</dt><dd className="font-semibold">{administration.cost == null ? "Sin capturar" : money(administration.cost)}</dd></div>
+              {administration.acquiredOn && <div><dt>Compra</dt><dd className="font-semibold">{deliveryDateLabel(administration.acquiredOn)}</dd></div>}
+              {administration.providerExpiresOn && <div><dt>Vence el proveedor</dt><dd className="font-semibold">{deliveryDateLabel(administration.providerExpiresOn)}</dd></div>}
+              {administration.durationMonths && <div><dt>Duración</dt><dd className="font-semibold">{administration.durationMonths} {administration.durationMonths === 1 ? "mes" : "meses"}</dd></div>}
+              {amount != null && <div><dt>Importe de la venta</dt><dd className="font-semibold">{money(amount)}</dd></div>}
+            </dl>
+            <div className="delivery-sheet-actions">
+              {credentials && <Button type="button" size="sm" variant="outline" onClick={credentials}><KeyRound />Credenciales</Button>}
+              {administration.history && <Button type="button" size="sm" variant="outline" onClick={administration.history}><History />Historial</Button>}
+            </div>
+          </div>
+        </details>
+      </> : <>
+        <div className="delivery-reference-tools">
+          {edit && <Button type="button" size="sm" variant="outline" onClick={edit}><Pencil />Editar</Button>}
+          {credentials && <Button type="button" size="sm" variant="outline" onClick={credentials}><KeyRound />Credenciales</Button>}
+          <WhatsAppNotice phone={phone} client={client} service={service} expiry={expiry} daysLeft={daysLeft} onMark={onMark} />
+        </div>
+        {deliveredOn && <DeliveryDates deliveredOn={deliveredOn} expiresOn={expiry} />}
+      </>}
       {validity && <>
         <label className="delivery-reference-date">
           <span>{validity.dateLabel || "Vigencia verificada"}</span>
@@ -171,7 +219,7 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
           <Button size="sm" className="delivery-unsubscribe" disabled={validity.busy || !validity.close} onClick={validity.close}>Sin suscripción</Button>
         </div>
       </>}
-      {footer}
+      {!administration && footer}
     </div>
   </details>;
 }
