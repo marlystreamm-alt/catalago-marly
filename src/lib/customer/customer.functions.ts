@@ -149,10 +149,14 @@ async function readCustomerDashboard(ctx: Awaited<ReturnType<typeof import("./cu
     const status = new Map((fulfillment.data || []).map(r=>[r.notification_order_id,r.status]));
     webOrders.push(...(requests.data || []).map(r=>({id:String(r.id),title:String(r.service_name),total:Number(r.total),status:String(status.get(r.id) || (r.status==="atendido"?"completed":"new"))})));
   }
+  const reportableServices = ctx.shop.id ? [] : await (
+    await import("@/lib/reports/assigned-services.server")
+  ).mainAssignedReportServices(ctx.client.id, records, entries).catch(() => []);
   const now = Date.now();
   return {
     shop: ctx.shop,
     reportSettings,
+    reportableServices,
     name: ctx.client.title,
     email: String(ctx.account.email),
     clientReference:ctx.client.clientReference||"",
@@ -188,6 +192,7 @@ async function readCustomerDashboard(ctx: Awaited<ReturnType<typeof import("./cu
         deliveryUrl: r.data.deliveryUrl || "",
         orderId: r.data.orderId || "",
         purchaseTitle: r.data.purchaseTitle || "",
+        createdAt: r.createdAt,
         value: r.module === "codes" ? r.data.value || "" : "",
         expiresAt: r.data.expiresAt || "",
       })),
@@ -423,12 +428,25 @@ export const customerSubmit = createServerFn({ method: "POST" })
       if (!open) throw new Error(reportClosedMessage(next));
       if (settings.requireEvidence && !data.evidence)
         throw new Error("Adjunta una captura de la falla para enviar tu reporte.");
-      if (!settings.allowManual && !data.orderId)
-        throw new Error("Selecciona la compra de tu cuenta para enviar tu reporte.");
+      if (!data.orderId)
+        throw new Error("Selecciona un servicio asignado y vigente.");
     }
+    const records = await c.customerRecords(ctx.client.id);
     let purchaseTitle = "";
     let purchaseAgeDays: number | null = null;
-    if (data.orderId) {
+    let replacementPurchaseId: string | undefined;
+    if (data.module === "reports" && !ctx.shop.id) {
+      const { mainAssignedReportServices } = await import("@/lib/reports/assigned-services.server");
+      const service = (await mainAssignedReportServices(ctx.client.id, records, await s.walletEntries(ctx.client.id)))
+        .find(service => service.id === data.orderId);
+      if (!service) throw new Error("El servicio ya no está asignado o vigente.");
+      purchaseTitle = service.title;
+      replacementPurchaseId = service.purchaseId;
+      const { businessToday } = await import("@/lib/stock/duration");
+      const { deliveryDateKey } = await import("@/lib/stock/delivery-sort");
+      const date = deliveryDateKey(service.deliveredOn);
+      if (date) purchaseAgeDays = Math.round((Date.parse(businessToday()) - Date.parse(date.slice(0, 10))) / 86_400_000);
+    } else if (data.orderId) {
       const db = s.opsDB();
       const o = await db.from("ma2_customer_orders").select("title,created_at")
         .eq("id", data.orderId).eq("client_id", ctx.client.id).maybeSingle();
@@ -468,8 +486,9 @@ export const customerSubmit = createServerFn({ method: "POST" })
       if (failure.version !== REPORT_CONFIRMATION_VERSION ||
           Object.keys(REPORT_CONFIRMATIONS).some(key => !failure.confirmations[key as keyof typeof failure.confirmations]))
         throw new Error("Lee y marca las tres confirmaciones para enviar tu reporte.");
-      if (message.length > 500 || (incident === "other" && message.length < 2))
-        throw new Error("Describe la incidencia en un máximo de 500 caracteres.");
+      const limit = ctx.shop.id ? 500 : 300;
+      if (message.length > limit || (incident === "other" && message.length < 2))
+        throw new Error(`Describe la incidencia en un máximo de ${limit} caracteres.`);
       const [incidentLabel] = reportIncidentDetails(incident);
       title = incidentLabel;
       reportFields = {
@@ -481,7 +500,6 @@ export const customerSubmit = createServerFn({ method: "POST" })
     } else if (message.length < 2) {
       throw new Error("Describe lo que necesitas.");
     }
-    const records = await c.customerRecords(ctx.client.id);
     if (records.filter((r) => r.module === data.module && r.status === "pending").length >= 20)
       throw new Error("Espera la atención de tus solicitudes pendientes");
     if(data.module==="reports" && data.orderId && records.some(r=>r.module==="reports" && r.data.orderId===data.orderId && ["pending","in_progress"].includes(r.status)))
@@ -499,12 +517,12 @@ export const customerSubmit = createServerFn({ method: "POST" })
       ...(data.module === "reports" && data.evidence ? { attachment: data.evidence, filename: "captura-de-falla.jpg", filetype: "image/jpeg" } : {}),
     });
     let replaced=false;
-    if(data.module==="reports" && !ctx.shop.id && data.orderId && data.evidence && ctx.client.data.replacementPolicy!=="Manual"){
+    if(data.module==="reports" && !ctx.shop.id && replacementPurchaseId && data.evidence && ctx.client.data.replacementPolicy!=="Manual"){
       try {
         const {purchaseRecordId}=await import("./purchase-identity.server");
         const result=await s.opsDB().rpc("ma2_auto_replace_purchase",{
-          p_purchase:data.orderId,p_client:ctx.client.id,p_report:record.id,
-          p_document:purchaseRecordId("document",data.orderId),p_name:ctx.client.title,p_phone:ctx.client.data.whatsapp||"",
+          p_purchase:replacementPurchaseId,p_client:ctx.client.id,p_report:record.id,
+          p_document:purchaseRecordId("document",replacementPurchaseId),p_name:ctx.client.title,p_phone:ctx.client.data.whatsapp||"",
         });
         if(!result.error&&result.data===true){
           await s.changeRecord(record,{status:"resolved",data:{...record.data,reply:"Tu reposición fue realizada sin costo. Abre Mis compras para consultar el acceso actualizado. Conservas tu fecha de vencimiento original."}});

@@ -17,6 +17,10 @@ Marla confirmó el alcance el 4 de diciembre de 2026. Aplicar las correcciones �
 
 Las imágenes son referencias de los componentes reales. El flyer y las guías que se muestran o descargan en el portal usan sus archivos originales. Las maquetas de pantalla conservadas aquí sirven para comprobar posición, tamaños y proporciones.
 
+## Guías de ingreso y flyer
+
+Los originales revisados están en [public/guias-ma2](../public/guias-ma2). La descarga entrega el mismo PNG que se conservó para publicación. Las instrucciones escritas se mantienen disponibles por plataforma.
+
 ## Instrucciones confirmadas en orden de ejecución
 
 1. **Fichas de Stock.** Respetar el diseño de la ficha Disney Anual para perfiles y completas. Mostrar correo, vigencias, costo, precio y ganancia cuando corresponda. Fila de Credenciales, WhatsApp, Editar y Convertir. Fila de Asignar, Historial, Reportar y Dar de baja. Eliminar cuenta se mantiene separado. Textos completos, centrados y alineados, iconos pequeños y uniformes. Retirar datos duplicados.

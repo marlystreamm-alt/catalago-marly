@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  AlertTriangle, BookOpen, CreditCard, Globe, Image as ImageIcon, ListChecks, LockKeyhole,
+  AlertTriangle, BookOpen, CreditCard, Download, Globe, Image as ImageIcon, ListChecks, LockKeyhole,
   Mail, MailX, Monitor, Play, UserRoundMinus, UserRoundX, ZoomIn,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -45,7 +45,7 @@ function IncidentFlyer({ cases, showDetails = false }: { cases: IncidentKey[]; s
   );
 }
 
-export function ReportVisualGuide({ slug, service, appearance }: { slug: string; service: string; appearance: unknown }) {
+export function ReportVisualGuide({ slug, service, appearance, ma2 = false }: { slug: string; service: string; appearance: unknown; ma2?: boolean }) {
   const [saved, setSaved] = useState<{ slug: string; help: ReportVisualHelp }>();
   const [useDefault, setUseDefault] = useState(false);
   useEffect(() => {
@@ -61,20 +61,23 @@ export function ReportVisualGuide({ slug, service, appearance }: { slug: string;
   const ready = saved?.slug === slug;
   const help = ready ? saved.help : DEFAULT_REPORT_HELP;
   const cases = reportHelpIncidents(service);
-  const currentImage = help.visible && help.image && !useDefault ? help.image : "";
+  const originalGuide = "/guias-ma2/guia-de-incidencias.png";
+  const currentImage = help.visible
+    ? (!useDefault && help.image) || (ma2 ? originalGuide : "") : "";
   const theme = appearanceStyle(appearance);
 
   return (
     <section aria-label="Ayuda para reportar" className="mt-3 space-y-2">
       {ready && help.visible && (
-        <>
+        <div className={ma2 ? "grid items-center gap-2 rounded-xl bg-secondary p-2.5 min-[370px]:grid-cols-[minmax(0,1fr)_auto]" : ""}>
+          {ma2 && <h3 className="col-span-full flex items-center gap-2 text-sm font-semibold"><AlertTriangle className="size-4 text-primary" aria-hidden="true" />Guía de incidencias</h3>}
           {currentImage ? (
             <img src={currentImage} alt={help.imageAlt} onError={() => setUseDefault(true)}
-              className="block max-h-[32rem] w-full rounded-xl border bg-card object-contain" />
+              className={ma2 ? "mx-auto block max-h-56 w-auto max-w-full rounded-xl border bg-card object-contain" : "block max-h-[32rem] w-full rounded-xl border bg-card object-contain"} />
           ) : <IncidentFlyer cases={cases} />}
           <Dialog>
             <DialogTrigger asChild>
-              <Button variant="outline" size="sm" type="button" className="martgor-help-icon">
+              <Button variant="outline" size="sm" type="button" className={ma2 ? "martgor-help-icon h-auto min-h-9 flex-col py-1.5" : "martgor-help-icon"}>
                 <ZoomIn aria-hidden="true" className="size-4" /> Ampliar guía
               </Button>
             </DialogTrigger>
@@ -85,10 +88,12 @@ export function ReportVisualGuide({ slug, service, appearance }: { slug: string;
                 <DialogDescription>{service || "Ayuda para preparar tu reporte"}</DialogDescription>
               </DialogHeader>
               {currentImage && <img src={currentImage} alt={help.imageAlt} className="h-auto w-full rounded-xl border" />}
-              <IncidentFlyer cases={cases} showDetails />
+              {ma2 ? <Button variant="outline" asChild>
+                <a href={originalGuide} download="guia-de-incidencias-ma2.png"><Download className="size-4" /> Descargar PNG original</a>
+              </Button> : <IncidentFlyer cases={cases} showDetails />}
             </DialogContent>
           </Dialog>
-        </>
+        </div>
       )}
       <details className="rounded-xl border bg-card">
         <summary className="cursor-pointer p-3 text-sm font-semibold">
@@ -102,12 +107,15 @@ export function ReportVisualGuide({ slug, service, appearance }: { slug: string;
         </summary>
         <p className="whitespace-pre-wrap px-3 pb-3 text-sm">{help.steps}</p>
       </details>
-      <div className="martgor-help-warning rounded-xl border p-3">
+      {ma2 ? <details className="martgor-help-warning rounded-xl border bg-card">
+        <summary className="cursor-pointer p-3 text-sm font-semibold"><AlertTriangle className="mr-2 inline size-4" aria-hidden="true" /> Aviso importante</summary>
+        <p className="whitespace-pre-wrap px-3 pb-3 text-sm">{help.warning}</p>
+      </details> : <div className="martgor-help-warning rounded-xl border p-3">
         <h3 className="flex items-center gap-2 text-sm font-semibold">
           <AlertTriangle aria-hidden="true" className="size-4 shrink-0" /> Aviso sobre garantías
         </h3>
         <p className="mt-1 whitespace-pre-wrap text-sm">{help.warning}</p>
-      </div>
+      </div>}
     </section>
   );
 }
