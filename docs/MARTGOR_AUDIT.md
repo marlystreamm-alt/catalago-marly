@@ -16,6 +16,12 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 
 ## Continuidad entre cuentas de Work
 
+### Prioridad activa: MA²
+
+A solicitud explícita de Marla, quedan temporalmente suspendidos hasta nueva autorización: ampliación de las 19 pestañas y 139 permisos, configuración, carga y simulaciones de Martgor Piloto, reorganización adicional de Contrataciones y desarrollo exclusivo para otras tiendas. Preservar PR #119, #120, #121 y el resto del historial publicado. La contratación pública queda en «Próximamente».
+
+Orden activo de MA²: Agregar Stock (#119), Entrega por venta, Entrega por reemplazo, Tarjeta administrativa de entrega, Ficha del cliente, Formulario de reportes, Soporte, Garantías y reemplazos, Proveedores y saldos a favor, Seguimiento del cliente, Guía de Netflix y guías de las demás plataformas. Reutilizar los flujos existentes. Una tarjeta se considera terminada solo con verificación funcional y visual. Pruebas sin mutar registros reales. Si falta acceso autenticado para una tarjeta, registrar la ruta y continuar con tareas independientes de MA².
+
 ### Permisos de Finanzas y primeras protecciones de la piloto comercial
 
 - Publicación: PR #121, commit `87f49e930e1b7ae1edafa08d4e10ce6b318e03cb`, despliegue activo de Netlify `6b1215ac1214f00d021d1eff` a las 19:22 del 3 de diciembre de 2026 (Monterrey). Vista previa aprobada, 221 pruebas locales en el conjunto completo y tres pruebas dirigidas en la revisión final. No apareció ejecución de GitHub Actions en la cabeza final de la rama. Las protecciones también ocultan el contacto por artículo en catálogos públicos de la piloto. El acceso de propietaria y el registro previo de Stock se confirmaron por metadatos. La contratación pública sigue deshabilitada. Falta revisión autenticada en iPhone.
