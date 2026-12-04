@@ -22,7 +22,7 @@ async function moduleAt(path, replacements) {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   for (const [from, to] of Object.entries({ "@tanstack/react-start": server, zod: import.meta.resolve("zod"), ...replacements })) {
-    source = source.replaceAll(JSON.stringify(from), JSON.stringify(to));
+    source = source.replaceAll(JSON.stringify(from), JSON.stringify(to)).replaceAll("'" + from + "'", JSON.stringify(to));
   }
   return import(url(source));
 }
@@ -71,4 +71,47 @@ test("pilot owner cannot publish or read real bank instructions even with the sa
   await assert.rejects(transfer.shopPaymentSave({ data: { token, details: null } }), /abonos de demostración/);
   fixture({ payment_methods: true }, "otra-tienda");
   await assert.rejects(transfer.shopPaymentLoad({ data: { token } }), /Test read the bank configuration/);
+});
+
+const menusDB = url(`export const supabaseAdmin = { from(table) {
+  const rows = globalThis.__pilotMenus[table];
+  let found = rows;
+  const query = {
+    select: () => query, eq: (key,value) => { found = found.filter(row => row[key] === value); return query; },
+    order: () => query, limit: () => query,
+    maybeSingle: async () => ({ data: found[0] || null }),
+    then: (resolve,reject) => Promise.resolve({data:found}).then(resolve,reject),
+  };
+  return query;
+}};`);
+const menus = await moduleAt("src/lib/menus/menus.server.ts", {
+  "./pilot": new URL("../src/lib/menus/pilot.ts", import.meta.url).href,
+  "./types": new URL("../src/lib/menus/types.ts", import.meta.url).href,
+  "@/lib/appearance/theme": new URL("../src/lib/appearance/theme.ts", import.meta.url).href,
+  "@/integrations/supabase/client.server": menusDB,
+});
+
+test("public catalog response suppresses pilot contact fields while retaining another store's contact", async () => {
+  const makeBusiness = (id, slug) => ({
+    id, slug, service_kind: "store", active: true, strict_modules: true,
+    features: { catalog_module: true, show_whatsapp: true },
+    whatsapp: "5555550000",
+  });
+  const makeSpace = (id, business_id) => ({ id, business_id, slug: id, kind: "catalog", hidden: false });
+  const item = (id, business_id, space_id) => ({
+    id, business_id, space_id, available: true, whatsapp: "5555550001", whatsapp_message: "Fixture",
+  });
+  globalThis.__pilotMenus = {
+    menu_businesses: [makeBusiness("A", COMMERCIAL_PILOT_SLUG), makeBusiness("B", "otra-tienda")],
+    menu_spaces: [makeSpace("piloto-catalogo", "A"), makeSpace("otro-catalogo", "B")],
+    menu_categories: [],
+    menu_items: [item("1", "A", "piloto-catalogo"), item("2", "B", "otro-catalogo")],
+  };
+  const pilot = await menus.loadPublicMenu("piloto-catalogo");
+  const other = await menus.loadPublicMenu("otro-catalogo");
+  assert.equal(pilot.business.features.show_whatsapp, false);
+  assert.equal(pilot.business.whatsapp, "");
+  assert.deepEqual(pilot.items.map(row => [row.id, row.whatsapp, row.whatsappMessage]), [["1", "", ""]]);
+  assert.equal(other.business.whatsapp, "5555550000");
+  assert.equal(other.items[0].whatsapp, "5555550001");
 });
