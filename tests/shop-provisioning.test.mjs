@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { effectiveCollaboratorFeatures, resolveShopFeatures, shopAllowsSpace } from "../src/lib/menus/types.ts";
+import { COMMERCIAL_FEATURES, SHOP_ADMIN_PERMISSION_GROUPS, effectiveCollaboratorFeatures, resolveShopFeatures, shopAllowsSpace } from "../src/lib/menus/types.ts";
 
 test("new stores default to no permissions while the legacy stock portal still works",()=>{
   assert.ok(Object.values(resolveShopFeatures({},true)).every(value=>!value));
@@ -65,4 +65,10 @@ test("commercial owner sessions use separate storage and preserve the legacy ses
   assert.equal(getOwnerToken("prueba-aislada"), "prueba-aislada");
   clearOwnerToken("prueba-aislada");
   clearOwnerToken();
+});
+
+
+test("the administrative sections offer every commercial permission exactly once", () => {
+  const displayed = SHOP_ADMIN_PERMISSION_GROUPS.flatMap(group => group.keys);
+  assert.deepEqual([...displayed].sort(), [...COMMERCIAL_FEATURES].sort());
 });

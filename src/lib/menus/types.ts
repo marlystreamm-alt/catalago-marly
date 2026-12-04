@@ -149,6 +149,17 @@ export const COMMERCIAL_FEATURES = [
   "stock_add","stock_edit","stock_delete","stock_assign","stock_view_password","stock_export","protected_deliveries","documents","instruction_methods","payment_methods",
 ] as const;
 
+/** Only permissions enforced by the current version are offered as controls. */
+export const SHOP_ADMIN_PERMISSION_GROUPS = [
+  { title: "Stock", keys: ["stock_manager", "stock_add", "stock_edit", "stock_delete", "stock_assign", "stock_view_password", "stock_export"] },
+  { title: "Entregas", keys: ["protected_deliveries"] },
+  { title: "Clientes", keys: ["customer_portal", "customer_wallet"] },
+  { title: "Pedidos y solicitudes", keys: ["customer_requests"] },
+  { title: "Soporte", keys: ["customer_support"] },
+  { title: "Finanzas", keys: ["finance", "payment_methods"] },
+  { title: "Documentos y métodos", keys: ["documents", "instruction_methods"] },
+] as const satisfies readonly { title: string; keys: readonly (typeof COMMERCIAL_FEATURES)[number][] }[];
+
 export function effectiveCollaboratorFeatures(shop: Features, approved: unknown): Features {
   const selected = resolveShopFeatures(approved, true);
   for (const key of EDIT_FEATURES) selected[key] = shop[key] && selected[key];
