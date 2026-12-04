@@ -27,6 +27,9 @@ import {
   AlertTriangle,
   Boxes,
   Clock3,
+  ChevronDown,
+  Archive,
+  Users,
   Save,
   CalendarDays,
   Coins,
@@ -142,6 +145,8 @@ function selectedPlatform(form: Pick<StockItem,"platform"|"stockKind"|"durationM
     ?? matches.find(option => !option.months))?.id ?? "manual";
 }
 
+const stockAmount = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format;
+
 const blank = (): StockItem => ({
   durationMonths: 1,
   startsOnSale: true,
@@ -196,6 +201,7 @@ export function StockManagerDialog({
   initialTab = "all",
   initialPlatform,
   autoAdd = false,
+  startInLots = false,
   initialEdit,
   initialItems,
   onEditClose,
@@ -204,6 +210,7 @@ export function StockManagerDialog({
   onDelivered,
   onValidityChanged,
   onReplacement,
+  onCombos,
   onShowClosed,
   ownerToken,
   ownerFeatures,
@@ -215,6 +222,7 @@ export function StockManagerDialog({
   initialTab?: StockTab;
   initialPlatform?: { key: string; platform: string } | null;
   autoAdd?: boolean;
+  startInLots?: boolean;
   initialEdit?: StockItem;
   initialItems?: StockItem[];
   onEditClose?: (saved: boolean) => void;
@@ -223,6 +231,7 @@ export function StockManagerDialog({
   onDelivered?: () => void;
   onValidityChanged?: () => void;
   onReplacement?: () => void;
+  onCombos?: () => void;
   onShowClosed?: () => void;
   ownerToken?: string;
   ownerFeatures?: FeatureMap;
@@ -251,12 +260,16 @@ export function StockManagerDialog({
   const [cyberdocOrders, setCyberdocOrders] = useState<CyberDocsOrder[]>([]);
 
   const [formOpen, setFormOpen] = useState(autoAdd || Boolean(initialEdit));
-  const [bulkMode, setBulkMode] = useState(false);
+  const [bulkMode, setBulkMode] = useState(autoAdd && startInLots);
   const [splitOnSave, setSplitOnSave] = useState(false);
   const [profileCount, setProfileCount] = useState("5");
   const [bulkText, setBulkText] = useState("");
   const [form, setForm] = useState<StockItem>(() => initialEdit || blank());
   const [showPass, setShowPass] = useState(false);
+  const [datesOpen, setDatesOpen] = useState(false);
+  useEffect(() => {
+    if (formOpen) setDatesOpen(form.renewalStatus === "Reposición de proveedor");
+  }, [formOpen, form.id, form.renewalStatus]);
   const [panelOpen, setPanelOpen] = useState(false);
   useEffect(() => { if (formOpen) setPanelOpen(Boolean(form.panelUrl || form.panelUsername || form.panelPassword)); }, [formOpen, form.id]);
   const formRef = useRef<HTMLDivElement | null>(null);
@@ -879,86 +892,16 @@ export function StockManagerDialog({
   };
 
   const suggestedCost = formPrice?.costCents == null ? null : formPrice.costCents / 100;
-  const editor = <Dialog open={formOpen} onOpenChange={(value) => { setFormOpen(value); if (!value) { setForm(blank()); setBulkMode(false); setSplitOnSave(false); onEditClose?.(false); } }}>
-          <DialogContent className="ma2-stock-editor max-h-[92dvh] w-[calc(100%_-_1rem)] max-w-2xl gap-3 overflow-x-hidden overflow-y-auto rounded-2xl bg-card p-3 sm:p-5">
-            <DialogHeader className="ma2-stock-band pr-10 text-left"><DialogTitle className="flex items-center gap-2"><Boxes className="size-4 shrink-0" aria-hidden="true" />{form.parentStockId?"Editar perfil":form.id ? "Editar cuenta" : "Nueva cuenta en Stock"}</DialogTitle><DialogDescription>{form.id ? (isContainer(form)?"Los datos compartidos se actualizan en sus perfiles.":"Edita los datos del registro.") : "Registra una cuenta para tu inventario."}</DialogDescription></DialogHeader>
-            {!form.id ? <div className="flex gap-2"><Button size="sm" variant={!bulkMode ? "default" : "outline"} onClick={() => { setBulkMode(false); setBulkText(""); }}>Agregar individual</Button><Button size="sm" variant={bulkMode ? "default" : "outline"} onClick={() => { setBulkMode(true); setSplitOnSave(false); setForm((current) => ({ ...current, username: "", password: "", profilePin: "" })); }}>Agregar por lote</Button></div> : null}
-            {form.renewalStatus === "Reposición de proveedor" && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Actualiza los datos de la cuenta que te dio el proveedor. Se conserva la fecha de vencimiento del cliente. Registra la vigencia nueva del proveedor abajo.</p>}
-            {form.parentStockId?<div ref={formRef} className="grid gap-3 sm:grid-cols-2"><p className="sm:col-span-2 text-xs text-muted-foreground">El correo, contraseña, proveedor y panel se editan desde la cuenta principal.</p><div><Label>Nombre del perfil</Label><Input value={form.profileName||""} onChange={e=>setForm({...form,profileName:e.target.value})}/></div><div><Label>PIN del perfil</Label><Input value={form.profilePin} onChange={e=>setForm({...form,profilePin:e.target.value})}/></div><div><Label>Vigencia del perfil</Label><Input type="date" value={form.expiresOn||""} onChange={e=>setForm({...form,expiresOn:e.target.value||null})}/></div><div><Label>Precio de venta</Label><Input type="number" min={0} step="0.01" value={form.salePrice||""} onChange={e=>setForm({...form,salePrice:Number(e.target.value)||0})}/></div>{form.clientName&&<p className="sm:col-span-2 text-sm">Cliente: {form.clientName}</p>}</div>:<div ref={formRef} className="grid min-w-0 grid-cols-2 gap-2.5">
-              <div>
-                <Label htmlFor="stock-platform-plan">Plataforma y plan</Label>
-                <Select value={selectedPlatform(form,options)} onValueChange={value=>setForm(current=>{
-                  const option = options.find(item=>item.id===value);
-                  if (!option) return {...current,platform:""};
-                  const stockKind = current.id || splitOnSave ? current.stockKind : option.kind || current.stockKind;
-                  return {...current,platform:option.platform,durationMonths:option.months||current.durationMonths,
-                    stockKind,accountType: stockKind===current.stockKind ? current.accountType : stockKind==="profile"?"Perfil":"Completa"};
-                })}>
-                  <SelectTrigger id="stock-platform-plan"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {availablePlatformOptions.map(group=><SelectGroup key={group.label}>
-                      <SelectLabel>{group.label}</SelectLabel>
-                      {group.options.map(option=><SelectItem key={option.id} value={option.id}
-                        disabled={Boolean(form.id && option.kind && option.kind!==form.stockKind)}>{option.label}</SelectItem>)}
-                    </SelectGroup>)}
-                    <SelectItem value="manual">Otra plataforma (manual)</SelectItem>
-                  </SelectContent>
-                </Select>
-                {selectedPlatform(form,options)==="manual" && <Input className="mt-2" value={form.platform}
-                  onChange={e=>setForm({...form,platform:e.target.value})} placeholder="Nombre exacto del servicio" />}
-              </div>
-              <div><Label>Tipo de servicio</Label>{form.id&&isContainer(form)?<p className="rounded-lg border bg-muted/30 p-2 text-sm">Cuenta principal · Perfiles</p>:<Select value={splitOnSave?"split":form.stockKind} disabled={Boolean(form.id)} onValueChange={v=>{setSplitOnSave(v==="split");if(v==="split")setBulkMode(false);setForm({...form,stockKind:v==="profile"?"profile":"complete",accountType:v==="profile"?"Perfil":"Completa"});}}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="complete">Cuenta completa</SelectItem>{!bulkMode&&can("stock_edit")&&can("stock_add")&&<SelectItem value="split">Cuenta completa para dividir en perfiles</SelectItem>}<SelectItem value="profile">Perfil individual</SelectItem></SelectContent></Select>}</div>
-              {!form.id && <p className="col-span-2 flex items-center gap-2 text-xs text-muted-foreground">
-                Estado <span className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-medium text-foreground">
-                  <span className="size-2 rounded-full bg-emerald-500" aria-hidden="true" /> Disponible
-                </span>
-              </p>}
-              {!bulkMode && (
-                <h3 className="ma2-stock-band col-span-2 flex items-center gap-2 text-sm font-semibold">
-                  <KeyRound className="size-4" aria-hidden="true" /> Datos de la cuenta
-                </h3>
-              )}
-              {!bulkMode ? <div><Label>{isMicrosoftProduct(form.platform)?"Link de invitación":"Usuario / correo"}</Label><Input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></div> : null}
-              {!bulkMode && (!isMicrosoftProduct(form.platform)||Boolean(form.password)) ? <div><Label>Contraseña</Label><div className="relative"><Input type={showPass && can("stock_view_password") ? "text" : "password"} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="pr-10" /><Button type="button" variant="ghost" size="icon" className="absolute right-1 top-1/2 size-8 -translate-y-1/2" onClick={() => setShowPass((v) => !v)}>{showPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</Button></div></div> : null}
-              {!bulkMode && form.stockKind==="profile" && !isContainer(form) ? <><div><Label>Nombre del perfil</Label><Input value={form.profileName||""} placeholder="Ej. Perfil 1" onChange={(e) => setForm({ ...form, profileName: e.target.value })} /></div><div><Label>PIN del perfil</Label><Input value={form.profilePin} onChange={(e) => setForm({ ...form, profilePin: e.target.value })} /></div></> : null}
-              <div className="col-span-2 space-y-3"><Button type="button" variant="outline" className="w-full justify-between" aria-expanded={panelOpen} onClick={() => setPanelOpen(v => !v)}><span>＋ Agregar panel</span><span>{panelOpen ? "⌃" : "⌄"}</span></Button>{panelOpen ? <div className="grid gap-3 rounded-xl border p-3 sm:grid-cols-3"><div><Label>🔗 Link</Label><Input value={form.panelUrl} onChange={(e) => setForm({ ...form, panelUrl: e.target.value })} /></div><div><Label>👤 Usuario</Label><Input value={form.panelUsername} onChange={(e) => setForm({ ...form, panelUsername: e.target.value })} /></div><div><Label>🔑 Contraseña</Label><Input type={showPass && can("stock_view_password") ? "text" : "password"} value={form.panelPassword} onChange={(e) => setForm({ ...form, panelPassword: e.target.value })} /></div></div> : null}</div>
-              <h3 className="ma2-stock-band col-span-2 flex items-center gap-2 text-sm font-semibold">
-                <CalendarDays className="size-4" aria-hidden="true" /> Vigencias y fechas
-              </h3>
-              <div className="min-w-0 rounded-lg border px-2 py-1.5 text-xs">
-                <p className="font-medium">Fecha de compra</p>
-                <p className="text-sm font-semibold">{deliveryDateLabel(form.acquiredOn) || "Sin fecha"}</p>
-                <p className="text-muted-foreground">Monterrey</p>
-              </div>
-              <div className="min-w-0 rounded-lg border px-2 py-1.5 text-xs">
-                <p className="font-medium">Vencimiento del cliente</p>
-                <p className="text-sm font-semibold">{form.status === "available" ? "Se calcula al entregar" : deliveryDateLabel(form.expiresOn) || "Sin fecha"}</p>
-              </div>
-              <fieldset className="col-span-2 min-w-0">
-                <legend className="mb-1 flex items-center gap-1.5 text-xs font-medium">
-                  <Clock3 className="size-3.5 text-primary" aria-hidden="true" /> Duración
-                </legend>
-                <div className="grid grid-cols-5 gap-1.5">
-                  {[1, 2, 3, 6, 12].map(months => {
-                    const selected = (form.durationMonths || 1) === months;
-                    return <Button key={months} type="button" size="sm" aria-pressed={selected}
-                      variant={selected ? "default" : "outline"} className="h-auto min-w-0 whitespace-normal px-1 py-1.5 text-xs leading-tight"
-                      onClick={() => setForm(current => ({ ...current, durationMonths: months }))}>
-                      {months === 12 ? "1 año" : `${months} ${months === 1 ? "mes" : "meses"}`}
-                    </Button>;
-                  })}
-                </div>
-              </fieldset>
-              <div className="ma2-stock-provider col-span-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg px-2.5 py-2 text-xs">
-                <span className="flex items-center gap-1.5 font-semibold"><CalendarDays className="size-3.5" aria-hidden="true" /> Vencimiento del proveedor</span>
-                <span className="font-semibold">{deliveryDateLabel(providerExpiry) || "Sin fecha"}</span>
-                {providerExpiry && <span>{form.id ? "Registrado" : form.providerExpiresOn ? "Manual" : "Automático"}</span>}
-              </div>
-              {providerEndsBeforeCustomer && <p role="status" className="col-span-2 flex gap-1.5 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
-                <AlertTriangle className="size-4 shrink-0" aria-hidden="true" /> El proveedor vence antes que la vigencia del cliente.
-              </p>}
-              <details className="seller-disclosure col-span-2 min-w-0" open={form.renewalStatus === "Reposición de proveedor" ? true : undefined}>
-                <summary className="ma2-stock-band"><Settings2 className="size-4 text-primary" aria-hidden="true" /> Ajustar fechas <span className="text-xs text-muted-foreground">Opcional</span></summary>
+  const stockPresentation = (
+    <div><Label>{admin ? "Presentación" : "Tipo de servicio"}</Label>{form.id&&isContainer(form)?<p className="rounded-lg border bg-muted/30 p-2 text-sm">Cuenta principal · Perfiles</p>:<Select value={splitOnSave?"split":form.stockKind} disabled={Boolean(form.id)} onValueChange={v=>{setSplitOnSave(v==="split");if(v==="split")setBulkMode(false);setForm({...form,stockKind:v==="profile"?"profile":"complete",accountType:v==="profile"?"Perfil":"Completa"});}}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="complete">Cuenta completa</SelectItem>{!bulkMode&&can("stock_edit")&&can("stock_add")&&<SelectItem value="split">Cuenta completa para dividir en perfiles</SelectItem>}<SelectItem value="profile">Perfil individual</SelectItem></SelectContent></Select>}</div>
+  );
+  const additionalStockFields = (<>
+              {!isContainer(form)&&<div><Label>Precio de venta</Label><Input type="number" min={0} step="0.01" value={form.salePrice || ""} onChange={(e) => setForm({ ...form, salePrice: Number(e.target.value) || 0 })} /></div>}
+              {admin&&!isContainer(form)&&formPrice&&<p className="col-span-2 text-xs text-muted-foreground">Tarifas guardadas · Público: {formPrice.retailCents==null?"Sin precio":`$${formPrice.retailCents/100}`} · Revendedor: {formPrice.resellerCents==null?"Sin precio":`$${formPrice.resellerCents/100}`}</p>}
+              {form.id && !isContainer(form) && form.status !== "available" ? <><div><Label>Cliente</Label><Input value={form.clientName} onChange={(e) => setForm({ ...form, clientName: e.target.value })} /></div><div><Label>WhatsApp</Label><Input value={form.clientWhatsapp} onChange={(e) => setForm({ ...form, clientWhatsapp: e.target.value })} /></div><div><Label>Pedido relacionado</Label><Input value={form.relatedOrderId} onChange={(e) => setForm({ ...form, relatedOrderId: e.target.value })} /></div></> : null}
+              <div className="col-span-2"><Label>Notas privadas</Label><Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></div>
+  </>);
+  const stockDateFields = (
                 <div className="seller-disclosure-body grid grid-cols-2 gap-2">
                   <label className="seller-field min-w-0">Fecha de compra
                     <Input id="stock-acquired" className="seller-date-field" type="date" value={form.acquiredOn || ""}
@@ -982,10 +925,137 @@ export function StockManagerDialog({
                     <Switch checked={form.startsOnSale !== false} onCheckedChange={value => setForm(current => ({ ...current, startsOnSale: value }))} />
                   </label>}
                 </div>
-              </details>
-              <h3 className="ma2-stock-band col-span-2 flex items-center gap-2 text-sm font-semibold">
+  );
+  const editor = <Dialog open={formOpen} onOpenChange={(value) => { setFormOpen(value); if (!value) { setForm(blank()); setBulkMode(false); setSplitOnSave(false); onEditClose?.(false); } }}>
+          <DialogContent className="ma2-stock-editor max-h-[92dvh] w-[calc(100%_-_1rem)] max-w-2xl gap-3 overflow-x-hidden overflow-y-auto rounded-2xl bg-card p-3 sm:p-5">
+            <DialogHeader className="ma2-stock-band pr-10 text-left"><DialogTitle className="flex items-center gap-2"><Boxes className="size-4 shrink-0" aria-hidden="true" />{form.parentStockId?"Editar perfil":form.id ? "Editar cuenta" : "Nueva cuenta en Stock"}</DialogTitle><DialogDescription>{form.id ? (isContainer(form)?"Los datos compartidos se actualizan en sus perfiles.":"Edita los datos del registro.") : "Registra una cuenta para tu inventario."}</DialogDescription></DialogHeader>
+            {!form.id && (
+              <div className={admin && onCombos ? "grid grid-cols-3 gap-1.5" : "flex gap-2"} role="group" aria-label="Modalidad">
+                <Button type="button" size="sm" variant={!bulkMode ? "default" : "outline"} aria-pressed={!bulkMode}
+                  onClick={() => { setBulkMode(false); setBulkText(""); }}>{admin && onCombos ? "Individual" : "Agregar individual"}</Button>
+                <Button type="button" size="sm" variant={bulkMode ? "default" : "outline"} aria-pressed={bulkMode}
+                  onClick={() => { setBulkMode(true); setSplitOnSave(false); setForm(current => ({ ...current, username: "", password: "", profilePin: "" })); }}>
+                  {admin && onCombos ? "Lotes" : "Agregar por lote"}
+                </Button>
+                {admin && onCombos && <Button type="button" size="sm" variant="outline" aria-pressed={false}
+                  onClick={() => { setFormOpen(false); onCombos(); }}>Combos</Button>}
+              </div>
+            )}
+            {form.renewalStatus === "Reposición de proveedor" && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Actualiza los datos de la cuenta que te dio el proveedor. Se conserva la fecha de vencimiento del cliente. Registra la vigencia nueva del proveedor abajo.</p>}
+            {form.parentStockId?<div ref={formRef} className="grid gap-3 sm:grid-cols-2"><p className="sm:col-span-2 text-xs text-muted-foreground">El correo, contraseña, proveedor y panel se editan desde la cuenta principal.</p><div><Label>Nombre del perfil</Label><Input value={form.profileName||""} onChange={e=>setForm({...form,profileName:e.target.value})}/></div><div><Label>PIN del perfil</Label><Input value={form.profilePin} onChange={e=>setForm({...form,profilePin:e.target.value})}/></div><div><Label>Vigencia del perfil</Label><Input type="date" value={form.expiresOn||""} onChange={e=>setForm({...form,expiresOn:e.target.value||null})}/></div><div><Label>Precio de venta</Label><Input type="number" min={0} step="0.01" value={form.salePrice||""} onChange={e=>setForm({...form,salePrice:Number(e.target.value)||0})}/></div>{form.clientName&&<p className="sm:col-span-2 text-sm">Cliente: {form.clientName}</p>}</div>:<div ref={formRef} className="grid min-w-0 grid-cols-2 gap-2.5">
+              <div className={admin ? "col-span-2 min-w-0" : undefined}>
+                <Label htmlFor="stock-platform-plan">{admin ? "Plataforma" : "Plataforma y plan"}</Label>
+                <Select value={selectedPlatform(form,options)} onValueChange={value=>setForm(current=>{
+                  const option = options.find(item=>item.id===value);
+                  if (!option) return {...current,platform:""};
+                  const stockKind = current.id || splitOnSave ? current.stockKind : option.kind || current.stockKind;
+                  return {...current,platform:option.platform,durationMonths:option.months||current.durationMonths,
+                    stockKind,accountType: stockKind===current.stockKind ? current.accountType : stockKind==="profile"?"Perfil":"Completa"};
+                })}>
+                  <SelectTrigger id="stock-platform-plan"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {availablePlatformOptions.map(group=><SelectGroup key={group.label}>
+                      <SelectLabel>{group.label}</SelectLabel>
+                      {group.options.map(option=><SelectItem key={option.id} value={option.id}
+                        disabled={Boolean(form.id && option.kind && option.kind!==form.stockKind)}>{option.label}</SelectItem>)}
+                    </SelectGroup>)}
+                    <SelectItem value="manual">Otra plataforma (manual)</SelectItem>
+                  </SelectContent>
+                </Select>
+                {selectedPlatform(form,options)==="manual" && <Input className="mt-2" value={form.platform}
+                  onChange={e=>setForm({...form,platform:e.target.value})} placeholder="Nombre exacto del servicio" />}
+              </div>
+              {!admin && stockPresentation}
+              {!admin && !form.id && <p className="col-span-2 flex items-center gap-2 text-xs text-muted-foreground">
+                Estado <span className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-medium text-foreground">
+                  <span className="size-2 rounded-full bg-emerald-500" aria-hidden="true" /> Disponible
+                </span>
+              </p>}
+              {(!bulkMode || admin) && (
+                <div className="ma2-stock-band col-span-2 flex items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-2 text-sm font-semibold">
+                    <KeyRound className="size-4 shrink-0" aria-hidden="true" /> Datos de la cuenta
+                  </h3>
+                  {admin && <Button type="button" size="icon" variant="outline" className="size-8 shrink-0"
+                    aria-label="Ajustar fechas" aria-expanded={datesOpen} aria-controls="ma2-stock-date-settings"
+                    onClick={() => setDatesOpen(value => !value)}>
+                    <Settings className="size-4" aria-hidden="true" />
+                  </Button>}
+                </div>
+              )}
+              {!bulkMode ? <div><Label>{isMicrosoftProduct(form.platform)?"Link de invitación":"Usuario / correo"}</Label><Input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></div> : null}
+              {!bulkMode && (!isMicrosoftProduct(form.platform)||Boolean(form.password)) ? <div><Label>Contraseña</Label><div className="relative"><Input type={showPass && can("stock_view_password") ? "text" : "password"} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="pr-10" /><Button type="button" variant="ghost" size="icon" className="absolute right-1 top-1/2 size-8 -translate-y-1/2" onClick={() => setShowPass((v) => !v)}>{showPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</Button></div></div> : null}
+              {admin ? (
+              <div className="col-span-2 space-y-2">
+                <Button type="button" variant="outline" className="w-full justify-between" aria-expanded={panelOpen}
+                  onClick={() => setPanelOpen(value => !value)}>
+                  Agregar panel <ChevronDown className={panelOpen ? "size-4 rotate-180" : "size-4"} aria-hidden="true" />
+                </Button>
+                {panelOpen && <div className="grid gap-2 rounded-xl border p-2">
+                  <label className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2 text-sm font-medium">
+                    Link <Input value={form.panelUrl} onChange={event => setForm({ ...form, panelUrl: event.target.value })} />
+                  </label>
+                  <label className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2 text-sm font-medium">
+                    Usuario <Input value={form.panelUsername} onChange={event => setForm({ ...form, panelUsername: event.target.value })} />
+                  </label>
+                  <label className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2 text-sm font-medium">
+                    Contraseña <Input type={showPass && can("stock_view_password") ? "text" : "password"}
+                      value={form.panelPassword} onChange={event => setForm({ ...form, panelPassword: event.target.value })} />
+                  </label>
+                </div>}
+              </div>
+              ) : (
+                <div className="col-span-2 space-y-3"><Button type="button" variant="outline" className="w-full justify-between" aria-expanded={panelOpen} onClick={() => setPanelOpen(v => !v)}><span>＋ Agregar panel</span><span>{panelOpen ? "⌃" : "⌄"}</span></Button>{panelOpen ? <div className="grid gap-3 rounded-xl border p-3 sm:grid-cols-3"><div><Label>🔗 Link</Label><Input value={form.panelUrl} onChange={(e) => setForm({ ...form, panelUrl: e.target.value })} /></div><div><Label>👤 Usuario</Label><Input value={form.panelUsername} onChange={(e) => setForm({ ...form, panelUsername: e.target.value })} /></div><div><Label>🔑 Contraseña</Label><Input type={showPass && can("stock_view_password") ? "text" : "password"} value={form.panelPassword} onChange={(e) => setForm({ ...form, panelPassword: e.target.value })} /></div></div> : null}</div>
+              )}
+              {!bulkMode && form.stockKind==="profile" && !isContainer(form) ? <><div><Label>Nombre del perfil</Label><Input value={form.profileName||""} placeholder="Ej. Perfil 1" onChange={(e) => setForm({ ...form, profileName: e.target.value })} /></div><div><Label>PIN del perfil</Label><Input value={form.profilePin} onChange={(e) => setForm({ ...form, profilePin: e.target.value })} /></div></> : null}
+              {!admin && <h3 className="ma2-stock-band col-span-2 flex items-center gap-2 text-sm font-semibold">
+                <CalendarDays className="size-4" aria-hidden="true" /> Vigencias y fechas
+              </h3>}
+              <div className={admin ? "col-span-2 sm:col-span-1 min-w-0 rounded-lg border px-2 py-1.5 text-xs" : "min-w-0 rounded-lg border px-2 py-1.5 text-xs"}>
+                <p className="font-medium">Fecha de compra</p>
+                <p className="text-sm font-semibold">{deliveryDateLabel(form.acquiredOn) || "Sin fecha"}</p>
+                <p className="text-muted-foreground">Monterrey{admin && form.status === "available" ? " · Vigencia del cliente al entregar" : ""}</p>
+              </div>
+              {(!admin || form.status !== "available") && <div className={admin ? "col-span-2 min-w-0 rounded-lg border px-2 py-1.5 text-xs" : "min-w-0 rounded-lg border px-2 py-1.5 text-xs"}>
+                <p className="font-medium">Vencimiento del cliente</p>
+                <p className="text-sm font-semibold">{form.status === "available" ? "Se calcula al entregar" : deliveryDateLabel(form.expiresOn) || "Sin fecha"}</p>
+              </div>}
+              <fieldset className={admin ? "col-span-2 sm:col-span-1 min-w-0" : "col-span-2 min-w-0"}>
+                <legend className="mb-1 flex items-center gap-1.5 text-xs font-medium">
+                  <Clock3 className="size-3.5 text-primary" aria-hidden="true" /> Duración
+                </legend>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {[1, 2, 3, 6, 12].map(months => {
+                    const selected = (form.durationMonths || 1) === months;
+                    return <Button key={months} type="button" size="sm" aria-pressed={selected}
+                      variant={selected ? "default" : "outline"} className="h-auto min-w-0 whitespace-normal px-1 py-1.5 text-xs leading-tight"
+                      onClick={() => setForm(current => ({ ...current, durationMonths: months }))}>
+                      {months === 12 ? "1 año" : `${months} ${months === 1 ? "mes" : "meses"}`}
+                    </Button>;
+                  })}
+                </div>
+              </fieldset>
+              <div className="ma2-stock-provider col-span-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg px-2.5 py-2 text-xs">
+                <span className="flex items-center gap-1.5 font-semibold"><CalendarDays className="size-3.5" aria-hidden="true" /> Vencimiento del proveedor</span>
+                <span className="font-semibold">{deliveryDateLabel(providerExpiry) || "Sin fecha"}</span>
+                {providerExpiry && <span>{form.id ? "Registrado" : form.providerExpiresOn ? "Manual" : "Automático"}</span>}
+              </div>
+              {providerEndsBeforeCustomer && <p role="status" className="col-span-2 flex gap-1.5 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+                <AlertTriangle className="size-4 shrink-0" aria-hidden="true" /> El proveedor vence antes que la vigencia del cliente.
+              </p>}
+              {admin ? (
+                <div id="ma2-stock-date-settings" className="col-span-2 min-w-0 rounded-xl border px-2" hidden={!datesOpen}>
+                  {stockDateFields}
+                </div>
+              ) : (
+                <details className="seller-disclosure col-span-2 min-w-0" open={form.renewalStatus === "Reposición de proveedor" ? true : undefined}>
+                  <summary className="ma2-stock-band"><Settings2 className="size-4 text-primary" aria-hidden="true" /> Ajustar fechas <span className="text-xs text-muted-foreground">Opcional</span></summary>
+                  {stockDateFields}
+                </details>
+              )}
+              {!admin && <h3 className="ma2-stock-band col-span-2 flex items-center gap-2 text-sm font-semibold">
                 <Coins className="size-4" aria-hidden="true" /> Compra y precio
-              </h3>
+              </h3>}
               <div className="min-w-0 space-y-1">
                 <Label htmlFor="stock-acquisition-cost">Costo de adquisición</Label>
                 <Input id="stock-acquisition-cost" type="number" inputMode="decimal" min={0} step="0.01"
@@ -1010,10 +1080,15 @@ export function StockManagerDialog({
                   <p className="mt-1 text-xs text-muted-foreground">Saldo a favor registrado: ${providerCredits[form.provider.trim().toLowerCase()].toFixed(2)} MXN</p>}
                 <p className="text-xs text-muted-foreground">Opcional</p>
               </div>
-              {!isContainer(form)&&<div><Label>Precio de venta</Label><Input type="number" min={0} step="0.01" value={form.salePrice || ""} onChange={(e) => setForm({ ...form, salePrice: Number(e.target.value) || 0 })} /></div>}
-              {admin&&!isContainer(form)&&formPrice&&<p className="col-span-2 text-xs text-muted-foreground">Tarifas guardadas · Público: {formPrice.retailCents==null?"Sin precio":`$${formPrice.retailCents/100}`} · Revendedor: {formPrice.resellerCents==null?"Sin precio":`$${formPrice.resellerCents/100}`}</p>}
-              {form.id && !isContainer(form) && form.status !== "available" ? <><div><Label>Cliente</Label><Input value={form.clientName} onChange={(e) => setForm({ ...form, clientName: e.target.value })} /></div><div><Label>WhatsApp</Label><Input value={form.clientWhatsapp} onChange={(e) => setForm({ ...form, clientWhatsapp: e.target.value })} /></div><div><Label>Pedido relacionado</Label><Input value={form.relatedOrderId} onChange={(e) => setForm({ ...form, relatedOrderId: e.target.value })} /></div></> : null}
-              <div className="col-span-2"><Label>Notas privadas</Label><Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></div>
+              {admin ? (
+                <details className="seller-disclosure col-span-2">
+                  <summary>Más opciones de la cuenta</summary>
+                  <div className="seller-disclosure-body grid grid-cols-2 gap-2">
+                    {stockPresentation}
+                    {additionalStockFields}
+                  </div>
+                </details>
+              ) : additionalStockFields}
               {bulkMode ? <div className="col-span-2"><Label>Cuentas del lote</Label><Textarea rows={7} value={bulkText} onChange={(e) => setBulkText(e.target.value)} placeholder={'correo1@ejemplo.com | contraseña1 | PIN1 | Perfil 1\ncorreo2@ejemplo.com | contraseña2 | PIN2 | Perfil 2'} /><p className="mt-1 text-[11px] text-muted-foreground">Una cuenta por renglón: correo/usuario | contraseña | PIN | nombre del perfil. El cuarto campo se guarda por separado al agregar Perfiles; en Completas se ignora.</p></div> : null}
             </div>}
             {!bulkMode && form.stockKind === "complete" && form.status === "available" && can("stock_add") && can("stock_edit") && splitOnSave ? (
@@ -1230,9 +1305,41 @@ export function StockManagerDialog({
           </DialogContent>
         </Dialog>}
         <Dialog open={Boolean(toolsItem)} onOpenChange={(value) => !value && setToolsItem(null)}>
-          <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
+          <DialogContent className={admin ? "ma2-stock-actions max-h-[90dvh] w-[calc(100%_-_1rem)] max-w-xl gap-2.5 overflow-y-auto rounded-2xl p-2.5 sm:p-4" : "max-h-[90vh] max-w-xl overflow-y-auto"}>
             {toolsItem ? <>
-              <DialogHeader><DialogTitle>⚙️ {toolsItem.platform}</DialogTitle><DialogDescription>Acciones y datos privados de esta cuenta.</DialogDescription></DialogHeader>
+              <DialogHeader className={admin ? "pr-7 text-left" : undefined}>
+                <DialogTitle className="flex items-center gap-2"><Settings className="size-4 shrink-0 text-primary" aria-hidden="true" />{toolsItem.platform}</DialogTitle>
+                <DialogDescription className={admin ? "sr-only" : undefined}>Acciones y datos privados de esta cuenta.</DialogDescription>
+              </DialogHeader>
+              {admin ? <>
+                <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)] gap-1.5 text-center">
+                  <div className="ma2-stock-summary"><span>{isMicrosoftInvitation(toolsItem) ? "Link de invitación" : "Usuario / Correo"}</span><strong className="break-all">{toolsItem.username || "Sin registrar"}</strong></div>
+                  <div className="ma2-stock-summary"><span>Vigencia del proveedor</span><strong>{deliveryDateLabel(providerValidity(toolsItem, items.find(item => item.id === toolsItem.parentStockId))) || "Sin fecha"}</strong></div>
+                  <div className="ma2-stock-summary"><span>Vigencia del cliente</span><strong>{toolsItem.status === "available" && !isContainer(toolsItem) ? "Al entregar" : deliveryDateLabel(toolsItem.expiresOn) || "Sin fecha"}</strong></div>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 text-center">
+                  <div className="ma2-stock-summary ma2-stock-cost"><span>Costo</span><strong>{toolsItem.parentStockId ? "Cuenta principal" : toolsItem.cost === null ? "Sin capturar" : stockAmount(toolsItem.cost)}</strong></div>
+                  <div className="ma2-stock-summary ma2-stock-price"><span>Precio de venta</span><strong>{isContainer(toolsItem) ? "Por perfil" : stockAmount(toolsItem.salePrice)}</strong></div>
+                  <div className="ma2-stock-summary ma2-stock-profit"><span>Ganancia estimada</span><strong>{toolsItem.parentStockId || isContainer(toolsItem) || toolsItem.cost === null ? "—" : stockAmount(toolsItem.salePrice - toolsItem.cost)}</strong></div>
+                </div>
+                <div className="ma2-stock-action-grid grid grid-cols-4 gap-1.5">
+                  <Button variant="outline" onClick={() => void copyFullAccess(toolsItem)}><Copy aria-hidden="true" />{isMicrosoftInvitation(toolsItem) ? "Invitación" : "Credenciales"}</Button>
+                  <Button variant="outline" disabled={isContainer(toolsItem)} onClick={() => void copyFullAccess(toolsItem, true)}><MessageCircle aria-hidden="true" />WhatsApp</Button>
+                  <Button variant="outline" onClick={() => { setForm({ ...toolsItem }); setBulkMode(false); setSplitOnSave(false); setFormOpen(true); setToolsItem(null); }}><Pencil aria-hidden="true" />Editar</Button>
+                  <Button variant="outline"
+                    disabled={busy || (toolsItem.stockKind !== "profile" && (toolsItem.status !== "available" || isContainer(toolsItem)))}
+                    onClick={() => void (toolsItem.stockKind === "profile" ? revertToComplete(toolsItem) : convertToProfiles(toolsItem))}><Users aria-hidden="true" />Convertir</Button>
+                  <Button variant="outline" disabled={isContainer(toolsItem) || toolsItem.status !== "available" || !availableIds.has(toolsItem.id)}
+                    onClick={() => openManualDelivery(toolsItem)}><PackageCheck aria-hidden="true" />Asignar</Button>
+                  <Button variant="outline" onClick={() => void openHistory(toolsItem)}><History aria-hidden="true" />Historial</Button>
+                  {isContainer(toolsItem) ? <Button variant="outline" disabled>Reportar</Button> : <ReportAccountButton stockId={toolsItem.id} compact />}
+                  <Button variant="outline" disabled={busy || (isContainer(toolsItem)
+                    ? !items.some(item => item.parentStockId === toolsItem.id && item.status !== "expired")
+                    : toolsItem.status === "expired")}
+                    onClick={() => void (isContainer(toolsItem) ? cancelFamily(toolsItem) : earlyCancel(toolsItem))}><Archive aria-hidden="true" />Dar de baja</Button>
+                </div>
+                <Button variant="ghost" className="justify-self-center text-destructive" onClick={() => void remove(toolsItem.id)}><Trash2 className="size-4" />Eliminar cuenta</Button>
+              </> : (
               <div className="grid gap-2 rounded-xl border p-3 text-sm sm:grid-cols-2">
                 {toolsItem.username ? <p><b>{isMicrosoftInvitation(toolsItem)?"Link de invitación:":"Usuario/correo:"}</b> {toolsItem.username}</p> : null}
                 {toolsItem.profileName&&<p><b>Perfil:</b> {toolsItem.profileName}</p>}
@@ -1248,13 +1355,24 @@ export function StockManagerDialog({
                 {!isContainer(toolsItem)&&toolsItem.salePrice ? <p><b>Venta:</b> ${toolsItem.salePrice.toFixed(2)}</p> : null}
                 {!isContainer(toolsItem)&&toolsItem.cost !== null && (toolsItem.cost > 0 || toolsItem.salePrice) ? <p><b>Ganancia:</b> ${(toolsItem.salePrice - toolsItem.cost).toFixed(2)}</p> : null}
               </div>
+              )}
+              {admin && (toolsItem.profileName || toolsItem.clientName || toolsItem.renewalStatus || toolsItem.renewalNotifiedAt) && (
+                <div className="flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  {toolsItem.profileName && <span>Perfil: {toolsItem.profileName}</span>}
+                  {toolsItem.clientName && <span>Cliente: {toolsItem.clientName}</span>}
+                  {toolsItem.renewalStatus && <span>{toolsItem.renewalStatus}</span>}
+                  {toolsItem.renewalNotifiedAt && <span>Último aviso: {new Date(toolsItem.renewalNotifiedAt).toLocaleString("es-MX")}</span>}
+                </div>
+              )}
               <div className="flex flex-wrap gap-2">
                 {!isContainer(toolsItem)&&toolsItem.profilePin ? <Button size="sm" variant="outline" onClick={() => void copyValue("PIN", toolsItem.profilePin)}><Copy className="mr-1 size-3.5" />PIN</Button> : null}
                 {!isContainer(toolsItem)&&toolsItem.panelUrl ? <Button size="sm" variant="outline" onClick={() => void copyValue("Link del panel", toolsItem.panelUrl)}><Copy className="mr-1 size-3.5" />Panel</Button> : null}
                 {!isContainer(toolsItem)&&toolsItem.panelUsername ? <Button size="sm" variant="outline" onClick={() => void copyValue("Usuario del panel", toolsItem.panelUsername)}><Copy className="mr-1 size-3.5" />Usuario panel</Button> : null}
                 {can("stock_view_password") && !isContainer(toolsItem) && toolsItem.panelPassword ? <Button size="sm" variant="outline" onClick={() => void copyValue("Contraseña del panel", toolsItem.panelPassword)}><Copy className="mr-1 size-3.5" />Clave panel</Button> : null}
+                {!admin && <>
                 {can("stock_view_password") ? <Button size="sm" variant="outline" onClick={() => void copyFullAccess(toolsItem)}><Copy className="mr-1 size-3.5" />{isMicrosoftInvitation(toolsItem)?"Copiar invitación":"Copiar credenciales"}</Button> : null}
                 {can("stock_view_password") && !isContainer(toolsItem) ? <Button size="sm" variant="outline" onClick={() => void copyFullAccess(toolsItem, true)}><MessageCircle className="mr-1 size-3.5" />Copiar mensaje para WhatsApp</Button> : null}
+                </>}
                 {toolsItem.protectedDeliveryId ? <Button size="sm" variant="outline" onClick={() => void copyProtectedLink(toolsItem, true)}><Copy className="mr-1 size-3.5" />Copiar mensaje con link</Button> : null}
                 {toolsItem.protectedDeliveryId ? <Button size="sm" variant="outline" onClick={() => void copyProtectedLink(toolsItem)}><Copy className="mr-1 size-3.5" />Documento protegido</Button> : null}
                 {toolsItem.status === "provider_replacement" && !toolsItem.supportCaseId && admin && can("stock_edit") &&
@@ -1262,12 +1380,14 @@ export function StockManagerDialog({
                     setForm({ ...toolsItem, status: "assigned", renewalStatus: "Reposición de proveedor" });
                     setBulkMode(false); setSplitOnSave(false); setFormOpen(true); setToolsItem(null);
                   }}>Registrar cuenta nueva del proveedor</Button>}
+                {!admin && <>
                 {can("stock_edit") ? <Button size="sm" variant="outline" onClick={() => { setForm({ ...toolsItem }); setBulkMode(false); setSplitOnSave(false); setFormOpen(true); setToolsItem(null); }}><Pencil className="mr-1 size-3.5" />Editar datos</Button> : null}
                 {can("stock_edit") && can("stock_add") && toolsItem.stockKind !== "profile" && toolsItem.status === "available" ? <Button size="sm" variant="outline" onClick={() => void convertToProfiles(toolsItem)}>Convertir a perfiles</Button> : null}
                 {can("stock_edit") && toolsItem.stockKind === "profile" ? <Button size="sm" variant="outline" onClick={() => void revertToComplete(toolsItem)}>Revertir a completa</Button> : null}
                 {can("stock_assign") && !isContainer(toolsItem) && toolsItem.status === "available" && (!admin||availableIds.has(toolsItem.id)) ? <Button size="sm" variant="outline" onClick={() => openManualDelivery(toolsItem)}><PackageCheck className="mr-1 size-3.5" />Asignar a cliente</Button> : null}
                 <Button size="sm" variant="outline" onClick={() => void openHistory(toolsItem)}><History className="mr-1 size-3.5" />Ver historial</Button>
                 {admin&&can("stock_edit")&&!isContainer(toolsItem)&&<ReportAccountButton stockId={toolsItem.id}/>}
+                </>}
                 {["assigned","expiring","expired","review"].includes(toolsItem.status) && (toolsItem.clientName || toolsItem.deliveredOn) && can("stock_edit") ? <>
                 {!demo && !["Sin suscripción", "Baja anticipada"].includes(toolsItem.renewalStatus) && (ownerToken && ownerNoticeTemplates && validWhatsApp(toolsItem.clientWhatsapp) ? (
                   <WhatsAppNotice ownerToken={ownerToken} phone={toolsItem.clientWhatsapp}
@@ -1277,10 +1397,9 @@ export function StockManagerDialog({
                 {!["Sin suscripción", "Baja anticipada"].includes(toolsItem.renewalStatus) && <Button size="sm" variant="outline" onClick={() => void setRenewalStatus(toolsItem, "Quiere renovar")}>Quiere renovar</Button>}<Button size="sm" variant="outline" disabled={busy || ["Sin suscripción", "Baja anticipada"].includes(toolsItem.renewalStatus)} onClick={() => void renew(toolsItem)}>Renovó</Button>
                 {(toolsItem.status === "review" || isExpired(toolsItem)) && <Button size="sm" variant="outline" onClick={() => openRelease(toolsItem)}>Liberar</Button>}
                 {toolsItem.renewalStatus !== "Sin suscripción" && <Button size="sm" variant="destructive" onClick={() => void resolveReview(toolsItem,"expire")}>Sin suscripción</Button>}</> : null}
-                {admin && can("stock_edit") && isContainer(toolsItem) && items.some(item=>item.parentStockId===toolsItem.id&&item.status!=="expired") ? <Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={()=>void cancelFamily(toolsItem)}>Dar de baja cuenta y perfiles</Button> : null}
 
-                {can("stock_edit") && !isContainer(toolsItem) && toolsItem.status !== "expired" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void earlyCancel(toolsItem)}>Baja anticipada</Button> : null}
-                {can("stock_delete") ? <Button size="sm" variant="ghost" className="text-destructive" onClick={() => void remove(toolsItem.id)}><Trash2 className="mr-1 size-3.5" />Eliminar</Button> : null}
+                {!admin && can("stock_edit") && !isContainer(toolsItem) && toolsItem.status !== "expired" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void earlyCancel(toolsItem)}>Baja anticipada</Button> : null}
+                {!admin && can("stock_delete") ? <Button size="sm" variant="ghost" className="text-destructive" onClick={() => void remove(toolsItem.id)}><Trash2 className="mr-1 size-3.5" />Eliminar</Button> : null}
               </div>
             </> : null}
           </DialogContent>

@@ -59,7 +59,7 @@ const code = () => getSavedCode();
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : "No se pudo completar la operación.";
 
-export function ReportAccountButton({ stockId, clientId, provider }: Target) {
+export function ReportAccountButton({ stockId, clientId, provider, compact }: Target & { compact?: boolean }) {
   const control = useContext(ReportContext);
   if (!control || (!stockId && !clientId && !provider)) return null;
   return (
@@ -70,7 +70,7 @@ export function ReportAccountButton({ stockId, clientId, provider }: Target) {
       onClick={() => control.report({ stockId, clientId, provider })}
     >
       <Flag className="size-4" />
-      Reportar cuenta
+      {compact ? "Reportar" : "Reportar cuenta"}
     </Button>
   );
 }
