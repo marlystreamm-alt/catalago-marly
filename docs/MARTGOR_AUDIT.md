@@ -614,3 +614,9 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 ## Contratación pública en espera
 
 - La configuración existente de ventas estaba desactivada. Se mantiene ese control administrativo; mientras esté apagado, la página pública y la ruta de contratación solo muestran Próximamente y la API pública no entrega planes ni instrucciones de pago. Las tiendas existentes y su administración no se modifican.
+
+### MA²: reportar y dar seguimiento
+
+- Rama `feat/ma2-fichas-reportes`. Portal del cliente → Reportes: campos compactos, fecha e incidencia agrupadas, explicación de la incidencia, evidencia identificada, contador de observaciones y confirmaciones. Se reutilizan el flyer ampliable, el editor existente y los requisitos del PR #112. En Mis reportes se muestra folio, servicio, fecha y estado, con respuesta y detalle desplegables.
+- Soporte → Reportes de inventario: separa las acciones de Cliente y Proveedor, agrupa Copiar ficha / WhatsApp / Opciones y organiza costos, entrega, garantía, credenciales, evidencia e historial en secciones desplegables. Conserva las acciones y plantillas publicadas.
+- Pasaron 32 pruebas de portal, recepción y ayudas visuales, además de compilación JSX. La revisión autenticada en iPhone sigue pendiente. Retomar después las fichas de Garantías y Proveedores, los saldos a favor y las guías de acceso.

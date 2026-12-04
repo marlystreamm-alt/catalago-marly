@@ -31,6 +31,7 @@ import { copyText } from "@/lib/browser/clipboard";
 import { getSavedCode } from "@/lib/notify/client";
 import { ProviderCreditDialog } from "./provider-support";
 import { DeliveryDates } from "./delivery-dates";
+import { StockPlatformMark } from "./stock-platform-mark";
 import { supportProviderDraft } from "@/lib/support/provider-support.functions";
 import { deliveryDateLabel } from "@/lib/stock/delivery-sort";
 import { businessToday } from "@/lib/stock/duration";
@@ -406,16 +407,19 @@ function SupportCard({
       onToggle={(event) => setExpanded(event.currentTarget.open)}
     >
       <summary>
+        <StockPlatformMark name={info.platform || report.title} />
         <span className="min-w-0 flex-1">
           <strong className="block break-words text-sm">{report.title}</strong>
           <span className="block break-words text-xs text-muted-foreground">
-            {[info.provider, info.failure].filter(Boolean).join(" · ")}
+            Reporte #{report.id.slice(-8)}{info.failure ? " · " + info.failure : ""}
           </span>
           <span className="block text-xs text-muted-foreground">
-            {[info.clientName, info.failedOn].filter(Boolean).join(" · ")}
+            {[info.clientName, info.provider, deliveryDateLabel(info.failedOn)].filter(Boolean).join(" · ")}
           </span>
         </span>
-        <span className="flex shrink-0 items-center gap-1 text-xs">
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${report.status === "resolved"
+          ? "bg-muted text-foreground" : report.status === "in_progress" ? "bg-secondary text-secondary-foreground"
+            : "bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-100"}`}>
           <span
             aria-hidden
             className={`size-2 rounded-full ${open ? "bg-amber-500" : "bg-emerald-500"}`}
@@ -424,7 +428,7 @@ function SupportCard({
         </span>
       </summary>
       <div className="seller-disclosure-body space-y-2">
-        <p className="text-xs font-semibold text-muted-foreground">
+        <p className="rounded-lg bg-secondary px-2 py-1.5 text-xs font-semibold text-secondary-foreground">
           Cliente{info.clientOutcome ? " · " + info.clientOutcome : ""}
         </p>
         <div className="grid grid-cols-2 gap-1.5">
@@ -682,7 +686,7 @@ function SupportCard({
             </DialogContent>
           </Dialog>
         )}
-        <p className="text-xs font-semibold text-muted-foreground">
+        <p className="rounded-lg bg-secondary px-2 py-1.5 text-xs font-semibold text-secondary-foreground">
           Proveedor{info.providerOutcome ? " · " + info.providerOutcome : ""}
         </p>
         <div className="grid grid-cols-3 gap-1.5 [&_button]:min-w-0 [&_button]:px-1 [&_button]:text-[11px]">
@@ -770,14 +774,14 @@ function SupportCard({
           </Dialog>
         )}
         <details
-          className="rounded-xl border p-2"
+          className="seller-disclosure"
           onToggle={(event) => {
             if (event.currentTarget.open && !detail)
               void getDetails().catch((e) => setDetailError(errorText(e)));
           }}
         >
-          <summary className="cursor-pointer text-xs">Datos, evidencia e historial</summary>
-          <div className="mt-2 space-y-2 text-xs">
+          <summary className="bg-secondary text-sm font-semibold text-secondary-foreground">Datos, evidencia e historial</summary>
+          <div className="seller-disclosure-body space-y-2 text-xs">
             {detailError && (
               <p role="alert" className="text-destructive">
                 {detailError}
@@ -785,19 +789,24 @@ function SupportCard({
             )}
             {detail && (
               <>
-                <div className="grid gap-1 sm:grid-cols-2">
-                  <span>Compra: {detail.snapshot.acquiredOn || "—"}</span>
-                  <span>Entrega: {detail.snapshot.deliveredOn || "—"}</span>
-                  <span>Vigencia: {detail.snapshot.expiresOn || "—"}</span>
-                  <span>Vigencia proveedor: {detail.snapshot.providerExpiresOn || "—"}</span>
-                  <span>Costo: {detail.snapshot.cost == null ? "Sin capturar" : money(detail.snapshot.cost)}</span>
-                  <span>Venta: {money(detail.snapshot.salePrice)}</span>
-                </div>
-                {info.warrantyUntil && <p>Garantía hasta {info.warrantyUntil}</p>}
-                <p>Garantía: {detail.snapshot.warranty || "No registrada"}</p>
-                <details className="rounded border px-2 py-1">
-                  <summary>Credenciales originales</summary>
-                  <div className="break-all py-2">
+                <details className="seller-disclosure">
+                  <summary className="font-semibold">Costos, entrega y garantía</summary>
+                  <div className="seller-disclosure-body space-y-1">
+                    <div className="grid grid-cols-2 gap-2">
+                    <span>Compra: {detail.snapshot.acquiredOn || "—"}</span>
+                    <span>Entrega: {detail.snapshot.deliveredOn || "—"}</span>
+                    <span>Vigencia: {detail.snapshot.expiresOn || "—"}</span>
+                    <span>Vigencia proveedor: {detail.snapshot.providerExpiresOn || "—"}</span>
+                    <span>Costo: {detail.snapshot.cost == null ? "Sin capturar" : money(detail.snapshot.cost)}</span>
+                    <span>Venta: {money(detail.snapshot.salePrice)}</span>
+                  </div>
+                  {info.warrantyUntil && <p>Garantía hasta {info.warrantyUntil}</p>}
+                  <p>Garantía: {detail.snapshot.warranty || "No registrada"}</p>
+                  </div>
+                </details>
+                <details className="seller-disclosure">
+                  <summary className="font-semibold">Credenciales originales</summary>
+                  <div className="seller-disclosure-body break-all">
                     {[
                       detail.snapshot.username,
                       detail.snapshot.password,
@@ -812,78 +821,88 @@ function SupportCard({
                       ))}
                   </div>
                 </details>
-                <label className="seller-field">
-                  Adjuntar evidencia interna (hasta 3 MB por archivo)
-                  <Input
-                    type="file"
-                    multiple
-                    accept="image/jpeg,image/png,image/webp,.heic,.heif,video/mp4,video/quicktime,video/webm,.pdf,.doc,.docx"
-                    disabled={busy}
-                    onChange={async (event) => {
-                      const files = Array.from(event.currentTarget.files || []);
-                      event.currentTarget.value = "";
-                      setBusy(true);
-                      try {
-                        for (const file of files) {
-                          if (file.size > 3_000_000) {
-                            toast.error(file.name + ": supera 3 MB");
-                            continue;
+                <details className="seller-disclosure">
+                  <summary className="font-semibold">Evidencia ({detail.evidence.length})</summary>
+                  <div className="seller-disclosure-body">
+                    <label className="seller-field">
+                      Adjuntar evidencia interna (hasta 3 MB por archivo)
+                      <Input
+                        type="file"
+                        multiple
+                        accept="image/jpeg,image/png,image/webp,.heic,.heif,video/mp4,video/quicktime,video/webm,.pdf,.doc,.docx"
+                        disabled={busy}
+                        onChange={async (event) => {
+                          const files = Array.from(event.currentTarget.files || []);
+                          event.currentTarget.value = "";
+                          setBusy(true);
+                          try {
+                            for (const file of files) {
+                              if (file.size > 3_000_000) {
+                                toast.error(file.name + ": supera 3 MB");
+                                continue;
+                              }
+                              const contents = await new Promise<string>((resolve, reject) => {
+                                const reader = new FileReader();
+                                reader.onload = () => resolve(String(reader.result || ""));
+                                reader.onerror = reject;
+                                reader.readAsDataURL(file);
+                              });
+                              await supportSaveEvidence({
+                                data: {
+                                  code: code(),
+                                  caseId: report.id,
+                                  fileId: crypto.randomUUID(),
+                                  name: file.name,
+                                  type: file.type as SupportEvidenceType,
+                                  contents,
+                                },
+                              });
+                            }
+                          } catch (e) {
+                            toast.error(errorText(e));
+                          } finally {
+                            await getDetails().catch((e) => setDetailError(errorText(e)));
+                            setBusy(false);
                           }
-                          const contents = await new Promise<string>((resolve, reject) => {
-                            const reader = new FileReader();
-                            reader.onload = () => resolve(String(reader.result || ""));
-                            reader.onerror = reject;
-                            reader.readAsDataURL(file);
-                          });
-                          await supportSaveEvidence({
-                            data: {
-                              code: code(),
-                              caseId: report.id,
-                              fileId: crypto.randomUUID(),
-                              name: file.name,
-                              type: file.type as SupportEvidenceType,
-                              contents,
-                            },
-                          });
-                        }
-                      } catch (e) {
-                        toast.error(errorText(e));
-                      } finally {
-                        await getDetails().catch((e) => setDetailError(errorText(e)));
-                        setBusy(false);
-                      }
-                    }}
-                  />
-                </label>
-                {detail.evidence.map((file) => (
-                  <Button
-                    key={file.id}
-                    size="sm"
-                    variant="ghost"
-                    onClick={async () => {
-                      try {
-                        const saved = await supportOpenEvidence({
-                          data: { code: code(), caseId: report.id, fileId: file.id },
-                        });
-                        const link = document.createElement("a");
-                        link.href = saved.contents;
-                        link.download = saved.name;
-                        link.click();
-                      } catch (e) {
-                        toast.error(errorText(e));
-                      }
-                    }}
-                  >
-                    {file.kind}
-                  </Button>
-                ))}
-                {detail.history
-                  .filter((entry) => !entry.action.includes("soporte"))
-                  .map((entry) => (
-                    <p key={entry.id}>
-                      {entry.createdAt.slice(0, 10)} · {entry.action} · {entry.detail}
-                    </p>
-                  ))}
+                        }}
+                      />
+                    </label>
+                    {detail.evidence.map((file) => (
+                      <Button
+                        key={file.id}
+                        size="sm"
+                        variant="ghost"
+                        onClick={async () => {
+                          try {
+                            const saved = await supportOpenEvidence({
+                              data: { code: code(), caseId: report.id, fileId: file.id },
+                            });
+                            const link = document.createElement("a");
+                            link.href = saved.contents;
+                            link.download = saved.name;
+                            link.click();
+                          } catch (e) {
+                            toast.error(errorText(e));
+                          }
+                        }}
+                      >
+                        {file.kind}
+                      </Button>
+                    ))}
+                  </div>
+                </details>
+                <details className="seller-disclosure">
+                  <summary className="font-semibold">Historial de la cuenta</summary>
+                  <div className="seller-disclosure-body space-y-1">
+                    {detail.history
+                      .filter((entry) => !entry.action.includes("soporte"))
+                      .map((entry) => (
+                        <p key={entry.id}>
+                          {entry.createdAt.slice(0, 10)} · {entry.action} · {entry.detail}
+                        </p>
+                      ))}
+                  </div>
+                </details>
               </>
             )}
             {info.notes && <p className="whitespace-pre-wrap">Observaciones: {info.notes}</p>}
@@ -896,7 +915,7 @@ function SupportCard({
             ))}
           </div>
         </details>
-        <div className="flex flex-wrap items-center gap-1 border-t pt-2">
+        <div className="grid grid-cols-3 gap-1 border-t pt-2 [&_button]:min-w-0 [&_button]:gap-1 [&_button]:px-1 [&_button]:text-xs">
           <Button
             size="sm"
             variant="ghost"
@@ -929,12 +948,10 @@ function SupportCard({
             <DropdownMenuTrigger asChild>
               <Button
                 type="button"
-                size="icon"
+                size="sm"
                 variant="ghost"
-                className="ml-auto size-8"
-                aria-label="Más acciones de Soporte"
               >
-                <Ellipsis />
+                <Ellipsis /> Opciones
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
