@@ -1,7 +1,7 @@
 import { DeliveryDates } from "@/components/workspace/delivery-dates";
 import { REPORT_CONFIRMATION_VERSION, REPORT_CONFIRMATIONS, emptyReportConfirmations, reportIncidentDetails, reportIncidentOptions, validFailureDate, type ReportIncident } from "@/lib/reports/customer-intake";
 import { businessToday } from "@/lib/stock/duration";
-import { deliveryDateLabel } from "@/lib/stock/delivery-sort";
+import { deliveryDateLabel as reportDateLabel } from "@/lib/stock/delivery-sort";
 import { StoreSignInFields, StoreSignInLayout } from "./store-sign-in";
 import { ReportVisualGuide } from "./report-visual-guide";
 import { StoreInvitation } from "@/components/sales/store-invitation";
@@ -926,7 +926,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                         <summary>
                           <span className="min-w-0 flex-1">
                             <strong className="block break-words text-sm">{r.purchaseTitle || r.title}</strong>
-                            <span className="block text-xs text-muted-foreground">#{r.id.slice(-8)} · {deliveryDateLabel(r.createdAt) || "Sin fecha"}</span>
+                            <span className="block text-xs text-muted-foreground">#{r.id.slice(-8)} · {reportDateLabel(r.createdAt) || "Sin fecha"}</span>
                           </span>
                           <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${r.status === "resolved"
                             ? "bg-muted text-foreground" : r.status === "in_progress" ? "bg-secondary text-secondary-foreground"
