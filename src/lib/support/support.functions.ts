@@ -297,6 +297,10 @@ export const supportOpenEvidence = createServerFn({ method: "POST" })
 const actions = {
   client_replace: "Reemplazo por entregar",
   client_solve: "Solucionada para el cliente",
+  client_replacement_sent: "Reemplazo entregado",
+  review: "En revisión",
+  need_info: "Requiere información",
+  process: "En proceso",
   provider_replace: "Reemplazo de proveedor",
   provider_reject: "Garantía rechazada",
   note: "Observación agregada",
@@ -311,6 +315,10 @@ export const supportUpdate = createServerFn({ method: "POST" })
         action: z.enum([
           "client_replace",
           "client_solve",
+          "client_replacement_sent",
+          "review",
+          "need_info",
+          "process",
           "provider_replace",
           "provider_reject",
           "note",
@@ -332,9 +340,17 @@ export const supportUpdate = createServerFn({ method: "POST" })
     const previous: { at: string; text: string; note?: string }[] = JSON.parse(
       report.data.supportEvents || "[]",
     );
+    if (data.action === "client_replacement_sent" && !report.data.replacementDocumentId)
+      throw new Error("Primero prepara la entrega de reemplazo.");
+    const stages: Partial<Record<SupportAction, string>> = {
+      review: "En revisión", need_info: "Requiere información", process: "En proceso",
+      client_replace: "En proceso", client_solve: "Solucionado", client_replacement_sent: "Reemplazado", failed: "Cerrado",
+    };
+    const supportStage = stages[data.action];
     const label = actions[data.action];
     const payload = {
       ...report.data,
+      ...(supportStage ? { supportStage } : {}),
       ...(data.action.startsWith("client_") ? { clientOutcome: label } : {}),
       ...(data.action.startsWith("provider_") ? { providerOutcome: label } : {}),
       supportEvents: JSON.stringify([
@@ -542,6 +558,7 @@ export const supportPrepareReplacement = createServerFn({ method: "POST" })
       replacementDocumentId: id,
       ...(data.source === "stock" ? { replacementStockId: data.stockId } : {}),
       clientOutcome: "Reposición preparada",
+      supportStage: "En proceso",
       supportEvents: JSON.stringify([
         ...previous,
         ...(fromProvider ? [{ at: now, text: actions.provider_replace }] : []),

@@ -19,7 +19,7 @@ Las imágenes son referencias de los componentes reales. El flyer y las guías q
 
 ## Guías de ingreso y flyer
 
-Los originales revisados están en [public/guias-ma2](../public/guias-ma2). La descarga entrega el mismo PNG que se conservó para publicación. Las instrucciones escritas se mantienen disponibles por plataforma.
+Los originales revisados están en [public/guias-ma2](../public/guias-ma2). La descarga entrega el mismo archivo PNG. Se recuperaron originales de Netflix, Spotify, Disney+, Prime Video, HBO Max, Paramount+, ViX, Crunchyroll, Apple TV+, Claro Video con Universal+, Universal+ y Microsoft 365. Las instrucciones escritas se mantienen disponibles por plataforma.
 
 ## Instrucciones confirmadas en orden de ejecución
 
