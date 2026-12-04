@@ -188,6 +188,7 @@ async function readCustomerDashboard(ctx: Awaited<ReturnType<typeof import("./cu
         deliveryUrl: r.data.deliveryUrl || "",
         orderId: r.data.orderId || "",
         purchaseTitle: r.data.purchaseTitle || "",
+        createdAt: r.createdAt,
         value: r.module === "codes" ? r.data.value || "" : "",
         expiresAt: r.data.expiresAt || "",
       })),
