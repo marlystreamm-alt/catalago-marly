@@ -1,6 +1,11 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import {
+  ArrowLeftRight,
+  Boxes,
   Check,
+  KeyRound,
+  ShieldCheck,
+  UserRound,
   Copy,
   Ellipsis,
   Flag,
@@ -493,9 +498,9 @@ function SupportCard({
               if (!value && !busy) setReplacement(false);
             }}
           >
-            <DialogContent className="max-h-[90dvh] overflow-y-auto">
-              <DialogHeader>
-                <DialogTitle>Registrar reemplazo</DialogTitle>
+            <DialogContent className="max-h-[92dvh] w-[calc(100%_-_1rem)] gap-2.5 overflow-x-hidden overflow-y-auto rounded-2xl bg-card p-3 max-sm:[&_input]:text-base max-sm:[&_select]:text-base sm:p-5">
+              <DialogHeader className="pr-8 text-left">
+                <DialogTitle className="flex items-center gap-2"><ArrowLeftRight className="size-4 shrink-0 text-primary" aria-hidden="true" /> Registrar reemplazo</DialogTitle>
                 <DialogDescription>
                   Conserva la vigencia y la garantía registradas en el reporte original.
                 </DialogDescription>
@@ -557,28 +562,37 @@ function SupportCard({
                     }
                   }}
                 >
-                  <div className="rounded-lg border bg-muted/35 p-2">
-                    <p className="break-words text-sm font-semibold">{report.title}</p>
-                    <p className="break-words text-xs text-muted-foreground">
-                      {[info.clientName || info.supportClientPhone, "Reporte #" + report.id.slice(-8)].filter(Boolean).join(" · ")}
+                  <section className="min-w-0 rounded-xl border p-2.5" aria-label="Entrega original">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                      <p className="min-w-0 break-words text-sm font-semibold">{report.title}</p>
+                      <span className="rounded-full bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">
+                        Reporte #{report.id.slice(-8)}
+                      </span>
+                    </div>
+                    <p className="mt-1 flex min-w-0 items-start gap-1.5 border-t pt-1.5 text-xs">
+                      <UserRound className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                      <span className="break-words"><b>Cliente:</b> {info.clientName || info.supportClientPhone || "Sin registrar"}</span>
                     </p>
-                  </div>
-                  <div aria-label="Origen de la reposición" className="grid grid-cols-2 gap-2">
+                  </section>
+                  <h3 className="rounded-lg bg-secondary px-2.5 py-2 text-sm font-semibold text-secondary-foreground">Cuenta de reemplazo</h3>
+                  <div role="group" aria-label="Origen de la reposición" className="grid grid-cols-2 gap-1.5">
                     <Button
                       type="button"
                       size="sm"
-                      variant={replacementSource === "stock" ? "secondary" : "outline"}
+                      variant={replacementSource === "stock" ? "default" : "outline"}
+                      aria-pressed={replacementSource === "stock"}
                       onClick={() => void loadReplacementStock()}
                     >
-                      Desde Stock
+                      <Boxes className="size-4" aria-hidden="true" /> Desde Stock
                     </Button>
                     <Button
                       type="button"
                       size="sm"
-                      variant={replacementSource === "credentials" ? "secondary" : "outline"}
+                      variant={replacementSource === "credentials" ? "default" : "outline"}
+                      aria-pressed={replacementSource === "credentials"}
                       onClick={() => setReplacementSource("credentials")}
                     >
-                      Credenciales nuevas
+                      <KeyRound className="size-4" aria-hidden="true" /> Ingresar nueva
                     </Button>
                   </div>
                   {replacementSource === "stock" ? (
@@ -646,10 +660,6 @@ function SupportCard({
                       </details>
                     </>
                   )}
-                  <label className="seller-field">
-                    Indicaciones al cliente
-                    <Textarea name="note" maxLength={1000} rows={2} />
-                  </label>
                   {original ? (
                     <>
                       <DeliveryDates
@@ -658,8 +668,9 @@ function SupportCard({
                         deliveryLabel="Fecha de reemplazo"
                         expiryLabel="Vigencia original"
                       />
-                      <p className="text-xs text-muted-foreground">
-                        Garantía registrada · {deliveryDateLabel(original.warrantyUntil) || "Sin fecha"}
+                      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <ShieldCheck className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                        Garantía original · {deliveryDateLabel(original.warrantyUntil) || "Sin fecha"}
                       </p>
                     </>
                   ) : originalError ? (
@@ -667,10 +678,16 @@ function SupportCard({
                   ) : (
                     <p className="text-xs text-muted-foreground" role="status">Consultando vigencia original…</p>
                   )}
-                  <p className="flex justify-between rounded-lg border bg-muted/35 p-2 text-sm">
-                    <span>Ingreso por reemplazo</span>
+                  <p className="flex items-center justify-between gap-2 rounded-lg bg-secondary px-2.5 py-2 text-sm text-secondary-foreground">
+                    <span className="flex items-center gap-1.5"><Wallet className="size-4 text-primary" aria-hidden="true" /> Ingreso por reemplazo</span>
                     <strong>{money(0)}</strong>
                   </p>
+                  <details className="seller-disclosure">
+                    <summary className="text-sm font-medium">Indicaciones al cliente</summary>
+                    <div className="seller-disclosure-body">
+                      <Textarea name="note" aria-label="Indicaciones al cliente" maxLength={1000} rows={2} />
+                    </div>
+                  </details>
                   <Button
                     size="sm"
                     disabled={busy || !original || (replacementSource === "stock" && !stockChoices?.length)}
