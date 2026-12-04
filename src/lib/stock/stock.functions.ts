@@ -28,7 +28,7 @@ export const stockAdminReleasedSales=createServerFn({method:"POST"}).validator((
   const {opsDB}=await import("@/lib/workspace/operations.server");
   const {rowToStock}=await import("./stock.server");
   const rows:StockItem[]=[];
-  for(let from=0;;from+=1000){const result=await opsDB().from("ma2_released_stock_sales").select("*").is("business_id",null).order("id").range(from,from+999);if(result.error)throw new Error("No se pudo consultar el historial de ventas");for(const row of result.data||[])rows.push(await rowToStock({...row,status:"expired",renewal_status:"Liberada"}));if((result.data?.length||0)<1000)break;}
+  for(let from=0;;from+=1000){const result=await opsDB().from("ma2_released_stock_sales").select("*").is("business_id",null).order("id").range(from,from+999);if(result.error)throw new Error("No se pudo consultar el historial de ventas");for(const row of result.data||[])rows.push({...await rowToStock({...row,status:"expired",renewal_status:"Liberada"}),originalStockId:String(row.stock_id||"")});if((result.data?.length||0)<1000)break;}
   return rows;
 });
 export const stockAdminRenewal=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code,id:z.string().uuid(),version:z.string().min(1).max(100),expiresOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),moveId:z.string().uuid().optional()}).parse(d)).handler(async({data})=>{

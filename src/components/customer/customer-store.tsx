@@ -79,6 +79,7 @@ import {
   customerProducts,
   customerBuy,
   customerDelivery,
+  customerComboDelivery,
   customerWebDelivery,
   customerSubmit,
   customerChangePassword,
@@ -669,6 +670,23 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
             ) : null}
             {tab === "compras" ? (
               <div className="space-y-3">
+                {data.comboPurchases.map(service => <article key={service.id} className="seller-card grid gap-2">
+                  <h3 className="font-bold">{service.title}{service.gift ? " 🎁" : ""}</h3>
+                  <p className="text-sm text-muted-foreground">{service.combo}{service.gift ? " · Obsequio" : ""}</p>
+                  <DeliveryDates deliveredOn={service.deliveredOn} expiresOn={service.expiresOn} />
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" disabled={busy} onClick={() => void action(async () => {
+                      setShowPassword(false);
+                      setDelivery(await customerComboDelivery({ data: { slug, orderId: service.id } }));
+                    })}>Ver acceso y guía</Button>
+                    <Button size="sm" variant="outline" onClick={() => {
+                      setReportKind("reports");
+                      setReportOrder(service.id);
+                      setReportTitle(("Falla en " + service.title).slice(0,160));
+                      setTab("reportes");
+                    }}>Reportar falla</Button>
+                  </div>
+                </article>)}
                 {data.webOrders.map(order => (
                   <article key={order.id} className="seller-card space-y-4">
                     <div className="flex items-start justify-between gap-3">
@@ -692,7 +710,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                       }}>Reportar falla</Button>
                     </div>}
                   </article>
-                ))}{data.records.filter(r=>r.module==="requests"&&r.status==="completed").map(r=><article key={r.id} className="seller-card space-y-2"><h3 className="font-bold">{r.title}</h3><p className="text-sm text-muted-foreground">Entrega registrada</p>{r.deliveryUrl&&<Button asChild size="sm"><a href={r.deliveryUrl} target="_blank" rel="noopener noreferrer">Abrir documento</a></Button>}{r.reply&&<Button variant="outline" size="sm" onClick={()=>void copyText(r.reply)}>Copiar datos de entrega</Button>}</article>)}
+                ))}{data.records.filter(r=>r.module==="requests"&&r.status==="completed"&&!r.isCombo).map(r=><article key={r.id} className="seller-card space-y-2"><h3 className="font-bold">{r.title}</h3><p className="text-sm text-muted-foreground">Entrega registrada</p>{r.deliveryUrl&&<Button asChild size="sm"><a href={r.deliveryUrl} target="_blank" rel="noopener noreferrer">Abrir documento</a></Button>}{r.reply&&<Button variant="outline" size="sm" onClick={()=>void copyText(r.reply)}>Copiar datos de entrega</Button>}</article>)}
                 {data.records
                   .filter((r) => ["documents", "codes"].includes(r.module))
                   .map((r) => (
@@ -764,7 +782,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                       </div>
                     </article>
                   ))
-                ) : data.webOrders.length ? null : (
+                ) : data.webOrders.length || data.comboPurchases.length ? null : (
                   <p className="seller-card text-muted-foreground">
                     Tus compras y entregas aparecerán aquí.
                   </p>

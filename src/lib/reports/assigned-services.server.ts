@@ -76,5 +76,14 @@ export async function mainAssignedReportServices(
       deliveredOn: order.created_at, expiresOn: order.expires_on,
     });
   }
+  const comboUnits = records.some(record => record.data.comboStockIds)
+    ? await (await import("@/lib/customer/combo-access.server")).assignedComboUnits(clientId, records) : [];
+  const known = new Set([...available.map(service => service.id), ...stockIds]);
+  for (const { row } of comboUnits) {
+    if (known.has(row.id)) continue;
+    known.add(row.id);
+    available.push({ id: row.id, title: [row.platform, row.account_type].filter(Boolean).join(" · "),
+      deliveredOn: row.delivered_on, expiresOn: row.expires_on });
+  }
   return available.sort((a, b) => b.deliveredOn.localeCompare(a.deliveredOn));
 }

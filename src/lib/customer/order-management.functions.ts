@@ -15,7 +15,18 @@ export const webOrderList = createServerFn({ method: "POST" }).validator((v: unk
   const db = ops.opsDB();
   const [paid, requests, imported, clients] = await Promise.all([
     db.from("ma2_customer_orders").select("id,client_id,title,amount_cents,expires_on,created_at").is("business_id", null).order("created_at", { ascending: false }).limit(250),
-    db.from("orders").select("id,created_at,catalog_id,catalog_name,service_name,total,items,message,link,recipient,status,notified_at,notify_attempts,attended_at").not("catalog_id", "like", "telegram-%").not("catalog_id", "like", "renewal-%").not("catalog_id","like","stock-review-%").neq("catalog_id", "wallet-main").neq("catalog_id","customer-request").neq("catalog_id","customer-report").order("created_at", { ascending: false }).limit(250),
+    (async () => {
+      const rows: Record<string, unknown>[] = [];
+      for (let offset = 0; ; offset += 500) {
+        const page = await db.from("orders").select("id,created_at,catalog_id,catalog_name,service_name,total,items,message,link,recipient,status,notified_at,notify_attempts,attended_at")
+          .not("catalog_id", "like", "telegram-%").not("catalog_id", "like", "renewal-%")
+          .not("catalog_id","like","stock-review-%").neq("catalog_id", "wallet-main").neq("catalog_id","customer-request").neq("catalog_id","customer-report")
+          .order("created_at", { ascending: false }).order("id").range(offset, offset + 499);
+        if (page.error) return { error: page.error, data: [] };
+        rows.push(...page.data);
+        if (page.data.length < 500) return { error: null, data: rows };
+      }
+    })(),
     db.from("cyberdocs_orders").select("id,notification_order_id,status").eq("source_key", "web_catalog"),
     ops.readRecords("clients"),
   ]);
@@ -36,7 +47,7 @@ export const webOrderList = createServerFn({ method: "POST" }).validator((v: unk
     requests: (requests.data || []).map((row: Record<string, unknown>) => {
       const o = notify.rowToOrder(row), linked = (imported.data || []).find((r: any) => r.notification_order_id === o.id);
       return { ...o, paidWithBalance: paidRequests.has(o.id), linkedId: linked?.id as string | undefined, linkedStatus: linked?.status as string | undefined };
-    }) as (CloudOrder & {linkedId?: string; linkedStatus?: string})[],
+    }) as (CloudOrder & {paidWithBalance: boolean; linkedId?: string; linkedStatus?: string})[],
   };
 });
 

@@ -12,7 +12,9 @@ import { Download, RefreshCw, Settings } from "lucide-react";
 import { deliveryPlatformLabel, stockPlatform, platformFamily } from "@/lib/stock/master-products";
 import { StockPlatformMark } from "./stock-platform-mark";
 import { copyText } from "@/lib/browser/clipboard";
-import { comboCopyCredentials } from "@/lib/stock/combo.functions";
+import { ComboDeliveryCard } from "./combo-delivery-card";
+import { comboServices } from "@/lib/stock/combo-delivery";
+import { comboCopyCredentials, comboRename } from "@/lib/stock/combo.functions";
 import type { WebOrderRow } from "@/components/customer/web-orders";
 import type { CyberDocsOrder } from "@/lib/cyberdocs/types";
 import { cyberdocsCopyCredentials, cyberdocsListOrders, cyberdocsRenewalContacted, cyberdocsUpdateRenewal, cyberdocsUpdateWhatsApp } from "@/lib/cyberdocs/cyberdocs.functions";
@@ -123,9 +125,30 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
   const comboById=new Map(comboRecords.map(record=>[record.id,record]));
   const manualById=new Map(manualRecords.map(record=>[record.id,record]));
   const clientById=new Map(clients.map(record=>[record.id,record]));
-  const groupedRows=new Map<string,StockItem[]>();
-  for(const row of visibleRows){const id=scope==="vigencias"?(row.parentStockId||row.id):scope==="deliveries"&&row.relatedOrderId&&comboById.has(row.relatedOrderId)?row.relatedOrderId:row.id;const group=groupedRows.get(id)||[];group.push(row);groupedRows.set(id,group);}
-  if(scope==="deliveries"&&!query.trim()&&!platform&&kind==="all"&&days==="all")for(const combo of comboRecords)if(!groupedRows.has(combo.id))groupedRows.set(combo.id,[]);
+  const comboUnitsByStock = new Map<string, { record: OpsRecord; service: ReturnType<typeof comboServices>[number] }[]>();
+  for (const record of comboRecords) for (const service of comboServices(record)) {
+    const entries = comboUnitsByStock.get(service.id) || [];
+    entries.push({ record, service });
+    comboUnitsByStock.set(service.id, entries);
+  }
+  const priorCombo = (row: StockItem) => comboUnitsByStock.get(row.originalStockId || row.id)?.find(
+    link => link.service.originalDelivered === row.deliveredOn && link.service.originalOrder === row.relatedOrderId,
+  )?.record;
+  const groupedRows = new Map<string, StockItem[]>();
+  for (const row of visibleRows) {
+    const combo = comboById.get(row.relatedOrderId) || priorCombo(row);
+    const id = scope === "deliveries" && combo ? combo.id : row.id;
+    const group = groupedRows.get(id) || [];
+    group.push(row);
+    groupedRows.set(id, group);
+  }
+  if (scope === "deliveries" && !platform && kind === "all" && days === "all") {
+    for (const combo of comboRecords) {
+      const client = clientById.get(combo.data.clientId);
+      if (!groupedRows.has(combo.id) && `${combo.title} ${client?.title || ""} ${combo.data.message || ""}`.toLowerCase().includes(query.trim().toLowerCase()))
+        groupedRows.set(combo.id, []);
+    }
+  }
   const representedManual=new Set(trackingItems.filter(row=>inScope(row)&&!parents.has(row.id)&&row.accountType!=="split_parent").flatMap(row=>[row.relatedOrderId,row.protectedDeliveryId]).filter(Boolean));
   const externalAliases = new Set(completedOrders.flatMap(order => [order.id, order.notificationOrderId, order.protectedDeliveryId]).filter(Boolean));
   const representedStock = new Set(trackingItems.filter(row => inScope(row) && !parents.has(row.id) && row.accountType !== "split_parent").map(row => row.id));
@@ -138,7 +161,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
   ):[];
   const manualRows=scope==="deliveries"&&kind==="all"&&["all","unknown"].includes(days)?manualRecords.filter(record=>!representedManual.has(record.id)&&!externalAliases.has(record.id)&&(!platform||platformFamily(record.data.platform||record.title)===platform)&&`${record.title} ${clientById.get(record.data.clientId)?.title||""} ${clientById.get(record.data.clientId)?.data.whatsapp||""}`.toLowerCase().includes(query.trim().toLowerCase())):[];
   const manualDate=(record:OpsRecord)=>record.data.deliveredOn||record.data.completedAt||(record.data.manualStockId?record.createdAt:record.updatedAt)||record.createdAt;
-  const entries: { id: string; group: StockItem[]; date: string; manual?: OpsRecord; external?: CyberDocsOrder; web?: WebOrderRow }[] = [...groupedRows].map(([id,group])=>{const combo=comboById.get(id),row=group[0],record=row?manualById.get(row.relatedOrderId)||manualById.get(row.protectedDeliveryId):undefined;const time=record?.createdAt||webById.get(row?.relatedOrderId||"")?.createdAt||orderDeliveryDates[row?.relatedOrderId||""];return {id,group,manual:undefined as OpsRecord|undefined,date:combo?deliveryDateKey(combo.createdAt):deliveryDateKey(row?.deliveredOn||time,time)}});
+  const entries: { id: string; group: StockItem[]; date: string; manual?: OpsRecord; external?: CyberDocsOrder; web?: WebOrderRow }[] = [...groupedRows].map(([id,group])=>{const combo=comboById.get(id),row=group[0],record=row?manualById.get(row.relatedOrderId)||manualById.get(row.protectedDeliveryId):undefined;const time=record?.createdAt||webById.get(row?.relatedOrderId||"")?.createdAt||orderDeliveryDates[row?.relatedOrderId||""];return {id,group,manual:undefined as OpsRecord|undefined,date:combo?deliveryDateKey(combo.data.deliveredOn || row?.deliveredOn || combo.createdAt, combo.createdAt):deliveryDateKey(row?.deliveredOn||time,time)}});
   for(const manual of manualRows)entries.push({id:manual.id,group:[],manual,date:deliveryDateKey(manualDate(manual))});
   if (scope === "deliveries") {
     if (kind === "all") for (const order of completedOrders) {
@@ -391,7 +414,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               const releaseBlocked = releaseBlock(original, today, linkedOrder?.expiresOn);
               const canRenew = !closed && Boolean(r.clientName || r.deliveredOn) && ["assigned","expired","expiring","review"].includes(r.status);
               const docId = r.protectedDeliveryId || linkedOrder?.protectedDeliveryId || (linkedRequest ? linkedRequest.id : undefined);
-              return <DeliveryCard key={r.id} deliveredOn={r.deliveredOn || date} platform={deliveryPlatformLabel(label)} serviceType={r.stockKind === "profile" ? "Perfil" : "Completa"}
+              return <DeliveryCard key={r.id} embedded={Boolean(combo)} deliveredOn={r.deliveredOn || date} platform={deliveryPlatformLabel(label)} serviceType={r.stockKind === "profile" ? "Perfil" : "Completa"}
                 footer={<ReportAccountButton stockId={r.id}/>}
                 administration={scope === "deliveries" ? {
                   copy: webOrder?.credentials ? undefined : () => openCredentials(copy),
@@ -493,27 +516,59 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
             </details>;
           });
           if (!combo) return units.length > 1 ? <section key={id} className="grid gap-2">{units}</section> : units[0];
-          const first = group[0];
-          const expiry = first?.expiresOn;
-          const daysLeft = daysRemaining(expiry || null, today);
-          return <DeliveryCard key={id} deliveredOn={date} platform={combo.title} serviceType="Combo" client={first?.clientName}
-            phone={first?.clientWhatsapp} amount={combo.data.amount ? Number(combo.data.amount) : undefined} expiry={expiry}
-            countdown={countdownText(expiry)} daysLeft={daysLeft} tone={TONE_CLASSES[renewalTone(daysLeft, limits)]}
-            edit={() => setEditorOrder(combo)} credentials={() => setDialog({
-              title: "Credenciales del combo",
-              content: <div className="space-y-2"><p className="text-sm whitespace-pre-wrap">{combo.data.message}</p>
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" onClick={() => openCredentials(() => comboCopyCredentials({ data: { code: getSavedCode(), id: combo.id } }))}>Copiar credenciales</Button>
-                  {combo.data.reply && <Button variant="outline" onClick={() => openCredentials(async () => combo.data.reply)}>Copiar entrega</Button>}
-                </div>
-              </div>,
-            })} footer={units.length ? <div className="grid gap-2">{units}</div> : undefined} />;
+          const client = clientById.get(combo.data.clientId);
+          const metadata = comboServices(combo);
+          const live = new Map<string, { unit: StockItem; details?: ReactNode }>(group.map((unit, index) => [unit.id, { unit, details: units[index] }]));
+          for (const unit of releasedSales) if (unit.originalStockId && !live.has(unit.originalStockId) &&
+            (unit.relatedOrderId === combo.id || priorCombo(unit)?.id === combo.id)) live.set(unit.originalStockId, { unit });
+          const components = metadata.length ? metadata.map(service => {
+            const current = live.get(service.id);
+            return { ...service, platform: current?.unit.platform || service.platform || "Servicio",
+              months: current?.unit.durationMonths || service.months, expires: current?.unit.expiresOn || service.expires,
+              details: current?.details };
+          }) : group.map((unit, index) => ({ id: unit.id, platform: unit.platform, months: unit.durationMonths || 0,
+            expires: unit.expiresOn, gift: false, details: units[index] }));
+          return <ComboDeliveryCard key={id} delivered={date} title={combo.title}
+            client={group[0]?.clientName || client?.title || ""} phone={group[0]?.clientWhatsapp || client?.data.whatsapp || ""}
+            price={Number(combo.data.amount || 0)} units={components}
+            onCopy={() => openCredentials(async () => await comboCopyCredentials({ data: { code: getSavedCode(), id: combo.id } }) ||
+              [combo.title, client?.title, "Entrega: " + deliveryDateLabel(date), money(Number(combo.data.amount || 0)),
+                ...components.map(service => [service.platform, service.gift && "🎁 Obsequio", deliveryDateLabel(service.expires)].filter(Boolean).join(" · "))].filter(Boolean).join("\n"))}
+            onEdit={() => setDialog({ title: "Editar combo", content: <ComboTitleForm title={combo.title} onSave={async (title) => {
+              await comboRename({ data: { code: getSavedCode(), id: combo.id, version: combo.version, title } });
+              onChanged?.();
+              setDialog(null);
+            }} /> })}
+            onHistory={() => void Promise.all([...live.values()].map(({unit}) => stockAdminHistory({ data: { code: getSavedCode(), id: unit.originalStockId || unit.id } })
+                .then(history => ({ unit, history }))))
+              .then(records => setDialog({ title: "Historial del combo", content: <ul className="grid gap-2 text-sm">
+                <li>Entregado · {deliveryDateLabel(date)}</li>
+                {combo.updatedAt !== combo.createdAt && <li>Última actualización · {deliveryDateLabel(combo.updatedAt)}</li>}
+                {records.flatMap(({ unit, history }) => history.filter(event => deliveryDateKey(event.createdAt).slice(0,10) >= date.slice(0,10))
+                  .map(event => <li key={event.id}>{unit.platform} · {event.action} · {deliveryDateLabel(event.createdAt)}</li>))}
+              </ul> })).catch(cause => toast.error(errorText(cause)))} />;
+
 
           })}
         </div>
       )}
     </div>
   );
+}
+function ComboTitleForm({ title, onSave }: { title: string; onSave: (title: string) => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  return <form className="grid gap-2" onSubmit={async event => {
+    event.preventDefault();
+    if (busy) return;
+    const name = String(new FormData(event.currentTarget).get("title") || "");
+    setBusy(true);
+    try { await onSave(name); }
+    catch (cause) { toast.error(errorText(cause)); }
+    finally { setBusy(false); }
+  }}>
+    <label className="seller-field">Nombre del combo<Input name="title" defaultValue={title} required minLength={2} maxLength={140} /></label>
+    <Button disabled={busy}>Guardar</Button>
+  </form>;
 }
 function RenewalForm({ date, onConfirm }: { date: string; onConfirm: (date: string) => Promise<void> }) {
   const [value, setValue] = useState(date);

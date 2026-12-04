@@ -186,7 +186,7 @@ export interface CloudOrder {
   catalogName: string;
   serviceName: string;
   total: number;
-  items: { name: string; price: number; orderMode?: "on_request" }[];
+  items: { name: string; price: number; orderMode?: "on_request" | "combo" }[];
   message: string;
   link: string;
   recipient: string;
@@ -203,7 +203,7 @@ export interface OrderInput {
   catalogName: string;
   serviceName: string;
   total: number;
-  items: { name: string; price: number; orderMode?: "on_request" }[];
+  items: { name: string; price: number; orderMode?: "on_request" | "combo" }[];
   message: string;
   link: string;
   recipient: string;

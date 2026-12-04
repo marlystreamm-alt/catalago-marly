@@ -92,7 +92,7 @@ export const opsSave = createServerFn({ method: "POST" })
       throw new Error("Tipo de pedido inválido.");
     if (data.module === "clients" && !data.id) {
       const phone = phoneNumber(clean.whatsapp || "");
-      if (!/^\\d{11,15}$/.test(phone)) throw new Error("Escribe un WhatsApp válido; se agrega la lada +52 a los números de 10 dígitos");
+      if (!/^\d{11,15}$/.test(phone)) throw new Error("Escribe un WhatsApp válido; se agrega la lada +52 a los números de 10 dígitos");
       clean.whatsapp = phone;
     }
     if (

@@ -25,6 +25,7 @@ import {
 import { buildServiceLink } from "@/lib/catalog/links";
 import { useOnline } from "@/hooks/use-online";
 import { useOrderQueue } from "@/lib/catalog/order-queue";
+import { catalogCombo } from "@/lib/catalog/combo-orders";
 import { reportOrder } from "@/lib/notify/client";
 import type { Service } from "@/lib/catalog/types";
 import { isImageValue } from "@/lib/catalog/image";
@@ -127,7 +128,7 @@ export function ServiceCard({
                       catalogName: catalog.name,
                       serviceName: service.name,
                       total: service.price,
-                      items: [{ name: service.name, price: service.price }],
+                      items: [{ name: service.name, price: service.price, orderMode: catalogCombo(catalog.id, service.name, category?.name, catalog.sectionTabs?.find(section => section.id === service.sectionId)?.name) ? "combo" : undefined }],
                       message: buildWhatsappMessage(service, catalog),
                       link: buildWhatsappLink(service, catalog),
                       recipient: (service.personalWhatsappEnabled && service.whatsapp
@@ -326,7 +327,7 @@ export function ServiceCard({
                     catalogName: catalog.name,
                     serviceName: service.name,
                     total: service.price,
-                    items: [{ name: service.name, price: service.price }],
+                    items: [{ name: service.name, price: service.price, orderMode: catalogCombo(catalog.id, service.name, category?.name, catalog.sectionTabs?.find(section => section.id === service.sectionId)?.name) ? "combo" : undefined }],
                     message: buildWhatsappMessage(service, catalog),
                     link: buildWhatsappLink(service, catalog),
                     recipient: (catalog.whatsappNumber || "").replace(/\D/g, ""),

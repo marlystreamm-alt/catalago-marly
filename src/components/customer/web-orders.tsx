@@ -9,13 +9,15 @@ import { transferReferenceMessage } from "@/lib/workspace/model";
 import { getSavedCode } from "@/lib/notify/client";
 import { copyText } from "@/lib/browser/clipboard";
 import { money, phoneNumber } from "@/lib/workspace/model";
+import { groupedMainOrder } from "@/lib/catalog/combo-orders";
 import { isOnRequestOrder } from "@/lib/catalog/on-request";
 
 const format = (date: string) => new Date(date).toLocaleString("es-MX");
 const err = (e: unknown) => e instanceof Error ? e.message : "Ocurrió un error";
 
 export type WebOrderRow = { flow?:"request"|"manual"|"stock"; id:string; createdAt:string; platform?:string; client:string; whatsapp:string; amount:number; expiresOn?:string|null; credentials?: ReactNode; search:string; content:ReactNode };
-export function WebOrders({ onOpenOrder, onRequestOnly=false,stage="all", renderRows }: { onOpenOrder: (id: string, delivered?: boolean, processing?: boolean) => void; onRequestOnly?:boolean;stage?:"all"|"orders"|"deliveries"; renderRows?:(rows:WebOrderRow[],refresh:()=>Promise<void>,error:string)=>ReactNode }) {
+export type PendingCombo = { id: string; title: string; total: number; whatsapp: string };
+export function WebOrders({ onOpenOrder, onOpenCombo, onRequestOnly=false,stage="all", renderRows }: { onOpenOrder: (id: string, delivered?: boolean, processing?: boolean) => void; onOpenCombo?: (order: PendingCombo) => void; onRequestOnly?:boolean;stage?:"all"|"orders"|"deliveries"; renderRows?:(rows:WebOrderRow[],refresh:()=>Promise<void>,error:string)=>ReactNode }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof webOrderList>> | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [tab, setTab] = useState<"paid" | "requests">(stage==="orders"||onRequestOnly?"requests":"paid");
@@ -51,13 +53,14 @@ export function WebOrders({ onOpenOrder, onRequestOnly=false,stage="all", render
       </article>};
   });
   const requestRows:WebOrderRow[] = requests.map(o => {
+    const grouped = groupedMainOrder(o);
     const client = /^Cliente:\s*(.+)$/im.exec(o.message)?.[1]?.trim() || "";
     const whatsapp = /^WhatsApp del cliente:[ \t]*([^\r\n]+)$/im.exec(o.message)?.[1]?.trim() || "";
     return {flow:isOnRequestOrder(o)?"request":"stock",id:o.id,createdAt:o.createdAt,platform:o.serviceName,client,whatsapp,amount:o.total,search:[o.id,o.serviceName,o.message,"Tienda web"].join(" "),content:<article key={o.id} className="rounded-xl border bg-card p-3 space-y-2">
-        <div className="flex flex-wrap justify-between gap-2"><h3 className="font-bold">{o.serviceName}</h3><Badge variant="outline">{isOnRequestOrder(o) ? "Por encargo" : "Pedido de catálogo"}</Badge><Badge variant="secondary">{o.linkedStatus === "completed" ? "Entregado" : o.linkedId ? "En proceso" : o.status === "atendido" ? "Atendido" : o.paidWithBalance ? "Pagado con saldo" : "Pendiente de pago"}</Badge></div>
+        <div className="flex flex-wrap justify-between gap-2"><h3 className="font-bold">{o.serviceName}</h3><Badge variant="outline">{grouped ? "Combo" : isOnRequestOrder(o) ? "Por encargo" : "Pedido de catálogo"}</Badge><Badge variant="secondary">{o.linkedStatus === "completed" ? "Entregado" : o.linkedId ? "En proceso" : o.status === "atendido" ? "Atendido" : o.paidWithBalance ? "Pagado con saldo" : "Pendiente de pago"}</Badge></div>
         <p className="text-xs text-muted-foreground">Tienda web · {o.catalogName} · {format(o.createdAt)} · {money(o.total)}</p><p className="text-xs whitespace-pre-wrap break-words">{o.message}</p>
         {o.catalogId === "store-ma2" && <RequestAttachments key={o.id} id={o.id}/>}
-        {o.linkedId ? <Button size="sm" onClick={() => onOpenOrder(o.linkedId!)}>Abrir entrega</Button> : o.status === "nuevo" ? <>
+        {o.linkedId ? <Button size="sm" onClick={() => onOpenOrder(o.linkedId!)}>Abrir entrega</Button> : o.status === "nuevo" && grouped && onOpenCombo ? <Button size="sm" variant="outline" onClick={() => onOpenCombo({ id: o.id, title: o.serviceName, total: o.total, whatsapp })}>Preparar combo</Button> : o.status === "nuevo" ? <>
           {editing === o.id ? <div className="space-y-2"><label className="text-xs font-semibold">Comprador</label><Input value={name} onChange={e => setName(e.target.value)} placeholder="Nombre del comprador"/><Input value={phone} onChange={e => setPhone(e.target.value)} placeholder="WhatsApp del comprador" inputMode="tel"/><Button size="sm" disabled={busy || !name.trim() || (!isOnRequestOrder(o) && !phone.trim())} onClick={() => { if (!o.paidWithBalance && !confirm(`¿Confirmas que verificaste el pago de ${money(o.total)}? ${isOnRequestOrder(o) ? "Se preparará el encargo sin tomar del inventario." : "Se asignará una cuenta si hay una coincidencia segura."}`)) return; void run(async () => { const r = await webPrepareCatalog({ data: { code, id: o.id, name, whatsapp: phone, confirmedPayment: true, protected: true } }); toast.success(r.delivered ? "Pedido entregado" : r.automatic ? "Entrega preparada" : r.onRequest ? "Encargo guardado; registra la entrega cuando esté lista" : "Pedido guardado; selecciona la cuenta adecuada"); onOpenOrder(r.id, r.delivered, r.automatic); }); }}>{o.paidWithBalance ? "Preparar entrega" : "Confirmar pago y preparar entrega"}</Button><Button size="sm" variant="ghost" onClick={() => setEditing("")}>Cancelar</Button></div> : <Button size="sm" variant="outline" onClick={() => { setEditing(o.id); setName(client); setPhone(whatsapp); }}>Preparar entrega</Button>}
         </> : null}
       </article>};

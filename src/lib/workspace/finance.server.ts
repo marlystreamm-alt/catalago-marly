@@ -38,7 +38,7 @@ export async function stockSalesForPayment(saleId?: string): Promise<StockSaleFo
       const combo = row.finance_sale_kind === "combo" && Boolean(record.data.comboStockIds);
       const stockId = combo ? row.finance_sale_stock : record.data.manualStockId;
       if (!stockId) continue;
-      const amount = Math.round(Number(record.data.amount) * 100);
+      const amount = combo ? Number(row.finance_sale_cents) : Math.round(Number(record.data.amount) * 100);
       const related = bySale.get(row.id) ?? [];
       if (combo && related.some(item => legacyKeys.has(`direct-sale:${item.stock_id || item.id}:${item.delivered_on}`))) continue;
       const matches = related.filter(item => (item.stock_id || item.id) === stockId &&

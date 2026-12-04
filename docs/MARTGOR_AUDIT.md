@@ -681,3 +681,9 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 - Inventario → Stock → Disponible → Opciones → Asignar a cliente. En ventas externas con importe positivo se puede indicar transferencia, efectivo, tarjeta u otro método. El servidor valida y guarda el dato en el mismo folio cifrado que la entrega. Una venta que parte de un pedido conserva su cobro original.
 - Finanzas → Deudas → Ventas y cobros de Stock muestra la forma indicada junto al folio. Indicar la forma de pago no crea ni vincula un ingreso. Los cobros recibidos siguen conciliándose con el movimiento existente y su referencia. Los folios históricos sin forma capturada siguen disponibles.
 - Nueve pruebas dirigidas de entrega y cobros, compilación de producción y verificación visual autenticada en la vista previa. Pruebas sin escrituras de producción.
+
+## Distribución y entrega agrupada de Combos MA²
+
+Las tres referencias definitivas y sus instrucciones están en [Correcciones aprobadas](MA2_CORRECCIONES_APROBADAS.md#combos).
+Los paquetes históricos admiten cuentas reutilizadas, perfiles, completas y obsequios. La transacción conserva las ventas anteriores y registra únicamente la diferencia cuando ya existe un importe vinculado. Los pedidos de catálogo conservan su ID de origen y pasan a atendidos al confirmar la entrega.
+La consulta de producción en solo lectura no encontró pedidos históricos identificados como combos pendientes. Los pedidos que estén únicamente en WhatsApp quedan fuera de esa consulta.

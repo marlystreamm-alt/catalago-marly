@@ -3,6 +3,7 @@ export const STOCK_STATUS_LABELS: Record<StockStatus,string> = {
   available: "Disponible", assigned: "Asignada", expiring: "Por vencer", expired: "Caducada", client_replacement: "Reposición cliente", provider_replacement: "Reposición proveedor", review: "Validar cuenta",
 };
 export type StockItem = {
+  originalStockId?: string;
   durationMonths?: number;
   startsOnSale?: boolean;
   id: string;
