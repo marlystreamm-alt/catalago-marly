@@ -1,3 +1,4 @@
+import { isCommercialPilot } from "@/lib/menus/pilot";
 import { getCookie, setCookie, deleteCookie, getRequestHeader } from "@tanstack/react-start/server";
 import { opsDB, hashToken, readRecord, readRecords } from "@/lib/workspace/operations.server";
 const COOKIE = "ma2_customer_session";
@@ -55,10 +56,10 @@ export async function customerShop(slug: string) {
     id: b.id as string | null,
     slug: b.slug,
     name: b.name,
-    whatsapp: b.features.show_whatsapp ? b.whatsapp : "",
+    whatsapp: b.features.show_whatsapp && !isCommercialPilot(b.slug) ? b.whatsapp : "",
     logoUrl: b.logoUrl,
     appearance: b.appearance || {},
-    features: { stock:b.features.stock_manager, reports:b.features.customer_support, requests:b.features.customer_requests, catalog:b.features.catalog_module, paymentMethods:b.features.payment_methods },
+    features: { stock:b.features.stock_manager, reports:b.features.customer_support, requests:b.features.customer_requests, catalog:b.features.catalog_module, paymentMethods:b.features.payment_methods && !isCommercialPilot(b.slug) },
   };
 }
 export async function customerThrottle(kind: string, key: string, max: number) {

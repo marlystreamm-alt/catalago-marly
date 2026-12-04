@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ownerTeamLoad, ownerTeamSave } from "@/lib/menus/owner.functions";
-import { EDIT_FEATURES, FEATURE_LABELS, type Features } from "@/lib/menus/types";
+import { EDIT_FEATURES, FEATURE_LABELS, effectiveCollaboratorFeatures, type Features } from "@/lib/menus/types";
 import { copyText } from "@/lib/browser/clipboard";
 
 type Member = Awaited<ReturnType<typeof ownerTeamLoad>>[number];
@@ -14,7 +14,8 @@ export function ShopTeam({token,features}:{token:string;features:Features}) {
   const [issued,setIssued]=useState<{username:string;password:string}|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
-  const permitted=EDIT_FEATURES.filter(key=>features[key]&&key!=="manage_team"&&key!=="finance"&&key!=="payment_methods");
+  const delegable = effectiveCollaboratorFeatures(features, features);
+  const permitted = EDIT_FEATURES.filter(key => delegable[key]);
   const refresh=async()=>setMembers(await ownerTeamLoad({data:{token}}));
   useEffect(()=>{
     void ownerTeamLoad({data:{token}}).then(setMembers).catch(e=>setError(e instanceof Error?e.message:"No se pudo cargar el equipo."));

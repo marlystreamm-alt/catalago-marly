@@ -1,3 +1,4 @@
+import { isCommercialPilot } from "./pilot";
 import { normalizeAppearance } from '@/lib/appearance/theme';
 /** Acceso a datos de los catálogos de clientes (solo servidor). */
 import {
@@ -203,6 +204,7 @@ export async function loadPublicMenu(slug: string) {
   }
   if (!businessRow) return null;
   const business = rowToBusiness(businessRow);
+  const demo = isCommercialPilot(business.slug);
   const status = businessStatus(business);
   const { data: visibleSpaceRows } = await db
     .from("menu_spaces")
@@ -216,12 +218,12 @@ export async function loadPublicMenu(slug: string) {
     return {
       unavailable: true as const,
       status,
-      business: { name: business.name, ownerName: "", whatsapp: business.features.show_whatsapp ? business.whatsapp : "", suspensionMessage: business.suspensionMessage },
+      business: { name: business.name, ownerName: "", whatsapp: !demo && business.features.show_whatsapp ? business.whatsapp : "", suspensionMessage: business.suspensionMessage },
       space: business.strictModules ? null : selectedSpace,
     };
   }
 
-  const f = business.features;
+  const f = demo ? { ...business.features, show_whatsapp: false } : business.features;
   const [cats, items] = await Promise.all([
     db.from("menu_categories").select("*").eq("business_id", business.id).order("sort_index", { ascending: true }),
     db.from("menu_items").select("*").eq("business_id", business.id).eq("available", true).order("sort_index", { ascending: true }),
@@ -234,7 +236,7 @@ export async function loadPublicMenu(slug: string) {
   return {
     unavailable: false as const,
     business: {
-      ...business, notes: "", ownerEmail: "", ownerName: business.strictModules ? "" : business.ownerName, accessUsername: "", address: f.show_address ? business.address : "", whatsapp: f.show_whatsapp ? business.whatsapp : "",
+      ...business, features: f, notes: "", ownerEmail: "", ownerName: business.strictModules ? "" : business.ownerName, accessUsername: "", address: f.show_address ? business.address : "", whatsapp: f.show_whatsapp ? business.whatsapp : "",
       accessTemp: false, accessSuspended: false, accessUpdatedAt: null, hasAccess: false,
     },
     spaces: visibleSpaces.map(publicSpace),
@@ -244,7 +246,7 @@ export async function loadPublicMenu(slug: string) {
       .filter((c) => !c.hidden && Boolean(c.spaceId && visibleSpaceIds.has(c.spaceId))),
     items: (items.data ?? []).map((r) => {
       const it = rowToItem(r as Row);
-      return { ...it, price: f.show_prices ? it.price : 0, priceText: f.show_prices ? it.priceText : "", description: f.show_descriptions ? it.description : "", imageUrl: f.show_photos ? it.imageUrl : "" };
+      return { ...it, ...(demo ? { whatsapp: "", whatsappMessage: "" } : {}), price: f.show_prices ? it.price : 0, priceText: f.show_prices ? it.priceText : "", description: f.show_descriptions ? it.description : "", imageUrl: f.show_photos ? it.imageUrl : "" };
     }).filter((it) => Boolean(it.spaceId && visibleSpaceIds.has(it.spaceId))),
   };
 }

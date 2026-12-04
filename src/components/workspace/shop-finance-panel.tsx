@@ -1,5 +1,6 @@
 import { exportRows } from "./resource-panel";
 import { FinanceAutomationPanel } from "./finance-automation-panel";
+import type { Features } from "@/lib/menus/types";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +14,11 @@ type Data = Awaited<ReturnType<typeof shopFinanceLoad>>;
 type View = "account" | "move" | "cut" | "debt";
 const tabs: [View, string][] = [["account", "Cuentas"], ["move", "Movimientos"], ["cut", "Cortes"], ["debt", "Por cobrar y pagar"]];
 
-export function ShopFinancePanel({ token }: { token: string }) {
+export function ShopFinancePanel({ token, features }: { token: string; features: Features }) {
+  const canWrite = {
+    account: features.finance_accounts, move: features.finance_moves,
+    cut: features.finance_manual_cuts, debt: features.finance_debts,
+  };
   const [data, setData] = useState<Data>();
   const [purchaseKey, setPurchaseKey] = useState("");
   const [view, setView] = useState<View>("account");
@@ -126,7 +131,7 @@ export function ShopFinancePanel({ token }: { token: string }) {
             <span>{account.name}</span><strong>{formatMoney(cashBalance(account, data.moves, today))}</strong>
           </li>)}
         </ul>}
-        {view === "move" && data.stockExpenses.length > 0 && (
+        {view === "move" && features.finance_reconcile_stock && data.stockExpenses.length > 0 && (
           <details className="seller-disclosure">
             <summary className="text-sm font-semibold">Compras de Stock por conciliar · {data.stockExpenses.length}</summary>
             <form className="seller-disclosure-body space-y-3" onSubmit={reconcilePurchase}>
@@ -158,7 +163,7 @@ export function ShopFinancePanel({ token }: { token: string }) {
               {move.note && <p>{move.note}</p>}
               {move.reference && <p>{move.reference}</p>}
             </div>
-            {move.voided_at ? <span>Anulado</span> : <Button variant="ghost" size="sm" type="button" disabled={busy}
+            {move.voided_at ? <span>Anulado</span> : features.finance_void && <Button variant="ghost" size="sm" type="button" disabled={busy}
               onClick={() => { if (window.confirm("¿Anular este movimiento? Se conservará en el historial.")) void save({ kind: "void", id: move.id }); }}>Anular</Button>}
           </li>)}
         </ul>}
@@ -176,11 +181,11 @@ export function ShopFinancePanel({ token }: { token: string }) {
         {view === "debt" && <ul className="divide-y text-sm">
           {data.debts.map(debt => <li key={debt.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
             <div><strong>{labels[debt.kind]} · {debt.name}</strong><p>{formatMoney(Number(debt.amount_cents))}{debt.due_on && " · Vence " + debt.due_on}</p>{debt.note && <p>{debt.note}</p>}</div>
-            {debt.settled_at ? <span>Liquidado</span> : <Button variant="outline" size="sm" type="button" disabled={busy}
+            {debt.settled_at ? <span>Liquidado</span> : features.finance_debts && <Button variant="outline" size="sm" type="button" disabled={busy}
               onClick={() => { if (window.confirm("¿Marcar este pendiente como liquidado?")) void save({ kind: "settle", id: debt.id }); }}>Marcar liquidado</Button>}
           </li>)}
         </ul>}
-        {(view === "cut" || view === "move") && data.accounts.length === 0 ? <p className="text-sm">Agrega una cuenta para continuar.</p> : (
+        {canWrite[view] && ((view === "cut" || view === "move") && data.accounts.length === 0 ? <p className="text-sm">Agrega una cuenta para continuar.</p> : (
           <form key={view} className="grid gap-2 border-t pt-3 sm:grid-cols-2" onSubmit={submit}>
             {(view === "account" || view === "debt") && <label className="seller-field"><span>Nombre</span><Input name="name" required maxLength={view === "account" ? 80 : 150}/></label>}
             {view === "move" && <label className="seller-field"><span>Tipo de movimiento</span><select name="type" className="buyer-select" value={type} onChange={event => setType(event.target.value)}>
@@ -205,7 +210,7 @@ export function ShopFinancePanel({ token }: { token: string }) {
             {(view === "move" || view === "debt") && <label className="seller-field"><span>Nota</span><Input name="note" maxLength={400}/></label>}
             <Button className="self-end" type="submit" disabled={busy}>{current}</Button>
           </form>
-        )}
+        ))}
       </>}
     </section>
   );

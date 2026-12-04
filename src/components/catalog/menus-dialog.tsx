@@ -1,3 +1,6 @@
+import { isCommercialPilot } from "@/lib/menus/pilot";
+import type { ReactNode } from "react";
+import { businessToday, expiresAfterMonths } from "@/lib/stock/duration";
 import { customerBusinessPath, ownerBusinessPath, publicBusinessPath } from "@/lib/menus/links";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ToolFrame } from '@/components/workspace/tool-frame';
@@ -6,7 +9,7 @@ import { ImageLibraryPicker } from "@/components/catalog/image-library-picker";
 import { copyText } from "@/lib/browser/clipboard";
 /** Apartado "Menús" — solo visible dentro del modo administrador. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, Copy, DatabaseBackup, Eye, EyeOff, ImagePlus, Loader2, MoreHorizontal, Plus, Store, Trash2, UtensilsCrossed } from "lucide-react";
+import { Bell, ChevronLeft, Copy, DatabaseBackup, Eye, EyeOff, History, ImagePlus, KeyRound, LayoutGrid, Link2, Loader2, MoreHorizontal, Palette, Plus, ShieldCheck, Store, Trash2, UtensilsCrossed, Wallet, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { friendlyServerError } from "@/lib/server-error";
 import { saveLibraryImage } from "@/lib/image-library";
@@ -32,7 +35,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { getSavedCode, saveCode } from "@/lib/notify/client";
-import { BusinessTools, type BusinessToolsSection } from "@/components/catalog/business-tools";
+import { BusinessTools } from "@/components/catalog/business-tools";
 import {
   menusCounts,
   menusDeleteBusiness,
@@ -56,6 +59,7 @@ import {
   EDIT_FEATURES,
   FEATURE_LABELS,
   VIEW_FEATURES,
+  SHOP_ADMIN_PERMISSION_GROUPS,
   type FeatureKey,
   type MenuBusiness,
   type MenuCategory,
@@ -64,7 +68,7 @@ import {
 } from "@/lib/menus/types";
 
 const serviceLabels = {
-  store:"Tienda contratada", catalog:"Catálogo digital", menu:"Menú digital", directory:"Directorio",
+  store:"Tienda completa", catalog:"Catálogo digital", menu:"Menú digital", directory:"Directorio digital",
 } as const;
 type NewService = keyof typeof serviceLabels;
 type ShopSection = "owner" | "issue" | "permissions" | "contract" | "renew";
@@ -73,6 +77,42 @@ const money = (n: number) =>
   new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format(n);
 
 const errText = (e: unknown) => friendlyServerError(e, "Ocurrió un error");
+
+function ContractCard({ id, title, icon: Icon, children, onToggle }: {
+  id?: string;
+  title: string;
+  icon: LucideIcon;
+  children: ReactNode;
+  onToggle?: (open: boolean) => void;
+}) {
+  return (
+    <details id={id} className="seller-disclosure scroll-mt-3"
+      onToggle={event => onToggle?.(event.currentTarget.open)}>
+      <summary className="min-h-11 text-sm font-semibold">
+        <Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />{title}
+      </summary>
+      <div className="seller-disclosure-body space-y-3">{children}</div>
+    </details>
+  );
+}
+
+function RemoveOption({ label, onRemove }: { label: string; onRemove: () => void }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="icon" variant="ghost" className="size-8 shrink-0" aria-label={`Opciones de ${label}`}>
+          <MoreHorizontal className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem className="text-destructive" onSelect={onRemove}>
+          <Trash2 className="size-4" /> Eliminar
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 
 export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
   const origin = typeof window !== "undefined" ? window.location.origin : "";
@@ -97,7 +137,14 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
   const [showAccessPassword, setShowAccessPassword] = useState(false);
   const [creation,setCreation]=useState<NewService|null>(null);
   const [ownerSetup,setOwnerSetup]=useState<Awaited<ReturnType<typeof menusGenerateAccess>>|null>(null);
-  const [masterSection, setMasterSection] = useState<BusinessToolsSection>("todo");
+  const [contractStart, setContractStart] = useState(businessToday);
+  const [contractMonths, setContractMonths] = useState("");
+  const [backupOpen, setBackupOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [teamOpen, setTeamOpen] = useState(false);
+  const calculatedExpiry = contractMonths && /^\d{4}-\d{2}-\d{2}$/.test(contractStart)
+    ? expiresAfterMonths(contractStart, Number(contractMonths))
+    : "";
 
   const refreshList = useCallback(async (value: string) => {
     const [list, c] = await Promise.all([
@@ -169,7 +216,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
       }}});
       setCreation(null);
       await refreshList(code);
-      await openMenu(created.id);
+      await openMenu(created.id, "permissions");
       toast.success(`${serviceLabels[creation]} creado`);
     }catch(e){toast.error(errText(e));}
     finally{setBusy(false);}
@@ -196,12 +243,13 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
     }
   };
 
-  const toggleFeature = async (business: MenuBusiness, key: FeatureKey, value: boolean) => {
+  const setPermissions = async (business: MenuBusiness, keys: readonly FeatureKey[], value: boolean) => {
     if (featureSavePending.current) return;
     featureSavePending.current = true;
     setSavingFeatures(true);
     try {
-      const features = { ...business.features, [key]: value };
+      const features = { ...business.features };
+      for (const key of keys) features[key] = value;
       const saved = await menusSetFeatures({ data: { code, id: business.id, features } });
       setBusinesses((prev) => prev.map((b) => b.id === saved.id ? { ...b, features: saved.features } : b));
     } catch (e) {
@@ -242,7 +290,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
 
 
   const removeBusiness = async (id: string) => {
-    if (!window.confirm("¿Eliminar este negocio y todo su menú?")) return;
+    if (!window.confirm("¿Eliminar este negocio y su contenido?")) return;
     try {
       await menusDeleteBusiness({ data: { code, id } });
       setBusinesses((prev) => prev.filter((b) => b.id !== id));
@@ -280,7 +328,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
   };
 
   const removeCategory = async (id: string) => {
-    if (!window.confirm("¿Eliminar esta categoría? Sus platillos quedarán sin categoría.")) return;
+    if (!window.confirm("¿Eliminar esta categoría? Su contenido quedará sin categoría.")) return;
     try {
       await menusDeleteCategory({ data: { code, id } });
       setCategories((prev) => prev.filter((c) => c.id !== id));
@@ -348,7 +396,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
   };
 
   const removeItem = async (id: string) => {
-    if (!window.confirm("¿Eliminar este platillo?")) return;
+    if (!window.confirm("¿Eliminar este registro de contenido?")) return;
     try {
       await menusDeleteItem({ data: { code, id } });
       setItems((prev) => prev.filter((i) => i.id !== id));
@@ -358,9 +406,44 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
   };
 
   const business = businesses.find((b) => b.id === selected) ?? null;
+  const kind = spaces.find(space => space.id === selectedSpaceId)?.kind || business?.serviceKind;
+  const contentLabel = kind === "menu" ? "Platillos" : kind === "directory" ? "Publicaciones" : "Productos";
+  const permissionSections = [
+    { title: "Visibilidad pública", keys: VIEW_FEATURES },
+    { title: "Edición del contenido", keys: EDIT_FEATURES.filter(key =>
+      !COMMERCIAL_FEATURES.some(item => item === key) &&
+      (business?.serviceKind === "store" || business?.serviceKind == null ||
+        !key.endsWith("_module") || key === `${business.serviceKind}_module`)) },
+  ];
+  const permissionSwitch = (key: FeatureKey) => business && (
+    <label key={key} className="flex items-center gap-2 text-sm">
+      <Switch checked={business.features[key]} disabled={savingFeatures}
+        onCheckedChange={value => void setPermissions(business, [key], value)}
+        aria-label={FEATURE_LABELS[key]} />
+      <span className="min-w-0 flex-1">{FEATURE_LABELS[key]}</span>
+    </label>
+  );
+  const permissionCount = (keys: readonly FeatureKey[]) => business
+    ? keys.filter(key => business.features[key]).length : 0;
+  const groupPermissionActions = (keys: readonly FeatureKey[]) => business && (
+    <div className="col-span-full flex flex-wrap gap-2">
+      <Button type="button" size="sm" variant="outline" disabled={savingFeatures || permissionCount(keys) === keys.length}
+        onClick={() => void setPermissions(business, keys, true)}>Activar todos</Button>
+      <Button type="button" size="sm" variant="outline" disabled={savingFeatures || permissionCount(keys) === 0}
+        onClick={() => void setPermissions(business, keys, false)}>Desactivar todos</Button>
+    </div>
+  );
+  const updateBusiness = (saved: MenuBusiness) =>
+    setBusinesses(prev => prev.map(item => item.id === saved.id ? saved : item));
   const spaceCategories = categories.filter((category) => category.spaceId === selectedSpaceId);
   const spaceItems = items.filter((item) => item.spaceId === selectedSpaceId);
   const mainCategories = spaceCategories.filter((category) => !category.parentId);
+
+  useEffect(() => {
+    setTeamOpen(false);
+    setBackupOpen(false);
+    setHistoryOpen(false);
+  }, [business?.id]);
 
   useEffect(() => {
     setAccessUsername(business?.accessUsername ?? "");
@@ -372,7 +455,9 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
     if (!selected || !shopSection) return;
     const frame = requestAnimationFrame(() => {
       const target = document.getElementById(`shop-${shopSection}`);
-      target?.focus({ preventScroll: true });
+      const disclosure = target?.closest("details");
+      if (disclosure) disclosure.open = true;
+      (target instanceof HTMLDetailsElement ? target.querySelector("summary") : target)?.focus({ preventScroll: true });
       target?.scrollIntoView({ block: "start" });
       setShopSection(null);
     });
@@ -420,6 +505,10 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
           else void patchAccess(shop, { suspended: !shop.accessSuspended });
         }}>
           {shop.active && !shop.accessSuspended ? "Suspender" : "Activar"}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="text-destructive" disabled={busy} onSelect={() => void removeBusiness(shop.id)}>
+          <Trash2 className="size-4" /> Eliminar
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -482,7 +571,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
         ) : !business ? (
           <div className="space-y-3">
             <div className="flex flex-wrap gap-2">
-              {(["store","catalog","menu","directory"] as const).map(kind=><Button key={kind} onClick={()=>setCreation(kind)} disabled={busy} size="sm" variant={kind==="store"?"default":"outline"}>
+              {(["store","catalog","menu","directory"] as const).map(kind=><Button key={kind} onClick={()=>{setContractStart(businessToday());setContractMonths("");setCreation(kind);}} disabled={busy} size="sm" variant={kind==="store"?"default":"outline"}>
                 <Plus className="size-4"/>{kind==="store"?"Crear tienda":kind==="catalog"?"Crear catálogo":kind==="menu"?"Crear menú":"Crear directorio"}
               </Button>)}
               {creation&&<Dialog open onOpenChange={open=>{if(!open&&!busy)setCreation(null);}}>
@@ -497,12 +586,25 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                     <label className="seller-field">Correo del propietario<Input type="email" name="ownerEmail" maxLength={200}/></label>
                     <label className="seller-field">Teléfono<Input type="tel" name="whatsapp" maxLength={40}/></label>
                     <div className="grid gap-2 sm:grid-cols-2">
-                      <label className="seller-field">Fecha de contratación<Input type="date" name="contractStartedOn"/></label>
-                      <label className="seller-field">Vigencia<Input type="date" name="expiresOn"/></label>
+                      <label className="seller-field min-w-0">Fecha de contratación<Input className="seller-date-field" type="date" name="contractStartedOn"
+                        required min="1900-01-01" max="9999-12-31" value={contractStart} onChange={event => setContractStart(event.target.value)}/></label>
+                      <label className="seller-field min-w-0">Duración
+                        <select className="buyer-select" value={contractMonths} onChange={event => setContractMonths(event.target.value)}>
+                          <option value="">Vencimiento manual</option>
+                          {[1, 2, 3, 6, 12, 24, 36].map(months => <option key={months} value={months}>
+                            {months} {months === 1 ? "mes" : "meses"}
+                          </option>)}
+                        </select>
+                      </label>
+                      <label className="seller-field min-w-0">Vencimiento
+                        <Input className="seller-date-field" key={contractMonths ? "automatic" : "manual"} type="date" name="expiresOn"
+                          min={contractStart || undefined}
+                          {...(contractMonths ? { value: calculatedExpiry, readOnly: true } : {})} />
+                      </label>
                     </div>
                     <label className="seller-field">Importe contratado<Input name="renewalPrice" type="number" min={0} step="0.01"/></label>
                     <label className="seller-field">Observaciones<Textarea name="notes" rows={2} maxLength={1000}/></label>
-                    <Button size="sm" disabled={busy}>Crear servicio</Button>
+                    <Button size="sm" disabled={busy || Boolean(contractMonths && !calculatedExpiry)}>Crear servicio</Button>
                   </form>
                 </DialogContent>
               </Dialog>}
@@ -544,19 +646,11 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                         >
                           {status}
                         </Badge>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="size-8 shrink-0"
-                          aria-label={`Eliminar ${b.name}`}
-                          onClick={() => void removeBusiness(b.id)}
-                        >
-                          <Trash2 className="size-4 text-destructive" />
-                        </Button>
+                        {b.serviceKind !== "store" && <RemoveOption label={b.name} onRemove={() => void removeBusiness(b.id)} />}
                       </div>
                       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                         <span>
-                          {c.items} productos · {c.cats} categorías
+                          {c.items} {b.serviceKind === "menu" ? "platillos" : b.serviceKind === "directory" ? "publicaciones" : "productos"} · {c.cats} categorías
                         </span>
                         <span>·</span>
                         <span>{b.hasAccess ? b.accessTemp ? "Acceso temporal" : "Acceso configurado" : "Acceso pendiente"}</span>
@@ -607,7 +701,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
             )}
           </div>
         ) : (
-          <div className="space-y-4">
+          <div key={business.id} className="space-y-3">
             <Button
               variant="ghost"
               size="sm"
@@ -629,16 +723,17 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
               </div>
             )}
 
-            <section id="shop-contract" tabIndex={-1} className="card-soft space-y-3 rounded-2xl border border-border bg-card p-3">
-              {business.serviceKind === "store" && <>
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold">Administrar contratación</h3>
-                  {shopActions(business)}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  {money(business.renewalPrice)} · {business.expiresOn ? `Vence el ${business.expiresOn.split("-").reverse().join("/")}` : "Sin vencimiento configurado"}
-                </p>
-              </>}
+            <div className="flex items-center gap-2 rounded-xl border bg-card p-3">
+              <Store aria-hidden="true" className="size-5 shrink-0 text-primary" />
+              <div className="min-w-0 flex-1">
+                <p className="break-words font-semibold">{business.name}</p>
+                <p className="text-xs text-muted-foreground">{business.serviceKind ? serviceLabels[business.serviceKind] : "Registro anterior"}</p>
+              </div>
+              <Badge variant="secondary" className="capitalize">{businessStatus(business)}</Badge>
+              {business.serviceKind === "store" ? shopActions(business) : <RemoveOption label={business.name} onRemove={() => void removeBusiness(business.id)} />}
+            </div>
+
+            <ContractCard id="shop-contract" title="Contratación y pagos" icon={Wallet}>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label htmlFor="biz-name">Negocio</Label>
@@ -715,101 +810,20 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                     onBlur={() => void patchBusiness(business)}
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="biz-tabs">Pestañas autorizadas</Label>
-                  <Input
-                    id="biz-tabs"
-                    type="number"
-                    min={1}
-                    max={50}
-                    value={business.allowedSpaces}
-                    onChange={(e) =>
-                      setBusinesses((prev) =>
-                        prev.map((b) =>
-                          b.id === business.id
-                            ? { ...b, allowedSpaces: Math.max(1, Number(e.target.value) || 1) }
-                            : b,
-                        ),
-                      )
-                    }
-                    onBlur={() => void patchBusiness(business)}
-                  />
-                  <p className="text-[11px] text-muted-foreground">
-                    Incluye 1. Aumenta este número solo cuando le autorices una pestaña extra.
-                  </p>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="biz-logo">Logo (URL)</Label>
-                  <Input
-                    id="biz-logo"
-                    value={business.logoUrl}
-                    onChange={(e) =>
-                      setBusinesses((prev) =>
-                        prev.map((b) =>
-                          b.id === business.id ? { ...b, logoUrl: e.target.value } : b,
-                        ),
-                      )
-                    }
-                    onBlur={() => void patchBusiness(business)}
-                  />
-                </div>
-              </div>
-              <BusinessAppearanceEditor businessId={business.id} initial={business.appearance} />
-              <div className="space-y-1.5">
-                <Label htmlFor="biz-slug">Enlace público</Label>
-                <Input
-                  id="biz-slug"
-                  value={business.slug}
-                  placeholder="tacos-don-beto"
-                  onChange={(e) =>
-                    setBusinesses((prev) =>
-                      prev.map((b) => (b.id === business.id ? { ...b, slug: e.target.value } : b)),
-                    )
-                  }
-                  onBlur={() => void patchBusiness(business)}
-                />
-                {business.slug ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <a
-                      href={publicBusinessPath(business)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-w-0 break-all text-xs text-primary underline"
-                    >
-                      {`${origin}${publicBusinessPath(business)}`}
-                    </a>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="rounded-xl"
-                      onClick={() => {
-                        void copyText(`${origin}${ownerBusinessPath(business)}`);
-                        toast.success("Acceso para editar copiado");
-                      }}
-                    >
-                      <Copy className="mr-1 size-3.5" />
-                      Acceso dueño
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="rounded-xl"
-                      onClick={() => {
-                        void copyText(`${origin}${customerBusinessPath(business)}`);
-                        toast.success("Link para cliente copiado");
-                      }}
-                    >
-                      <Copy className="mr-1 size-3.5" />
-                      Link cliente
-                    </Button>
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    Se genera solo con el nombre del negocio al guardar.
-                  </p>
-                )}
+                <label className="seller-field">Correo del propietario
+                  <Input type="email" value={business.ownerEmail || ""} maxLength={200}
+                    onChange={event => setBusinesses(prev => prev.map(item => item.id === business.id ? { ...item, ownerEmail: event.target.value } : item))}
+                    onBlur={event => { if (event.currentTarget.validity.valid) void patchBusiness(business); }} />
+                </label>
+                <label className="seller-field min-w-0">Fecha de contratación
+                  <Input className="seller-date-field" type="date" value={business.contractStartedOn || ""}
+                    onChange={event => { if (event.target.value) void patchBusiness({ ...business, contractStartedOn: event.target.value }); }} />
+                </label>
+                <label className="seller-field">Importe contratado
+                  <Input type="number" min="0" step="0.01" value={business.renewalPrice}
+                    onChange={event => setBusinesses(prev => prev.map(item => item.id === business.id ? { ...item, renewalPrice: Number(event.target.value) || 0 } : item))}
+                    onBlur={event => { if (event.currentTarget.validity.valid) void patchBusiness(business); }} />
+                </label>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="biz-notes">Notas</Label>
@@ -831,7 +845,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                   checked={business.active}
                   onCheckedChange={(v) => void patchBusiness({ ...business, active: v })}
                 />
-                <Label htmlFor="biz-active">Tienda activa</Label>
+                <Label htmlFor="biz-active">Servicio activo</Label>
                 <Badge variant="secondary" className="ml-auto capitalize">
                   {businessStatus(business)}
                 </Badge>
@@ -841,42 +855,38 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                 <label className="seller-field">Nota de renovación<Input name="note" maxLength={300} /></label>
                 <Button id="shop-renew" type="submit" size="sm" disabled={busy}>Renovar vigencia</Button>
               </form>}
-            </section>
+            </ContractCard>
 
-            <section id="shop-permissions" tabIndex={-1} className="card-soft space-y-3 rounded-2xl border border-border bg-card p-3">
-              <h3 className="text-sm font-semibold">Permisos</h3>
-              <h4 className="text-sm font-medium">Lo que ve el público</h4>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {VIEW_FEATURES.map((k) => (
-                  <label key={k} className="flex items-center gap-2 text-sm">
-                    <Switch
-                      checked={business.features[k]}
-                      disabled={savingFeatures}
-                      onCheckedChange={(v) => void toggleFeature(business, k, v)}
-                      aria-label={FEATURE_LABELS[k]}
-                    />
-                    <span className="min-w-0 flex-1">{FEATURE_LABELS[k]}</span>
-                  </label>
-                ))}
-              </div>
-              <h3 className="pt-1 text-sm font-semibold">Lo que el dueño puede editar</h3>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {EDIT_FEATURES.filter(k=>!business.serviceKind||business.serviceKind==="store"||!COMMERCIAL_FEATURES.some(key=>key===k)).map((k) => (
-                  <label key={k} className="flex items-center gap-2 text-sm">
-                    <Switch
-                      checked={business.features[k]}
-                      disabled={savingFeatures}
-                      onCheckedChange={(v) => void toggleFeature(business, k, v)}
-                      aria-label={FEATURE_LABELS[k]}
-                    />
-                    <span className="min-w-0 flex-1">{FEATURE_LABELS[k]}</span>
-                  </label>
-                ))}
-              </div>
-            </section>
+            <ContractCard id="shop-permissions" title="Permisos" icon={ShieldCheck}>
+              {permissionSections.map(({ title, keys }) => (
+                <details className="seller-disclosure" key={title}>
+                  <summary>{title}<Badge variant="secondary">{permissionCount(keys)}/{keys.length}</Badge></summary>
+                  <div className="seller-disclosure-body grid gap-2 sm:grid-cols-2">
+                    {groupPermissionActions(keys)}
+                    {keys.map(permissionSwitch)}
+                  </div>
+                </details>
+              ))}
+              {(business.serviceKind === "store" || business.serviceKind == null) && (
+                <details className="seller-disclosure">
+                  <summary>Permisos administrativos<Badge variant="secondary">{permissionCount(COMMERCIAL_FEATURES)}/{COMMERCIAL_FEATURES.length}</Badge></summary>
+                  <div className="seller-disclosure-body space-y-2">
+                    {groupPermissionActions(COMMERCIAL_FEATURES)}
+                    {SHOP_ADMIN_PERMISSION_GROUPS.map(({ title, keys }) => (
+                      <details className="seller-disclosure" key={title}>
+                        <summary>{title}<Badge variant="secondary">{permissionCount(keys)}/{keys.length}</Badge></summary>
+                        <div className="seller-disclosure-body grid gap-2 sm:grid-cols-2">
+                          {groupPermissionActions(keys)}
+                    {keys.map(permissionSwitch)}
+                        </div>
+                      </details>
+                    ))}
+                  </div>
+                </details>
+              )}
+            </ContractCard>
 
-            <section id="shop-owner" tabIndex={-1} className="card-soft space-y-3 rounded-2xl border border-border bg-card p-3">
-              <h3 className="text-sm font-semibold">Acceso de propietario</h3>
+            <ContractCard id="shop-owner" title="Accesos" icon={KeyRound} onToggle={setTeamOpen}>
               <p className="text-xs text-muted-foreground">
                 Genera una clave temporal para que la persona propietaria establezca su contraseña al entrar.
               </p>
@@ -918,57 +928,54 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
               <p className="text-xs text-muted-foreground">
                 {business.hasAccess ? `${business.accessSuspended ? "Suspendido" : "Activo"} · usuario: ${business.accessUsername || "pendiente"}` : "Todavía no tiene usuario y contraseña."}
               </p>
-            </section>
+              {teamOpen && <BusinessTools code={code} business={business} onBusinessChange={updateBusiness} section="administradores" />}
+            </ContractCard>
 
-            <section className="card-soft space-y-3 rounded-2xl border border-border bg-card p-3">
-              <div>
-                <h3 className="text-sm font-semibold">Respaldo maestro e historial</h3>
-                <p className="text-xs text-muted-foreground">
-                  Elige qué tienda quieres revisar y qué información necesitas ver.
-                </p>
-              </div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <Select
-                  value={selected ?? business.id}
-                  onValueChange={(id) => void openMenu(id)}
-                >
-                  <SelectTrigger aria-label="Elegir tienda para respaldo e historial">
-                    <SelectValue placeholder="Elegir tienda" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {businesses.map((b) => (
-                      <SelectItem key={b.id} value={b.id}>
-                        {b.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Select
-                  value={masterSection}
-                  onValueChange={(v) => setMasterSection(v as BusinessToolsSection)}
-                >
-                  <SelectTrigger aria-label="Elegir apartado del respaldo maestro">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="todo">Resumen completo</SelectItem>
-                    <SelectItem value="administradores">Administradores</SelectItem>
-                    <SelectItem value="respaldos">Respaldos</SelectItem>
-                    <SelectItem value="historial">Historial</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </section>
+            <ContractCard title="Personalización" icon={Palette}>
+                <div className="space-y-1.5">
+                  <Label htmlFor="biz-logo">Logo (URL)</Label>
+                  <Input
+                    id="biz-logo"
+                    value={business.logoUrl}
+                    onChange={(e) =>
+                      setBusinesses((prev) =>
+                        prev.map((b) =>
+                          b.id === business.id ? { ...b, logoUrl: e.target.value } : b,
+                        ),
+                      )
+                    }
+                    onBlur={() => void patchBusiness(business)}
+                  />
+                </div>
+              <BusinessAppearanceEditor key={business.id} businessId={business.id} initial={business.appearance} />
+            </ContractCard>
 
-            <BusinessTools
-              code={code}
-              business={business}
-              section={masterSection}
-              onBusinessChange={(saved) =>
-                setBusinesses((prev) => prev.map((b) => (b.id === saved.id ? saved : b)))
-              }
-            />
-
+            <ContractCard title="Contenido comercial" icon={LayoutGrid}>
+              {business.serviceKind == null && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="biz-tabs">Pestañas autorizadas del registro anterior</Label>
+                  <Input
+                    id="biz-tabs"
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={business.allowedSpaces}
+                    onChange={(e) =>
+                      setBusinesses((prev) =>
+                        prev.map((b) =>
+                          b.id === business.id
+                            ? { ...b, allowedSpaces: Math.max(1, Number(e.target.value) || 1) }
+                            : b,
+                        ),
+                      )
+                    }
+                    onBlur={() => void patchBusiness(business)}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Incluye 1. Aumenta este número solo cuando le autorices una pestaña extra.
+                  </p>
+                </div>
+              )}
             {spaces.length ? (
               <section className="space-y-2">
                 <Label>Pestaña que estás editando</Label>
@@ -993,14 +1000,14 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                   <div className="flex items-center gap-2">
                     <Input value={c.name} aria-label="Nombre de la categoría" onChange={(e) => setCategories((prev) => prev.map((x) => x.id === c.id ? { ...x, name: e.target.value } : x))} onBlur={() => void patchCategory(c)} />
                     <Button variant="outline" size="sm" className="shrink-0" onClick={() => void addCategory(c.id)}><Plus className="size-4" /> Subsección</Button>
-                    <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label={`Eliminar ${c.name}`} onClick={() => void removeCategory(c.id)}><Trash2 className="size-4 text-destructive" /></Button>
+                    <RemoveOption label={c.name} onRemove={() => void removeCategory(c.id)} />
                   </div>
                   <div className="ml-4 mt-2 space-y-2">
                     {spaceCategories.filter((sub) => sub.parentId === c.id).map((sub) => (
                       <div key={sub.id} className="flex items-center gap-2">
                         <Input value={sub.name} aria-label="Nombre de la subsección" onChange={(e) => setCategories((prev) => prev.map((x) => x.id === sub.id ? { ...x, name: e.target.value } : x))} onBlur={() => void patchCategory(sub)} />
                         <Button variant="outline" size="sm" className="shrink-0" onClick={() => void copyExistingCardsToSubsection(sub.id)}>Agregar 3 tarjetas</Button>
-                        <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label={`Eliminar ${sub.name}`} onClick={() => void removeCategory(sub.id)}><Trash2 className="size-4 text-destructive" /></Button>
+                        <RemoveOption label={sub.name} onRemove={() => void removeCategory(sub.id)} />
                       </div>
                     ))}
                   </div>
@@ -1010,7 +1017,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
 
             <section className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold">Platillos</h3>
+                <h3 className="text-sm font-semibold">{contentLabel}</h3>
                 <Button size="sm" variant="outline" className="rounded-xl" onClick={addItem}>
                   <Plus className="mr-1 size-4" />
                   Agregar
@@ -1018,7 +1025,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
               </div>
               {spaceItems.length === 0 ? (
                 <p className="rounded-2xl border border-dashed border-border p-4 text-center text-sm text-muted-foreground">
-                  Sin platillos todavía.
+                  Aún no hay contenido en esta sección.
                 </p>
               ) : null}
               {spaceItems.map((it) => (
@@ -1029,7 +1036,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                   <div className="flex items-center gap-2">
                     <Input
                       value={it.name}
-                      aria-label="Nombre del platillo"
+                      aria-label={`Nombre · ${contentLabel}`}
                       onChange={(e) =>
                         setItems((prev) =>
                           prev.map((x) => (x.id === it.id ? { ...x, name: e.target.value } : x)),
@@ -1037,15 +1044,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                       }
                       onBlur={() => void patchItem(it)}
                     />
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-8 shrink-0"
-                      aria-label={`Eliminar ${it.name}`}
-                      onClick={() => void removeItem(it.id)}
-                    >
-                      <Trash2 className="size-4 text-destructive" />
-                    </Button>
+                    <RemoveOption label={it.name} onRemove={() => void removeItem(it.id)} />
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
                     <div className="space-y-1">
@@ -1153,6 +1152,84 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                 </div>
               ))}
             </section>
+            </ContractCard>
+
+            <ContractCard title="Enlaces" icon={Link2}>
+              <div className="space-y-1.5">
+                <Label htmlFor="biz-slug">Enlace público</Label>
+                <Input
+                  id="biz-slug"
+                  readOnly={isCommercialPilot(business.slug)}
+                  value={business.slug}
+                  placeholder="tacos-don-beto"
+                  onChange={(e) =>
+                    setBusinesses((prev) =>
+                      prev.map((b) => (b.id === business.id ? { ...b, slug: e.target.value } : b)),
+                    )
+                  }
+                  onBlur={() => void patchBusiness(business)}
+                />
+                {business.slug ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={publicBusinessPath(business)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-w-0 break-all text-xs text-primary underline"
+                    >
+                      {`${origin}${publicBusinessPath(business)}`}
+                    </a>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="rounded-xl"
+                      onClick={() => {
+                        void copyText(`${origin}${ownerBusinessPath(business)}`);
+                        toast.success("Acceso para editar copiado");
+                      }}
+                    >
+                      <Copy className="mr-1 size-3.5" />
+                      Acceso dueño
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="rounded-xl"
+                      onClick={() => {
+                        void copyText(`${origin}${customerBusinessPath(business)}`);
+                        toast.success("Link para cliente copiado");
+                      }}
+                    >
+                      <Copy className="mr-1 size-3.5" />
+                      Link cliente
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Se genera solo con el nombre del negocio al guardar.
+                  </p>
+                )}
+              </div>
+            </ContractCard>
+
+            <ContractCard title="Notificaciones" icon={Bell}>
+              <p className="text-sm">{business.features.notices ? "Avisos habilitados" : "Avisos deshabilitados"}</p>
+              <label className="seller-field">Plantilla de WhatsApp
+                <Textarea rows={2} maxLength={1000} value={business.whatsappTemplate}
+                  onChange={event => setBusinesses(prev => prev.map(item => item.id === business.id ? { ...item, whatsappTemplate: event.target.value } : item))}
+                  onBlur={() => void patchBusiness(business)} />
+              </label>
+            </ContractCard>
+
+            <ContractCard title="Respaldos" icon={DatabaseBackup} onToggle={setBackupOpen}>
+              {backupOpen && <BusinessTools code={code} business={business} onBusinessChange={updateBusiness} section="respaldos" />}
+            </ContractCard>
+
+            <ContractCard title="Historial" icon={History} onToggle={setHistoryOpen}>
+              {historyOpen && <BusinessTools code={code} business={business} onBusinessChange={updateBusiness} section="historial" />}
+            </ContractCard>
           </div>
         )}
     </ToolFrame>
