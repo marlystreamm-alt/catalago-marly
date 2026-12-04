@@ -621,3 +621,9 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 ## Contratación pública en espera
 
 - La configuración existente de ventas estaba desactivada. Se mantiene ese control administrativo; mientras esté apagado, la página pública y la ruta de contratación solo muestran Próximamente y la API pública no entrega planes ni instrucciones de pago. Las tiendas existentes y su administración no se modifican.
+
+### MA² · Forma de pago en la entrega por venta (#122)
+
+- Inventario → Stock → Disponible → Opciones → Asignar a cliente. En ventas externas con importe positivo se puede indicar transferencia, efectivo, tarjeta u otro método. El servidor valida y guarda el dato en el mismo folio cifrado que la entrega. Una venta que parte de un pedido conserva su cobro original.
+- Finanzas → Deudas → Ventas y cobros de Stock muestra la forma indicada junto al folio. Indicar la forma de pago no crea ni vincula un ingreso. Los cobros recibidos siguen conciliándose con el movimiento existente y su referencia. Los folios históricos sin forma capturada siguen disponibles.
+- Nueve pruebas dirigidas de entrega y cobros y compilación de producción. Pendiente la revisión visual del PR en el navegador y la publicación. Pruebas sin escrituras de producción.

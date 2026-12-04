@@ -6,6 +6,7 @@ import { WhatsAppNotice } from "@/components/workspace/delivery-card";
 import { isMicrosoftInvitation } from "@/lib/stock/delivery-panel";
 import { fileToAttachment } from "@/lib/deliveries/read-attachment";
 import { opsLoad } from "@/lib/workspace/operations.functions";
+import { STOCK_SALE_PAYMENT_METHODS, type StockSalePaymentMethod } from "@/lib/workspace/finance";
 import { ContactPhoneInput } from "@/components/workspace/contact-phone-input";
 import { phoneNumber, validWhatsApp, validFullName, transferReferenceMessage } from "@/lib/workspace/model";
 import { pricingLoad } from "@/lib/customer/pricing.functions";
@@ -291,6 +292,7 @@ export function StockManagerDialog({
     : "";
   const providerShortfall = providerCoverageEndsEarly(deliver?.providerExpiresOn, deliveryExpiry);
   const [deliverSalePrice, setDeliverSalePrice] = useState("");
+  const [deliverPaymentMethod, setDeliverPaymentMethod] = useState<StockSalePaymentMethod | "">("");
   const [deliverOrderRef, setDeliverOrderRef] = useState("");
   useEffect(()=>{
     if(!admin || (!formOpen && !deliveryOpen))return;
@@ -754,6 +756,7 @@ export function StockManagerDialog({
     setClientsLoading(admin);
     setDeliverStockExpires("");
     setDeliverSalePrice(item.salePrice ? String(item.salePrice) : "");
+    setDeliverPaymentMethod("");
     setDeliverOrderRef("");
     setToolsItem(null);
   }
@@ -776,7 +779,9 @@ export function StockManagerDialog({
         relatedOrderId: deliverOrderRef.trim(), accessPassword: protect ? accessPassword : "",
         expiresAt: iso(Math.max(1, days)), maxViews: Number(views) > 0 ? Number(views) : null, notes: deliver.notes, attachment: deliveryAttachment, images: deliveryImages,
       };
-      const res = ownerToken ? await stockOwnerDeliver({ data: { token: ownerToken, ...payload } }) : await stockAdminDeliver({ data: { code, ...payload, requestId:deliveryRequestId.current } });
+      const res = ownerToken ? await stockOwnerDeliver({ data: { token: ownerToken, ...payload } }) : await stockAdminDeliver({
+        data: { code, ...payload, requestId: deliveryRequestId.current, paymentMethod: deliverOrderRef ? undefined : deliverPaymentMethod || undefined },
+      });
       if ("completionError" in res && res.completionError) {
         whatsapp?.close();
         toast.warning(String(res.completionError));
@@ -1282,6 +1287,14 @@ export function StockManagerDialog({
                   <Input id="delivery-sale-price" type="number" inputMode="decimal" min={0} step="0.01"
                     value={deliverSalePrice} onChange={event => setDeliverSalePrice(event.target.value)} />
                 </div>
+                {admin && !deliverOrderRef && Number(deliverSalePrice) > 0 && <label className="seller-field min-w-0 sm:col-span-2">
+                  Forma de pago
+                  <select className="buyer-select min-w-0 max-w-full" value={deliverPaymentMethod}
+                    onChange={event => setDeliverPaymentMethod(STOCK_SALE_PAYMENT_METHODS.find(method => method === event.target.value) ?? "")}>
+                    <option value="">Por definir</option>
+                    {STOCK_SALE_PAYMENT_METHODS.map(method => <option key={method} value={method}>{method}</option>)}
+                  </select>
+                </label>}
                 <div className="min-w-0 space-y-2 sm:col-span-2">
                   <DeliveryDates deliveredOn={deliveryDay} expiresOn={deliveryExpiry}
                     deliveryLabel="Fecha de entrega" expiryLabel="Vencimiento del cliente" />

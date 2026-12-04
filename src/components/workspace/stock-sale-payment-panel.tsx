@@ -67,6 +67,7 @@ export function StockSalePaymentPanel({
         </label>}
       {sale && balance && <>
         <p className="text-xs text-muted-foreground">Folio {sale.id}</p>
+        {sale.paymentMethod && <p className="text-xs">Forma de pago indicada <strong>{sale.paymentMethod}</strong></p>}
         <dl className="grid grid-cols-3 gap-2 text-xs">
           {[["Precio de venta", sale.amount], ["Cobros vinculados", balance.paid],
             [sale.credit ? "Crédito pendiente" : "Por verificar", balance.remaining]].map(([label, amount]) =>
