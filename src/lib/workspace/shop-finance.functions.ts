@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import type { FeatureKey } from "@/lib/menus/types";
 import { financeToday, stockExpenseSource, type FinanceSource, type FinanceAccount, type FinanceDebt, type FinanceMove } from "./finance";
 
 const session = z.object({ token: z.string().min(10).max(500) });
@@ -26,6 +27,15 @@ const action = z.discriminatedUnion("kind", [
 
 export type ShopFinanceAction = z.infer<typeof action>;
 
+const operationPermission = {
+  account: "finance_accounts",
+  move: "finance_moves",
+  void: "finance_void",
+  cut: "finance_manual_cuts",
+  debt: "finance_debts",
+  settle: "finance_debts",
+} as const satisfies Record<ShopFinanceAction["kind"], FeatureKey>;
+
 type Cut = { id: string; account_id: string; cut_on: string; expected_cents: number; counted_cents: number };
 type Debt = FinanceDebt & { settled_at: string | null };
 type ShopFinance = { accounts: FinanceAccount[]; moves: FinanceMove[]; cuts: Cut[]; debts: Debt[]; stockExpenses: FinanceSource[] };
@@ -44,7 +54,7 @@ async function owner(token: string) {
     throw new Error("Finanzas está disponible para el propietario con acceso vigente.");
   }
   const { opsDB } = await import("./operations.server");
-  return { businessId: business.id, stockAllowed: business.features.stock_manager, db: opsDB() };
+  return { businessId: business.id, stockAllowed: business.features.stock_manager, features: business.features, db: opsDB() };
 }
 
 async function list<T>(ctx: Awaited<ReturnType<typeof owner>>, table: string, columns: string) {
@@ -87,7 +97,8 @@ export const shopStockExpenseReconcile = createServerFn({ method: "POST" })
   }).parse(input))
   .handler(async ({ data }) => {
     const ctx = await owner(data.token);
-    if (!ctx.stockAllowed) throw new Error("Stock no está autorizado para esta tienda.");
+    if (!ctx.stockAllowed || !ctx.features.finance_reconcile_stock)
+      throw new Error("Esta tienda no tiene autorización para conciliar compras de Stock.");
     const result = await ctx.db.rpc("martgor_reconcile_shop_stock_expense", {
       p_business: ctx.businessId, p_stock: data.stockId, p_account: data.account,
       p_expected: data.expected, p_paid_on: data.paidOn, p_reference: data.reference,
@@ -103,6 +114,8 @@ export const shopFinanceSave = createServerFn({ method: "POST" })
     const ctx = await owner(data.token);
     const { db, businessId } = ctx;
     const entry = data.action;
+    if (!ctx.features[operationPermission[entry.kind]])
+      throw new Error("La tienda no tiene autorización para esta operación financiera.");
     const identity = { business_id: businessId, id: entry.id };
     const once = { onConflict: "business_id,id", ignoreDuplicates: true };
     let result;

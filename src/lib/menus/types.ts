@@ -9,6 +9,15 @@ export const VIEW_FEATURES = [
   "show_address",
 ] as const;
 
+export const FINANCE_OPERATION_FEATURES = [
+  "finance_accounts",
+  "finance_moves",
+  "finance_void",
+  "finance_reconcile_stock",
+  "finance_manual_cuts",
+  "finance_debts",
+] as const;
+
 export const EDIT_FEATURES = [
   "edit_prices",
   "edit_item_text",
@@ -29,6 +38,7 @@ export const EDIT_FEATURES = [
   "customer_wallet",
   "manage_team",
   "finance",
+  ...FINANCE_OPERATION_FEATURES,
   "stock_manager",
   "stock_add",
   "stock_edit",
@@ -73,7 +83,13 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   customer_requests: "Solicitudes de clientes",
   customer_wallet: "Abonos manuales",
   manage_team: "Administrar colaboradores",
-  finance: "Finanzas",
+  finance: "Consultar Finanzas",
+  finance_accounts: "Crear cuentas financieras",
+  finance_moves: "Registrar movimientos financieros",
+  finance_void: "Anular movimientos financieros",
+  finance_reconcile_stock: "Conciliar compras de Stock",
+  finance_manual_cuts: "Guardar cortes manuales",
+  finance_debts: "Registrar y liquidar cuentas por cobrar o pagar",
   stock_manager: "Gestor de stock",
   stock_add: "Stock: agregar registros",
   stock_edit: "Stock: editar registros",
@@ -114,6 +130,12 @@ export const DEFAULT_FEATURES: Features = {
   customer_wallet: false,
   manage_team: false,
   finance: true,
+  finance_accounts: false,
+  finance_moves: false,
+  finance_void: false,
+  finance_reconcile_stock: false,
+  finance_manual_cuts: false,
+  finance_debts: false,
   stock_manager: false,
   stock_add: false,
   stock_edit: false,
@@ -141,11 +163,15 @@ export function resolveShopFeatures(raw: unknown, strict = false): Features {
     if (typeof value === "boolean") result[key] = value;
     else if (strict) result[key] = false;
   }
+  // Preserve the operations of accounts authorized before permissions were split.
+  for (const key of FINANCE_OPERATION_FEATURES) {
+    if (typeof source[key] !== "boolean") result[key] = result.finance;
+  }
   return result;
 }
 
 export const COMMERCIAL_FEATURES = [
-  "customer_portal","customer_support","customer_requests","customer_wallet","finance","stock_manager",
+  "customer_portal","customer_support","customer_requests","customer_wallet","finance",...FINANCE_OPERATION_FEATURES,"stock_manager",
   "stock_add","stock_edit","stock_delete","stock_assign","stock_view_password","stock_export","protected_deliveries","documents","instruction_methods","payment_methods",
 ] as const;
 
@@ -156,7 +182,7 @@ export const SHOP_ADMIN_PERMISSION_GROUPS = [
   { title: "Clientes", keys: ["customer_portal", "customer_wallet"] },
   { title: "Pedidos y solicitudes", keys: ["customer_requests"] },
   { title: "Soporte", keys: ["customer_support"] },
-  { title: "Finanzas", keys: ["finance", "payment_methods"] },
+  { title: "Finanzas", keys: ["finance", ...FINANCE_OPERATION_FEATURES, "payment_methods"] },
   { title: "Documentos y métodos", keys: ["documents", "instruction_methods"] },
 ] as const satisfies readonly { title: string; keys: readonly (typeof COMMERCIAL_FEATURES)[number][] }[];
 
@@ -166,6 +192,7 @@ export function effectiveCollaboratorFeatures(shop: Features, approved: unknown)
   for (const key of VIEW_FEATURES) selected[key] = shop[key] && selected[key];
   selected.manage_team = false;
   selected.finance = false;
+  for (const key of FINANCE_OPERATION_FEATURES) selected[key] = false;
   selected.payment_methods = false;
   return selected;
 }

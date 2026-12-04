@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { COMMERCIAL_FEATURES, SHOP_ADMIN_PERMISSION_GROUPS, effectiveCollaboratorFeatures, resolveShopFeatures, shopAllowsSpace } from "../src/lib/menus/types.ts";
+import { FINANCE_OPERATION_FEATURES, COMMERCIAL_FEATURES, SHOP_ADMIN_PERMISSION_GROUPS, effectiveCollaboratorFeatures, resolveShopFeatures, shopAllowsSpace } from "../src/lib/menus/types.ts";
 
 test("new stores default to no permissions while the legacy stock portal still works",()=>{
   assert.ok(Object.values(resolveShopFeatures({},true)).every(value=>!value));
@@ -71,4 +71,15 @@ test("commercial owner sessions use separate storage and preserve the legacy ses
 test("the administrative sections offer every commercial permission exactly once", () => {
   const displayed = SHOP_ADMIN_PERMISSION_GROUPS.flatMap(group => group.keys);
   assert.deepEqual([...displayed].sort(), [...COMMERCIAL_FEATURES].sort());
+});
+
+test("finance operation permissions retain older grants and respect explicit revocations", () => {
+  const previous = resolveShopFeatures({ finance: true }, true);
+  const restricted = resolveShopFeatures({ finance: true, finance_moves: false, finance_void: false }, true);
+  assert.ok(FINANCE_OPERATION_FEATURES.every(key => previous[key]));
+  assert.equal(restricted.finance, true);
+  assert.equal(restricted.finance_moves, false);
+  assert.equal(restricted.finance_void, false);
+  assert.equal(restricted.finance_debts, true);
+  assert.ok(FINANCE_OPERATION_FEATURES.every(key => !effectiveCollaboratorFeatures(previous, previous)[key]));
 });

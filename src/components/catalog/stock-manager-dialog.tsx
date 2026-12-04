@@ -197,6 +197,7 @@ export function StockManagerDialog({
   ownerToken,
   ownerFeatures,
   ownerNoticeTemplates = false,
+  demo = false,
   whatsappTemplate = "Hola {cliente}, aquí tienes tu entrega: {link}",
 }: {
   embedded?: boolean;
@@ -213,6 +214,7 @@ export function StockManagerDialog({
   ownerToken?: string;
   ownerFeatures?: FeatureMap;
   ownerNoticeTemplates?: boolean;
+  demo?: boolean;
   whatsappTemplate?: string;
 }) {
   const admin = !ownerToken;
@@ -1148,7 +1150,7 @@ export function StockManagerDialog({
                 <Button size="sm" variant="outline" onClick={() => void openHistory(toolsItem)}><History className="mr-1 size-3.5" />Ver historial</Button>
                 {admin&&can("stock_edit")&&!isContainer(toolsItem)&&<ReportAccountButton stockId={toolsItem.id}/>}
                 {["assigned","expiring","expired","review"].includes(toolsItem.status) && (toolsItem.clientName || toolsItem.deliveredOn) && can("stock_edit") ? <>
-                {!["Sin suscripción", "Baja anticipada"].includes(toolsItem.renewalStatus) && (ownerToken && ownerNoticeTemplates && validWhatsApp(toolsItem.clientWhatsapp) ? (
+                {!demo && !["Sin suscripción", "Baja anticipada"].includes(toolsItem.renewalStatus) && (ownerToken && ownerNoticeTemplates && validWhatsApp(toolsItem.clientWhatsapp) ? (
                   <WhatsAppNotice ownerToken={ownerToken} phone={toolsItem.clientWhatsapp}
                     client={toolsItem.clientName} service={toolsItem.platform} expiry={toolsItem.expiresOn}
                     daysLeft={daysUntil(toolsItem.expiresOn)} onMark={() => void setRenewalStatus(toolsItem, "Avisado")} />
@@ -1271,8 +1273,8 @@ export function StockManagerDialog({
               {can("stock_view_password") && deliveryResult.ficha ? <Button variant="outline" onClick={() => void copyValue("Ficha de entrega", deliveryResult.ficha)}>Copiar ficha de entrega</Button> : null}
               <Button variant="outline" onClick={() => void copyValue("Mensaje con link", deliveryResult.text.includes(deliveryResult.link) ? deliveryResult.text : deliveryResult.text + "\n" + deliveryResult.link)}>Copiar mensaje con link</Button>
               <Button variant="outline" onClick={() => void copyValue("Enlace de entrega", deliveryResult.link)}>🔗 Copiar enlace de entrega</Button>
-              <Button variant="outline" onClick={() => window.open("https://wa.me/" + deliveryResult.phone + "?text=" + encodeURIComponent(deliveryResult.text), "_blank", "noopener,noreferrer")}><MessageCircle className="mr-1 size-4" />Compartir por WhatsApp</Button>
-              {deliveryResult.password ? <Button variant="outline" onClick={() => window.open("https://wa.me/" + deliveryResult.phone + "?text=" + encodeURIComponent("Contraseña del documento protegido: " + deliveryResult.password), "_blank", "noopener,noreferrer")}>Enviar contraseña del documento por WhatsApp</Button> : null}
+              {!demo && <Button variant="outline" onClick={() => window.open("https://wa.me/" + deliveryResult.phone + "?text=" + encodeURIComponent(deliveryResult.text), "_blank", "noopener,noreferrer")}><MessageCircle className="mr-1 size-4" />Compartir por WhatsApp</Button>}
+              {!demo && deliveryResult.password ? <Button variant="outline" onClick={() => window.open("https://wa.me/" + deliveryResult.phone + "?text=" + encodeURIComponent("Contraseña del documento protegido: " + deliveryResult.password), "_blank", "noopener,noreferrer")}>Enviar contraseña del documento por WhatsApp</Button> : null}
               <Button variant="ghost" onClick={() => setDeliveryResult(null)}>Cerrar</Button>
             </div> : null}
           </DialogContent>

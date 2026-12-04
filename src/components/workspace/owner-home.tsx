@@ -6,10 +6,11 @@ import { SellerHome } from "./seller-home";
 import type { NavigationTarget } from "./seller-workspace";
 
 export function OwnerHome({
-  token, finance, onNavigate, onPlatform,
+  token, finance, financeMoves, onNavigate, onPlatform,
 }: {
   token: string;
   finance: boolean;
+  financeMoves: boolean;
   onNavigate: (section: NavigationTarget) => void;
   onPlatform: (platform: {key: string; platform: string}) => void;
 }) {
@@ -35,7 +36,8 @@ export function OwnerHome({
   }, [token, retry]);
 
   return <div className="space-y-4">
-    {finance && <QuickFinance ownerToken={token} openFinance={() => onNavigate("finance")} />}
+    {finance && (financeMoves ? <QuickFinance ownerToken={token} openFinance={() => onNavigate("finance")} />
+      : <Button size="sm" variant="outline" onClick={() => onNavigate("finance")}>Ver finanzas</Button>)}
     {error && <div className="seller-card space-y-2">
       <p className="text-sm text-destructive" role="alert">{error}</p>
       <Button type="button" variant="outline" size="sm" onClick={() => setRetry(n => n + 1)}>Reintentar</Button>

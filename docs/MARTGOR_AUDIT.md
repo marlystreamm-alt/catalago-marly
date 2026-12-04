@@ -16,6 +16,14 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 
 ## Continuidad entre cuentas de Work
 
+### Permisos de Finanzas y primeras protecciones de la piloto comercial
+
+- Finanzas de tiendas contratadas diferencia consultar, crear cuentas, registrar movimientos, anular, conciliar compras de Stock, guardar cortes manuales y administrar cuentas por cobrar/pagar. Cada escritura comprueba en servidor la sesión de propietario, el permiso base, el permiso específico y el ámbito del negocio. Se respetan los permisos anteriores de Finanzas cuando todavía no existe un valor específico y los nuevos controles se pueden desactivar por separado. Los colaboradores siguen sin acceso financiero. Cortes automáticos conservan su configuración separada.
+- En Contrataciones → Permisos, los grupos muestran contadores, conservan interruptores individuales y permiten activar o desactivar un grupo mediante un solo guardado. El inventario actual suma 22 controles administrativos en siete grupos. No se implementaron aún las 19 pestañas y 139 funciones solicitadas.
+- Se retiró la invitación a contratar del portal de clientes de tiendas contratadas. Se mantiene el control administrativo existente y la página pública en «Próximamente». Martgor Piloto no puede consultar o guardar instrucciones bancarias reales, incluso con el permiso previo. El cliente de la piloto no recibe esos datos ni WhatsApp de asistencia y Stock oculta abrir WhatsApp para avisos y entregas. La dirección de la piloto se conserva para que esta protección no desaparezca al editar su ficha. No se cambiaron cuentas ni se ocultó ningún registro de MA².
+- Pruebas locales: 40 dirigidas de tienda, sesiones, métodos y permisos, más dos de servidor que verifican las seis escrituras sin autorización y el bloqueo de instrucciones bancarias para la piloto sin afectar a otra tienda. No se usaron credenciales reales ni se insertaron datos.
+- Punto de reanudación: completar la protección de otros canales y el aislamiento de pedidos, cobros, garantías y reemplazos. Después registrar procedencia a nivel de fila, preparar carga con datos ficticios y probar el restablecimiento exclusivo de superadministración sin tocar el Stock y accesos previos. Queda la validación autenticada desde iPhone y el PR #119 de ficha de Stock sigue aparte.
+
 ### Contrataciones por tipo de servicio y demostración controlada
 
 - Publicación: PR #120, commit `4dbbb2e59700d034c3b63efdd99fe976693611a4`, Netlify `6b120c67d73abf0379050480` a las 18:42 del 3 de diciembre de 2026 (Monterrey). Vista previa aprobada y 218 pruebas automatizadas locales aprobadas. El PR no mostró ejecución de GitHub Actions antes de integrar. La compilación de Netlify y el despliegue activo se confirmaron. La configuración pública sigue deshabilitada. Falta revisar la ficha con acceso administrativo en iPhone.

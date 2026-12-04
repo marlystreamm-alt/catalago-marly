@@ -1,3 +1,4 @@
+import { isCommercialPilot } from "@/lib/menus/pilot";
 import { OwnerHome } from "@/components/workspace/owner-home";
 import { useOwnerTheme } from "@/hooks/use-owner-theme";
 import { ShopPaymentSettings } from "@/components/recharges/shop-payment-settings";
@@ -512,6 +513,7 @@ function OwnerPanel() {
   if(can("edit_business"))sections.push("appearance");
   if(can("catalog_manage") && (can("catalog_module")||can("menu_module")||can("directory_module")))sections.push("web-shops");
   const active=sections.includes(section)?section:"home";
+  const pilot = isCommercialPilot(data.business.slug);
   const shareUrl=typeof window==="undefined"?"":`${window.location.origin}/tienda/${encodeURIComponent(data.business.slug)}`;
   const navigateSummary = (target: NavigationTarget) => {
     const next = target === "expiry" || target === "combos" ? "inventory" : target;
@@ -519,7 +521,7 @@ function OwnerPanel() {
     setStockEntry({ tab: target === "expiry" ? "expiring" : "all" });
     setSection(next);
   };
-  const ownerStock=<StockManagerDialog ownerToken={token} ownerFeatures={data.features}
+  const ownerStock=<StockManagerDialog ownerToken={token} ownerFeatures={data.features} demo={pilot}
     key={data.business.id + ":" + stockEntry.tab + ":" + (stockEntry.platform?.key || "")}
     initialTab={stockEntry.tab} initialPlatform={stockEntry.platform}
     ownerNoticeTemplates={data.actorKind==="dueno"&&can("notices")} whatsappTemplate={data.business.whatsappTemplate} embedded/>;
@@ -975,7 +977,7 @@ function OwnerPanel() {
         {!commercial && data.actorKind === "dueno" && !data.mustChangePassword && data.business.slug !== "ma2" && can("finance") && (
           <details onToggle={event => setFinanceOpen(event.currentTarget.open)} className="rounded-3xl border bg-card p-4">
             <summary className="cursor-pointer font-semibold">Finanzas</summary>
-            {financeOpen && <div className="mt-3"><ShopFinancePanel token={token} /></div>}
+            {financeOpen && <div className="mt-3"><ShopFinancePanel token={token} features={data.features} /></div>}
           </details>
         )}
         {!commercial&&can("customer_portal") ? (
@@ -990,6 +992,7 @@ function OwnerPanel() {
             <StockManagerDialog
               ownerToken={token}
               ownerFeatures={data.features}
+              demo={pilot}
               ownerNoticeTemplates={data.actorKind === "dueno" && !data.mustChangePassword && data.business.slug !== "ma2"}
               whatsappTemplate={data.business.whatsappTemplate}
             />
@@ -1003,7 +1006,7 @@ function OwnerPanel() {
     shareUrl={shareUrl} showStoreLink={can("customer_portal")} name={data.business.name} appearance={data.business.appearance}
     dark={dark} onTheme={toggleTheme} onLogout={exit}>
     {active==="home"&&<div className="space-y-4">
-      <OwnerHome key={data.business.id} token={token} finance={sections.includes("finance")} onNavigate={navigateSummary}
+      <OwnerHome key={data.business.id} token={token} finance={sections.includes("finance")} financeMoves={can("finance_moves")} onNavigate={navigateSummary}
         onPlatform={platform => { setStockEntry({ tab: "available", platform }); setSection("inventory"); }} />
       {contract}
     </div>}
@@ -1014,7 +1017,7 @@ function OwnerPanel() {
       {can("customer_requests")&&<CustomerManager ownerToken={token} slug={data.business.slug} mode="requests"/>}
     </>}
     {active==="reports"&&<div className="space-y-3">{data.actorKind === "dueno" && <ReportVisualHelpEditor ownerToken={token} />}<CustomerManager ownerToken={token} slug={data.business.slug} mode="reports"/></div>}
-    {active==="finance"&&<ShopFinancePanel token={token}/>}
+    {active==="finance"&&<ShopFinancePanel token={token} features={data.features}/>}
     {active==="methods"&&<MethodsDialog key={data.business.id} ownerToken={token} businessName={data.business.name} embedded/>}
     {active==="documents"&&<ProtectedDeliveriesDialog ownerToken={token} embedded/>}
     {active==="settings"&&<>
@@ -1032,7 +1035,7 @@ function OwnerPanel() {
         <label className="seller-field">Domicilio<Input name="address" maxLength={160} defaultValue={data.business.address}/></label>
         <Button size="sm">Guardar datos</Button>
       </form>}
-      {can("payment_methods")&&data.actorKind==="dueno"&&<ShopPaymentSettings key={data.business.id} token={token}/>}
+      {!pilot&&can("payment_methods")&&data.actorKind==="dueno"&&<ShopPaymentSettings key={data.business.id} token={token}/>}
       {can("manage_team")&&data.actorKind==="dueno"&&<ShopTeam token={token} features={data.features}/>}
     </>}
     {active==="appearance"&&ownerAppearance}

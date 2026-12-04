@@ -1,3 +1,4 @@
+import { COMMERCIAL_PILOT_SLUG, isCommercialPilot } from "./pilot";
 /** Funciones de servidor del panel de clientes (protegidas con el código del administrador). */
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -151,9 +152,11 @@ export const menusSaveBusiness = createServerFn({ method: "POST" })
       if (error || !row) throw new Error(error?.message || "No se pudo crear la tienda.");
       return rowToBusiness(row);
     }
-    const {data:row,error} = await db.from("menu_businesses").update({
+    let save = db.from("menu_businesses").update({
       ...payload, ...(b.ownerEmail!==undefined ? {owner_email:b.ownerEmail} : {}),
-    }).eq("id",b.id).select("*").single();
+    }).eq("id",b.id);
+    if (!isCommercialPilot(payload.slug)) save = save.neq("slug", COMMERCIAL_PILOT_SLUG);
+    const {data:row,error} = await save.select("*").single();
     if (error || !row) throw new Error(error?.message || "No se pudo guardar la tienda.");
     return rowToBusiness(row);
   });
