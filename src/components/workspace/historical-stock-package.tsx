@@ -10,7 +10,6 @@ import { phoneNumber, type OpsRecord } from "@/lib/workspace/model";
 
 const newService = () => ({ key: crypto.randomUUID(), stockId: "", platform: "", kind: "complete" as "profile" | "complete",
   months: 1, expires: "", username: "", password: "", profileName: "", pin: "", gift: false });
-const field = "h-9 w-full min-w-0 rounded-xl border bg-card px-2 text-sm";
 
 export function HistoricalStockPackage({ clients, onDelivered }: { clients: OpsRecord[]; onDelivered?: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -87,12 +86,12 @@ export function HistoricalStockPackage({ clients, onDelivered }: { clients: OpsR
     } finally { setBusy(false); }
   }
 
-  return <section className="grid gap-2.5 rounded-xl border bg-card p-2.5">
+  return <section className="ma2-historical-package grid gap-2.5 rounded-xl border bg-card p-2.5">
     <h3 className="text-base font-bold">Registrar paquete ya entregado</h3>
     <form id="historical-package" className="grid gap-2.5" autoComplete="off" onSubmit={submit}>
       <Input className="rounded-full" aria-label="Nombre del paquete" placeholder="Nombre del paquete" required minLength={2} maxLength={140} value={name} onChange={event => setName(event.target.value)} />
       <div className="grid grid-cols-[minmax(0,7fr)_minmax(0,3fr)] items-center gap-2">
-        <select className={field + " rounded-full"} required aria-label="Seleccionar cliente" value={clientId} onChange={event => selectClient(event.target.value)}>
+        <select className="rounded-full" required aria-label="Seleccionar cliente" value={clientId} onChange={event => selectClient(event.target.value)}>
           <option value="">Seleccionar cliente</option>
           {allClients.map(client => <option key={client.id} value={client.id}>{client.title} · {phoneNumber(client.data.whatsapp || "").slice(-10)}</option>)}
         </select>
@@ -117,16 +116,25 @@ export function HistoricalStockPackage({ clients, onDelivered }: { clients: OpsR
             <Package className="size-4 shrink-0 text-primary" /><span className="min-w-0 flex-1">{row.platform || "Plataforma " + (index + 1)}{row.gift ? " 🎁" : ""}</span><ChevronDown className="size-4 shrink-0 group-open:rotate-180" />
           </summary>
           <div className="grid grid-cols-2 gap-2 px-2.5 pb-2.5 text-xs">
-            <label className="col-span-2 grid min-w-0 gap-1">Cuenta existente<select className={field} value={row.stockId} onChange={event => {
-              const choice = choices.find(candidate => candidate.id === event.target.value);
-              update(index, choice ? { stockId: choice.id, platform: choice.platform, kind: choice.kind,
-                months: choice.months, expires: choice.expires || "", username: choice.username, profileName: choice.profileName, password: "", pin: "" }
-                : { stockId: "" });
-            }}><option value="">Capturar cuenta</option>{choices.filter(choice => choice.id === row.stockId || !services.some(service => service.stockId === choice.id))
-              .map(choice => <option key={choice.id} value={choice.id}>{choice.platform} · {choice.profileName || choice.username} · {choice.existing ? "Ya entregada" : "Disponible"}</option>)}</select></label>
-            {choiceError && <p role="status" className="col-span-2">{choiceError}</p>}
+            <details className="group/reuse col-span-2 min-w-0">
+              <summary className="flex min-h-8 cursor-pointer list-none items-center gap-1.5 font-medium text-primary [&::-webkit-details-marker]:hidden">
+                <ChevronDown className="size-3.5 shrink-0 group-open/reuse:rotate-180" aria-hidden="true" />
+                {row.stockId ? "Cuenta existente" : "Reutilizar cuenta existente"}
+              </summary>
+              <select aria-label="Cuenta existente" value={row.stockId} onChange={event => {
+                const choice = choices.find(candidate => candidate.id === event.target.value);
+                update(index, choice ? { stockId: choice.id, platform: choice.platform, kind: choice.kind,
+                  months: choice.months, expires: choice.expires || "", username: choice.username, profileName: choice.profileName, password: "", pin: "" }
+                  : { stockId: "" });
+              }}>
+                <option value="">Capturar cuenta</option>
+                {choices.filter(choice => choice.id === row.stockId || !services.some(service => service.stockId === choice.id))
+                  .map(choice => <option key={choice.id} value={choice.id}>{choice.platform} · {choice.profileName || choice.username} · {choice.existing ? "Ya entregada" : "Disponible"}</option>)}
+              </select>
+              {choiceError && <p role="status" className="mt-1">{choiceError}</p>}
+            </details>
             <label className="grid min-w-0 gap-1">Plataforma<Input value={row.platform} onChange={event => update(index, { platform: event.target.value })} readOnly={Boolean(row.stockId)} maxLength={100} /></label>
-            <label className="grid min-w-0 gap-1">Tipo de servicio<select className={field} value={row.kind} disabled={Boolean(row.stockId)} onChange={event => update(index, { kind: event.target.value === "profile" ? "profile" : "complete" })}>
+            <label className="grid min-w-0 gap-1">Tipo de servicio<select className="ma2-historical-service-kind" value={row.kind} disabled={Boolean(row.stockId)} onChange={event => update(index, { kind: event.target.value === "profile" ? "profile" : "complete" })}>
               <option value="complete">Completa</option><option value="profile">Perfil</option>
             </select></label>
             {!row.stockId && <>

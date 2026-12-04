@@ -687,3 +687,7 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 Las tres referencias definitivas y sus instrucciones están en [Correcciones aprobadas](MA2_CORRECCIONES_APROBADAS.md#combos).
 Los paquetes históricos admiten cuentas reutilizadas, perfiles, completas y obsequios. La transacción conserva las ventas anteriores y registra únicamente la diferencia cuando ya existe un importe vinculado. Los pedidos de catálogo conservan su ID de origen y pasan a atendidos al confirmar la entrega.
 La consulta de producción en solo lectura no encontró pedidos históricos identificados como combos pendientes. Los pedidos que estén únicamente en WhatsApp quedan fuera de esa consulta.
+
+### Captura directa en paquetes ya entregados
+
+Marla confirmó el funcionamiento de Combos del PR #135 en Safari de iPhone. La corrección de seguimiento se limita a Inventario → Combos → Registrar paquete ya entregado. Cada plataforma abre con sus campos manuales disponibles en dos columnas. Reutilizar cuenta existente despliega la selección cuando se necesita. La altura y el relleno de los selectores y las fechas se ajustan en este formulario para que «Perfil» y «Completa» se lean completos.

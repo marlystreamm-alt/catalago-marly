@@ -320,6 +320,27 @@ body.seller-mode { --primary:oklch(.60 .105 216); --primary-foreground:oklch(1 0
 .seller-field>span { font-weight:700; }
 .seller-app input:not([type="range"]):not([type="checkbox"]),.seller-app textarea,.seller-app select,body.seller-mode [role="dialog"] input:not([type="range"]):not([type="checkbox"]),body.seller-mode [role="dialog"] textarea,body.seller-mode [role="dialog"] select { background:color-mix(in oklch,var(--primary) 6%,var(--card)); border-color:color-mix(in oklch,var(--border) 75%,transparent); border-radius:9px; }
 .seller-app select,body.seller-mode [role="dialog"] select { width:100%; padding:10px 12px; border:1px solid var(--border); min-width:0; }
+/* A fixed select height needs its own padding inside seller forms, especially in iOS Safari. */
+.ma2-historical-package select,
+.ma2-historical-package input:not([type="checkbox"]) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 2.5rem;
+  padding: 0 .5rem;
+  font-size: 1rem;
+  line-height: 1.25;
+}
+.ma2-historical-package .ma2-historical-service-kind {
+  text-align: center;
+  text-align-last: center;
+}
+.ma2-historical-package input[type="date"]::-webkit-date-and-time-value {
+  min-width: 0;
+  margin: 0;
+  text-align: left;
+}
 .seller-form-grid { display:grid; gap:14px; grid-template-columns:repeat(2,minmax(0,1fr)); }
 .seller-empty { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:8px; text-align:center; padding:20px 14px; background:var(--card); border:1px solid var(--border); border-radius:12px; }
 .seller-empty>span { font-size:20px; line-height:1.2; }
