@@ -14,6 +14,10 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 5. **Preservar el trabajo concurrente.** Conservar los cambios, commits y ramas de ambas cuentas. Evitar restauraciones, sobrescrituras y reescrituras de historial como forma de sincronización. Volver a comprobar la punta remota y los archivos afectados antes de integrar o publicar. Si aparece un avance nuevo, incorporarlo conservando el historial y adaptar el trabajo pendiente a esa versión.
 6. **Guardar el punto de reanudación.** Actualizar este archivo en GitHub con los commits, ramas o PR, el despliegue real, las pruebas, los bloqueos y el próximo paso concreto. Mantener la continuidad incluso si un pendiente queda bloqueado y avanzar con los demás trabajos autorizados. Usar los recursos existentes, sin contratar servicios, comprar créditos ni generar gastos adicionales.
 
+## Referencias y correcciones aprobadas de MA²
+
+Las instrucciones confirmadas y las imágenes definitivas están en [Correcciones aprobadas de Mi Tienda MA²](MA2_CORRECCIONES_APROBADAS.md).
+
 ## Continuidad entre cuentas de Work
 
 ### Corrección urgente de Vigencias de MA²

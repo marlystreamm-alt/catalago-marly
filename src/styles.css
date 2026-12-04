@@ -638,3 +638,45 @@ body.ma2-appearance-active [role="dialog"],body.ma2-appearance-active [role="lis
     font-size: 16px;
   }
 }
+
+.ma2-stock-actions {
+  background: color-mix(in srgb, var(--color-secondary) 42%, var(--color-card));
+}
+.ma2-stock-summary {
+  display: grid;
+  align-content: center;
+  gap: .25rem;
+  min-width: 0;
+  padding: .55rem .3rem;
+  border-radius: .75rem;
+  background: var(--color-card);
+  font-size: .75rem;
+  line-height: 1.2;
+}
+.ma2-stock-summary strong {
+  font-size: .875rem;
+}
+.ma2-stock-cost {
+  background: color-mix(in srgb, #7ed9e5 40%, var(--color-card));
+}
+.ma2-stock-price {
+  background: color-mix(in srgb, #c8adeb 35%, var(--color-card));
+}
+.ma2-stock-profit {
+  background: color-mix(in srgb, #9ae4b2 38%, var(--color-card));
+}
+.ma2-stock-action-grid > button {
+  min-width: 0;
+  height: auto;
+  min-height: 3.5rem;
+  padding: .35rem .1rem;
+  flex-direction: column;
+  gap: .2rem;
+  white-space: normal;
+  text-align: center;
+  font-size: clamp(.625rem, 2.6vw, .875rem);
+  line-height: 1.1;
+}
+.ma2-stock-action-grid > button svg {
+  color: var(--color-primary);
+}

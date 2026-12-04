@@ -406,6 +406,7 @@ export function SellerWorkspace() {
   const [stockPlatformFilter, setStockPlatformFilter] = useState<{ key: string; platform: string } | null>(null);
   const [assignClient, setAssignClient] = useState<OpsRecord | null>(null);
   const [addStock, setAddStock] = useState(false);
+  const [addStockInLots, setAddStockInLots] = useState(false);
   const [walletClient, setWalletClient] = useState("");
   const [design, setDesign] = useState(normalizeAppearance({}));
   const [savedDesign,setSavedDesign]=useState(normalizeAppearance({}));
@@ -448,13 +449,13 @@ export function SellerWorkspace() {
     setInventoryView(s==="expiry"?"deliveries":s==="combos"?"combos":"stock");
     setTab(s==="expiry"?"delivered":"main");
     setSelectedOrderId(null);
-    setAddStock(false);
+    setAddStock(false);setAddStockInLots(false);
     setAssignClient(null);
     setStockPlatformFilter(null);
     window.scrollTo({ top: 0, behavior: "instant" });
   };
   const changeInventoryView=(view:typeof inventoryView)=>{
-    setInventoryView(view);setTab("main");setSelectedOrderId(null);setAssignClient(null);setStockPlatformFilter(null);setAddStock(false);
+    setInventoryView(view);setTab("main");setSelectedOrderId(null);setAssignClient(null);setStockPlatformFilter(null);setAddStock(false);setAddStockInLots(false);
   };
   const assign = (id: string) => { const client = records.find(r => r.id === id && r.module === "clients" && r.status === "active"); if (!client) return toast.error("El cliente no está disponible. Actualiza clientes e inténtalo de nuevo."); navigate("inventory"); setAssignClient(client); };
   const resource = (module: Module,subset=records) => (
@@ -515,13 +516,20 @@ export function SellerWorkspace() {
       : orderPanel;
   else if (section === "inventory") content = <div className="space-y-3"><div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Inventario">{([['stock','Stock'],['deliveries','Entregas y vigencias']] as const).map(([key,label])=>{const Icon={stock:Boxes,deliveries:PackageCheck}[key];const active=inventoryView===key||(key==="stock"&&inventoryView==="combos");return <Button type="button" key={key} variant={active?"default":"outline"} className="h-auto min-h-14 min-w-0 flex-col gap-1 rounded-xl px-1 py-2 text-xs font-semibold sm:flex-row sm:text-sm" aria-pressed={active} onClick={()=>changeInventoryView(key)}><Icon className="size-4 shrink-0" aria-hidden="true"/>{label}</Button>;})}</div>
       {inventoryView==="stock"&&<>
-      <StockManagerDialog key={assignClient?.id || stockPlatformFilter?.key || String(addStock)} embedded compact initialPlatform={stockPlatformFilter} autoAdd={addStock} initialTab="available" onShowClosed={()=>changeInventoryView("closed")} onReplacement={()=>{setSelectedSupportId("");navigate("reports");}} onDelivered={()=>{changeInventoryView("deliveries");void load();}} onValidityChanged={()=>void load()} initialClient={assignClient ? {id:assignClient.id,name:assignClient.title,whatsapp:assignClient.data.whatsapp || "",email:assignClient.data.email||"",clientReference:assignClient.clientReference} : undefined} />
+      <StockManagerDialog key={assignClient?.id || stockPlatformFilter?.key || String(addStock)} embedded compact initialPlatform={stockPlatformFilter} autoAdd={addStock} startInLots={addStockInLots} onCombos={()=>changeInventoryView("combos")} initialTab="available" onShowClosed={()=>changeInventoryView("closed")} onReplacement={()=>{setSelectedSupportId("");navigate("reports");}} onDelivered={()=>{changeInventoryView("deliveries");void load();}} onValidityChanged={()=>void load()} initialClient={assignClient ? {id:assignClient.id,name:assignClient.title,whatsapp:assignClient.data.whatsapp || "",email:assignClient.data.email||"",clientReference:assignClient.clientReference} : undefined} />
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="sm" onClick={()=>changeInventoryView("combos")}><Layers className="mr-1 size-4"/>Combos</Button>
         <Button variant="outline" size="sm" onClick={()=>navigate("shop")}>Productos y precios</Button>
       </div>
       </>}
-      {inventoryView==="combos"?<StockComboPlanner records={records} onDelivered={()=>{changeInventoryView("deliveries");void load();}}/>:inventoryView==="deliveries"?deliveryHistory:inventoryView!=="stock"&&inventoryHistory(inventoryView)}
+      {inventoryView==="combos"?<>
+        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Modalidad">
+          <Button type="button" size="sm" variant="outline" onClick={() => { changeInventoryView("stock"); setAddStock(true); }}>Individual</Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => { changeInventoryView("stock"); setAddStock(true); setAddStockInLots(true); }}>Lotes</Button>
+          <Button type="button" size="sm" aria-pressed>Combos</Button>
+        </div>
+        <StockComboPlanner records={records} onDelivered={()=>{changeInventoryView("deliveries");void load();}}/>
+      </>:inventoryView==="deliveries"?deliveryHistory:inventoryView!=="stock"&&inventoryHistory(inventoryView)}
     </div>;
   else if (section === "pos") content = <Suspense fallback={<p role="status">Cargando Caja…</p>}><PosPanel /></Suspense>;
   else if (section === "calculator") content = <Suspense fallback={<p role="status">Cargando calculadora…</p>}><CostCalculator /></Suspense>;

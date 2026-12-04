@@ -22,7 +22,7 @@ test("inventory combines manual entries and stock without a separate history and
   assert.match(workspace,/\['stock','Stock'\],\['deliveries','Entregas y vigencias'\]/);
   assert.match(workspace,/grid grid-cols-2 gap-1\.5/);
   assert.match(workspace,/onClick=\{\(\)=>changeInventoryView\("combos"\)\}/);
-  assert.match(workspace,/inventoryView==="combos"\?<StockComboPlanner/);
+  assert.match(workspace,/inventoryView==="combos"\?<\>[\s\S]*?aria-label="Modalidad"[\s\S]*?>Individual<\/Button>[\s\S]*?>Lotes<\/Button>[\s\S]*?>Combos<\/Button>[\s\S]*?<StockComboPlanner/);
   assert.match(insights,/!representedManual.has\(record.id\)/);
   assert.match(insights,/compareDeliveries\(a, b, deliveryOrder\)/);
   assert.match(insights,/setDeliveryOrder\] = useState<"oldest" \| "newest">\(newestDeliveryFirst\)/);
