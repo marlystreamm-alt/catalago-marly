@@ -22,8 +22,24 @@ export function isAppearancePalette(value: unknown): value is AppearancePalette 
   return typeof value === "string" && Object.hasOwn(APPEARANCE_PALETTES, value);
 }
 
+export const DEFAULT_MA2_COLORS = {
+  background: "#CBF3F7",
+  secondary: "#ECE1FA",
+  primary: "#0095A7",
+  card: "#FFFFFF",
+  text: "#242237",
+  positive: "#16A34A",
+  warning: "#C93342",
+} as const;
+export type AppearanceColor = keyof typeof DEFAULT_MA2_COLORS;
+export type AppearanceColors = Partial<Record<AppearanceColor, string>>;
+export function isAppearanceHex(value: unknown): value is string {
+  return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
+}
+
 export type Appearance = {
   palette?: AppearancePalette;
+  colors?: AppearanceColors;
   coverImage: string;
   logoImage: string;
   cardImage: string;
@@ -55,7 +71,13 @@ export function normalizeAppearance(raw: unknown): Appearance {
     typeof v === "number" && Number.isFinite(v)
       ? Math.min(100, Math.max(0, v))
       : d;
+  const colors = Object.fromEntries(Object.keys(DEFAULT_MA2_COLORS).flatMap(key => {
+    const field = key as AppearanceColor;
+    const value = a.colors?.[field];
+    return isAppearanceHex(value) ? [[field, value.toUpperCase()]] : [];
+  })) as AppearanceColors;
   return {
+    ...(Object.keys(colors).length ? { colors } : {}),
     palette: isAppearancePalette(a.palette) ? a.palette : "ma2",
     coverImage: safeAppearanceImage(a.coverImage),
     logoImage: safeAppearanceImage(a.logoImage),
@@ -71,11 +93,19 @@ export function normalizeAppearance(raw: unknown): Appearance {
 export function appearanceStyle(raw: unknown): CSSProperties {
   const a = normalizeAppearance(raw);
   const palette = APPEARANCE_PALETTES[a.palette ?? "ma2"];
+  const colors = a.colors;
   return {
-    "--ma2-accent": palette.accent,
-    "--ma2-accent-light": palette.highlight,
-    "--ma2-wash-one": palette.background[0],
-    "--ma2-wash-two": palette.background[1],
+    "--ma2-accent": colors?.primary || palette.accent,
+    "--ma2-accent-light": colors?.primary ? `color-mix(in oklch, ${colors.primary} 72%, white)` : palette.highlight,
+    "--ma2-wash-one": colors?.background || palette.background[0],
+    "--ma2-wash-two": colors?.secondary || palette.background[1],
+    ...(colors ? {
+      "--ma2-solid-bg": colors.background || palette.background[0],
+      "--ma2-solid-card": colors.card,
+      "--ma2-solid-text": colors.text,
+      "--ma2-positive": colors.positive,
+      "--ma2-warning": colors.warning,
+    } : {}),
     "--ma2-card-opacity": `${a.cardOpacity}%`,
     "--ma2-decoration-opacity": a.imageOpacity / 100,
     "--ma2-card-image": a.cardImage ? `url("${a.cardImage}")` : "none",

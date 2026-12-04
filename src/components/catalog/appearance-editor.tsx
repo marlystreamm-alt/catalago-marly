@@ -1,3 +1,4 @@
+import { MA2AppearanceColors } from "./ma2-appearance-colors";
 import { BusinessCover } from "./business-cover";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -29,11 +30,13 @@ export function AppearanceEditor({
   onChange,
   ownerToken,
   onBusyChange,
+  ma2Colors = false,
 }: {
   value?: Partial<Appearance>;
   onChange: (value: Appearance) => void;
   ownerToken?: string;
   onBusyChange?: (busy: boolean) => void;
+  ma2Colors?: boolean;
 }) {
   const a = normalizeAppearance(value);
   const [busy, setBusy] = useState("");
@@ -46,13 +49,14 @@ export function AppearanceEditor({
   };
   return (
     <div className="space-y-4 rounded-2xl border p-3">
+      {ma2Colors && <MA2AppearanceColors appearance={a} onChange={patch} />}
       <div>
         <h3 className="text-sm font-semibold">Portada y diseño de temporada</h3>
         <p className="mt-1 text-xs text-muted-foreground">
           Los cambios se aplican a este negocio, su ingreso y el panel de compradores.
         </p>
       </div>
-      <div>
+      {!ma2Colors && <div>
         <Label htmlFor={`${id}-palette`}>Paleta de colores</Label>
         <Select value={a.palette ?? "ma2"} onValueChange={(palette) => {
           if (isAppearancePalette(palette)) patch({ palette });
@@ -73,7 +77,7 @@ export function AppearanceEditor({
             ))}
           </SelectContent>
         </Select>
-      </div>
+      </div>}
       <div className="grid gap-3 sm:grid-cols-2">
         {(
           [
@@ -206,7 +210,7 @@ export function AppearanceEditor({
           onChange={(e) => patch({ imageOpacity: Number(e.target.value) })}
         />
       </div>
-      <div
+      {!ma2Colors && <div
         className="ma2-palette-preview rounded-xl border p-3"
         style={appearanceStyle(a)}
         data-season={a.season}
@@ -219,7 +223,7 @@ export function AppearanceEditor({
           </p>
           <Button type="button" className="mt-3">Vista previa de botón</Button>
         </div>
-      </div>
+      </div>}
       <Button
         variant="outline"
         type="button"

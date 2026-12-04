@@ -680,7 +680,7 @@ body.ma2-appearance-active [role="dialog"],body.ma2-appearance-active [role="lis
   background: color-mix(in srgb, #c8adeb 35%, var(--color-card));
 }
 .ma2-stock-profit {
-  background: color-mix(in srgb, #9ae4b2 38%, var(--color-card));
+  background: color-mix(in srgb, var(--ma2-positive, #9ae4b2) 25%, var(--color-card));
 }
 .ma2-stock-action-grid > button {
   min-width: 0;
@@ -720,4 +720,44 @@ body.ma2-appearance-active [role="dialog"],body.ma2-appearance-active [role="lis
 }
 @media (max-width: 480px) {
   .ma2-replacement-sources > button { flex-direction: column; }
+}
+
+:is(.seller-app.ma2-unified, .ma2-palette-preview)[style*="--ma2-solid-bg"] {
+  --card: var(--ma2-solid-card, #ffffff);
+  background-color: var(--ma2-solid-bg);
+  background-image: none;
+  --secondary: var(--ma2-wash-two);
+  --foreground: var(--ma2-solid-text, #242237);
+  --card-foreground: var(--foreground);
+  --destructive: var(--ma2-warning, #c93342);
+}
+.dark :is(.seller-app.ma2-unified, .ma2-palette-preview)[style*="--ma2-solid-bg"] {
+  background-color: color-mix(in oklch, var(--ma2-solid-bg) 18%, var(--background));
+  --secondary: color-mix(in oklch, var(--ma2-wash-two) 25%, var(--background));
+  --card: color-mix(in oklch, var(--ma2-solid-card, #ffffff) 12%, var(--background));
+  --foreground: color-mix(in oklch, var(--ma2-solid-text, #242237) 20%, white);
+}
+body.ma2-appearance-active[style*="--ma2-solid-bg"] :is([role="dialog"], [role="listbox"]) {
+  --card: var(--ma2-solid-card, #ffffff);
+  --secondary: var(--ma2-wash-two);
+  --foreground: var(--ma2-solid-text, #242237);
+  --card-foreground: var(--foreground);
+  --destructive: var(--ma2-warning, #c93342);
+}
+.dark body.ma2-appearance-active[style*="--ma2-solid-bg"] :is([role="dialog"], [role="listbox"]) {
+  --secondary: color-mix(in oklch, var(--ma2-wash-two) 25%, var(--background));
+  --card: color-mix(in oklch, var(--ma2-solid-card, #ffffff) 12%, var(--background));
+  --foreground: color-mix(in oklch, var(--ma2-solid-text, #242237) 20%, white);
+}
+.ma2-preview-positive {
+  color: color-mix(in oklch, var(--ma2-positive, #16a34a) 65%, var(--foreground));
+  background: color-mix(in oklch, var(--ma2-positive, #16a34a) 18%, var(--card));
+}
+[data-ma2-preview-theme="light"] .ma2-palette-preview[style*="--ma2-solid-bg"] {
+  background-color: var(--ma2-solid-bg);
+  --primary: var(--ma2-accent);
+  --primary-foreground: #ffffff;
+  --secondary: var(--ma2-wash-two);
+  --card: var(--ma2-solid-card, #ffffff);
+  --foreground: var(--ma2-solid-text, #242237);
 }
