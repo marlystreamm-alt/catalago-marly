@@ -1,3 +1,4 @@
+import { isCommercialPilot } from "@/lib/menus/pilot";
 import type { ReactNode } from "react";
 import { businessToday, expiresAfterMonths } from "@/lib/stock/duration";
 import { customerBusinessPath, ownerBusinessPath, publicBusinessPath } from "@/lib/menus/links";
@@ -242,12 +243,13 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
     }
   };
 
-  const toggleFeature = async (business: MenuBusiness, key: FeatureKey, value: boolean) => {
+  const setPermissions = async (business: MenuBusiness, keys: readonly FeatureKey[], value: boolean) => {
     if (featureSavePending.current) return;
     featureSavePending.current = true;
     setSavingFeatures(true);
     try {
-      const features = { ...business.features, [key]: value };
+      const features = { ...business.features };
+      for (const key of keys) features[key] = value;
       const saved = await menusSetFeatures({ data: { code, id: business.id, features } });
       setBusinesses((prev) => prev.map((b) => b.id === saved.id ? { ...b, features: saved.features } : b));
     } catch (e) {
@@ -416,10 +418,20 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
   const permissionSwitch = (key: FeatureKey) => business && (
     <label key={key} className="flex items-center gap-2 text-sm">
       <Switch checked={business.features[key]} disabled={savingFeatures}
-        onCheckedChange={value => void toggleFeature(business, key, value)}
+        onCheckedChange={value => void setPermissions(business, [key], value)}
         aria-label={FEATURE_LABELS[key]} />
       <span className="min-w-0 flex-1">{FEATURE_LABELS[key]}</span>
     </label>
+  );
+  const permissionCount = (keys: readonly FeatureKey[]) => business
+    ? keys.filter(key => business.features[key]).length : 0;
+  const groupPermissionActions = (keys: readonly FeatureKey[]) => business && (
+    <div className="col-span-full flex flex-wrap gap-2">
+      <Button type="button" size="sm" variant="outline" disabled={savingFeatures || permissionCount(keys) === keys.length}
+        onClick={() => void setPermissions(business, keys, true)}>Activar todos</Button>
+      <Button type="button" size="sm" variant="outline" disabled={savingFeatures || permissionCount(keys) === 0}
+        onClick={() => void setPermissions(business, keys, false)}>Desactivar todos</Button>
+    </div>
   );
   const updateBusiness = (saved: MenuBusiness) =>
     setBusinesses(prev => prev.map(item => item.id === saved.id ? saved : item));
@@ -848,21 +860,24 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
             <ContractCard id="shop-permissions" title="Permisos" icon={ShieldCheck}>
               {permissionSections.map(({ title, keys }) => (
                 <details className="seller-disclosure" key={title}>
-                  <summary>{title}</summary>
+                  <summary>{title}<Badge variant="secondary">{permissionCount(keys)}/{keys.length}</Badge></summary>
                   <div className="seller-disclosure-body grid gap-2 sm:grid-cols-2">
+                    {groupPermissionActions(keys)}
                     {keys.map(permissionSwitch)}
                   </div>
                 </details>
               ))}
               {(business.serviceKind === "store" || business.serviceKind == null) && (
                 <details className="seller-disclosure">
-                  <summary>Permisos administrativos</summary>
+                  <summary>Permisos administrativos<Badge variant="secondary">{permissionCount(COMMERCIAL_FEATURES)}/{COMMERCIAL_FEATURES.length}</Badge></summary>
                   <div className="seller-disclosure-body space-y-2">
+                    {groupPermissionActions(COMMERCIAL_FEATURES)}
                     {SHOP_ADMIN_PERMISSION_GROUPS.map(({ title, keys }) => (
                       <details className="seller-disclosure" key={title}>
-                        <summary>{title}</summary>
+                        <summary>{title}<Badge variant="secondary">{permissionCount(keys)}/{keys.length}</Badge></summary>
                         <div className="seller-disclosure-body grid gap-2 sm:grid-cols-2">
-                          {keys.map(permissionSwitch)}
+                          {groupPermissionActions(keys)}
+                    {keys.map(permissionSwitch)}
                         </div>
                       </details>
                     ))}
@@ -1144,6 +1159,7 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                 <Label htmlFor="biz-slug">Enlace público</Label>
                 <Input
                   id="biz-slug"
+                  readOnly={isCommercialPilot(business.slug)}
                   value={business.slug}
                   placeholder="tacos-don-beto"
                   onChange={(e) =>

@@ -1,3 +1,4 @@
+import { isCommercialPilot } from "@/lib/menus/pilot";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { bankTransferDetails } from "./settings";
@@ -10,6 +11,7 @@ async function paymentShop(token: string) {
   if (kind !== "dueno" || business.serviceKind !== "store" || !business.features.payment_methods) {
     throw new Error("Los métodos de pago requieren permiso de la administración.");
   }
+  if (isCommercialPilot(business.slug)) throw new Error("Martgor Piloto utiliza únicamente abonos de demostración.");
   return business.id;
 }
 
