@@ -21,17 +21,21 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 - PR #119, commit de publicación `739611478aa1ac295c8e643af63efc44b50a3429`, despliegue de producción de Netlify `6b123aefd489bff07ea1edf5`, activo desde las 22:01 del 3 de diciembre de 2026 (Monterrey). Ruta: Inventario → Stock → Agregar stock.
 - Sesión administrativa en la vista previa: seleccionar Disney Premium y cambiar a tres meses conservó el plan y recalculó la vigencia del proveedor desde la fecha de compra en Monterrey. También se comprobaron la sección Ajustar fechas, el costo explícito de $0.00 y el indicador «Se calcula al entregar». Se capturó la ficha real en Chrome. No se guardaron datos ni se ejecutaron movimientos. Queda revisar la distribución en Safari de iPhone.
 
+### Entrega por venta de MA² publicada
+
+- PR #122, commit `ff505fbfb9e368bc4a567aba59fd047378a8521f`, despliegue `6b123d3886001d5d572025d3`, activo desde las 22:11 del 3 de diciembre de 2026 (Monterrey). En Inventario → Stock → Perfiles disponibles → Asignar, la sesión administrativa de la vista previa mostró los datos de Stock, fechas del servicio, importe de prueba y opción Transferencia.
+- Se capturó la forma de pago en pantalla y se cerró la ficha sin confirmar una venta. En Finanzas → Deudas → Ventas y cobros de Stock, el método indicado se muestra junto al folio y la conciliación conserva los movimientos existentes. Queda la comprobación en Safari de iPhone.
+
 ### Cambios de MA² en revisión
 
 Los PR de este bloque permanecen en revisión. Falta comparar sus fichas en Safari de iPhone con sesión de MA² y capturar el resultado real. Revisar solo lectura, sin guardar inventario, registrar cobros, enviar reportes reales ni ejecutar reemplazos.
 
 | PR y commit | Comprobación |
 | --- | --- |
-| #122 `29f7cfb` | Inventario → Stock → Disponible → Opciones → Asignar a cliente. La forma de pago queda en el folio de la venta. Nueve pruebas dirigidas aprobadas. |
 | #123 `998c85f` | Soporte → Reportes de inventario → Cliente → Reemplazar. Tres pruebas dirigidas del proveedor aprobadas. |
 | #124 `a47d855` | Inventario → Entregas y vigencias y portal → Mis compras → Ver acceso y guía. Cinco pruebas dirigidas aprobadas. |
 | #125 `9122a7b` | Portal → Reportes / Mis reportes y Soporte → Reportes de inventario. 32 pruebas dirigidas aprobadas. |
-| #126 `cde8126` | Proveedores → Garantías y saldo a favor y portal → Mis compras → Ver acceso y guía. Netflix y doce guías adicionales. |
+| #126 `2b4f664` | Proveedores → Garantías y saldo a favor y portal → Mis compras → Ver acceso y guía. Netflix y 19 guías adicionales. |
 
 Se comprobó la compilación JSX de los componentes integrados en local y la coexistencia de las ramas. Quedan la comprobación visual y la publicación de estos PR, el flujo de vinculación del cobro desde la entrega y las guías de las plataformas restantes. El registro y la conciliación existentes se conservan.
 
@@ -647,4 +651,4 @@ Queda pendiente inspeccionar visualmente, en escritorio y móvil, los flujos de 
 
 - Inventario → Stock → Disponible → Opciones → Asignar a cliente. En ventas externas con importe positivo se puede indicar transferencia, efectivo, tarjeta u otro método. El servidor valida y guarda el dato en el mismo folio cifrado que la entrega. Una venta que parte de un pedido conserva su cobro original.
 - Finanzas → Deudas → Ventas y cobros de Stock muestra la forma indicada junto al folio. Indicar la forma de pago no crea ni vincula un ingreso. Los cobros recibidos siguen conciliándose con el movimiento existente y su referencia. Los folios históricos sin forma capturada siguen disponibles.
-- Nueve pruebas dirigidas de entrega y cobros y compilación de producción. Pendiente la revisión visual del PR en el navegador y la publicación. Pruebas sin escrituras de producción.
+- Nueve pruebas dirigidas de entrega y cobros, compilación de producción y verificación visual autenticada en la vista previa. Pruebas sin escrituras de producción.
