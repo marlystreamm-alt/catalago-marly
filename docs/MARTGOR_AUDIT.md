@@ -31,6 +31,12 @@ Orden activo de MA²: Agregar Stock (#119), Entrega por venta, Entrega por reemp
 - Pruebas locales: 40 dirigidas de tienda, sesiones, métodos y permisos, más dos de servidor que verifican las seis escrituras sin autorización y el bloqueo de instrucciones bancarias para la piloto sin afectar a otra tienda. No se usaron credenciales reales ni se insertaron datos.
 - Punto de reanudación: completar la protección de otros canales y el aislamiento de pedidos, cobros, garantías y reemplazos. Después registrar procedencia a nivel de fila, preparar carga con datos ficticios y probar el restablecimiento exclusivo de superadministración sin tocar el Stock y accesos previos. Queda la validación autenticada desde iPhone y el PR #119 de ficha de Stock sigue aparte.
 
+### MA²: ficha administrativa de entrega y ficha del cliente
+
+- Rama `feat/ma2-fichas-entregadas`. Inventario → Entregas y vigencias: en las entregas de Stock, agrupa copiar ficha, WhatsApp y documento disponible, renovación, reporte y edición, más costos, proveedor, credenciales e historial administrativo. Mantiene las acciones de vigencia existentes y toma los datos del registro mostrado.
+- Portal del cliente → Mis compras → Ver acceso y guía: muestra credenciales autorizadas, enlace, fechas, instrucciones y condiciones desplegables. Añade «Copiar ficha» y conserva «Reportar falla». No cambia el acceso a los datos protegidos. La ficha se aplica a las compras web entregadas que ya tienen este acceso.
+- Compilación JSX, orden de Entregas y pruebas de identidad del cliente. Pendiente cotejar ambas fichas en Safari autenticado. El siguiente bloque es el formulario de reportes y la tarjeta administrativa de Soporte.
+
 ### Contrataciones por tipo de servicio y demostración controlada
 
 - Publicación: PR #120, commit `4dbbb2e59700d034c3b63efdd99fe976693611a4`, Netlify `6b120c67d73abf0379050480` a las 18:42 del 3 de diciembre de 2026 (Monterrey). Vista previa aprobada y 218 pruebas automatizadas locales aprobadas. El PR no mostró ejecución de GitHub Actions antes de integrar. La compilación de Netlify y el despliegue activo se confirmaron. La configuración pública sigue deshabilitada. Falta revisar la ficha con acceso administrativo en iPhone.

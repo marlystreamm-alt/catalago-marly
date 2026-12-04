@@ -1,3 +1,5 @@
+import { deliveryDateLabel } from "@/lib/stock/delivery-sort";
+import { StockPlatformMark } from "@/components/workspace/stock-platform-mark";
 import { DeliveryDates } from "@/components/workspace/delivery-dates";
 import { REPORT_CONFIRMATION_VERSION, REPORT_CONFIRMATIONS, emptyReportConfirmations, reportIncidentDetails, reportIncidentOptions, validFailureDate, type ReportIncident } from "@/lib/reports/customer-intake";
 import { businessToday } from "@/lib/stock/duration";
@@ -19,6 +21,13 @@ import {
   User,
   LogOut,
   Copy,
+  FileText,
+  Flag,
+  KeyRound,
+  ExternalLink,
+  Mail,
+  PlayCircle,
+  ShieldCheck,
   Eye,
   EyeOff,
   Moon,
@@ -1108,66 +1117,75 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
           }
         }}
       >
-        <DialogContent className="max-h-[90dvh] w-[calc(100%_-_1rem)] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{delivery?.title || "Tu entrega"}</DialogTitle>
-            <DialogDescription>
-              Acceso y guía de ingreso
-            </DialogDescription>
+        <DialogContent className="max-h-[92dvh] w-[calc(100%_-_1rem)] max-w-lg gap-2.5 overflow-x-hidden overflow-y-auto rounded-2xl bg-card p-3 max-sm:[&_input]:text-base sm:p-5">
+          <DialogHeader className="rounded-lg bg-secondary p-2.5 pr-10 text-left text-secondary-foreground">
+            <DialogTitle className="flex items-center gap-2"><FileText className="size-4 shrink-0" aria-hidden="true" /> Ficha de tu servicio</DialogTitle>
+            <DialogDescription>Datos de acceso y vigencia de tu entrega</DialogDescription>
           </DialogHeader>
           {delivery ? (
-            <div className="space-y-3">
+            <div className="grid min-w-0 gap-2.5">
+              <section className="grid gap-2 rounded-xl border p-2.5" aria-label="Datos del servicio">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <StockPlatformMark name={delivery.title} />
+                  <h3 className="min-w-0 flex-1 break-words font-semibold">{delivery.title}</h3>
+                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
+                    {delivery.expiresOn ? "Activo" : "Entregado"}
+                  </span>
+                </div>
+                {delivery.username && (<label className="seller-field">
+                  <span className="flex items-center gap-1.5"><Mail className="size-3.5 text-primary" aria-hidden="true" /> Usuario / correo</span>
+                  <div className="flex gap-2">
+                    <Input className="min-w-0" readOnly value={delivery.username} />
+                    <Button
+                      aria-label="Copiar usuario"
+                      size="icon"
+                      variant="outline"
+                      onClick={() => void copyText(delivery.username)}
+                    >
+                      <Copy className="size-4" />
+                    </Button>
+                  </div>
+                </label>)}
+                {delivery.password && (<label className="seller-field">
+                  <span className="flex items-center gap-1.5"><KeyRound className="size-3.5 text-primary" aria-hidden="true" /> Contraseña de la plataforma</span>
+                  <div className="flex gap-2">
+                    <Input
+                      className="min-w-0"
+                      readOnly
+                      type={showPassword ? "text" : "password"}
+                      value={delivery.password}
+                    />
+                    <Button
+                      aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                      size="icon"
+                      variant="outline"
+                      onClick={() => setShowPassword(!showPassword)}
+                    >
+                      {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                    </Button>
+                    <Button
+                      aria-label="Copiar contraseña"
+                      size="icon"
+                      variant="outline"
+                      onClick={() => void copyText(delivery.password)}
+                    >
+                      <Copy className="size-4" />
+                    </Button>
+                  </div>
+                </label>)}
+                {delivery.profilePin ? (
+                  <p className="text-sm">
+                    Perfil / PIN: <b>{delivery.profilePin}</b>
+                  </p>
+                ) : null}
+                {delivery.link && <Button asChild size="sm" variant="outline" className="justify-start">
+                  <a href={delivery.link} target="_blank" rel="noopener noreferrer"><ExternalLink className="size-4" aria-hidden="true" /> Abrir enlace de acceso</a>
+                </Button>}
+              </section>
               <DeliveryDates deliveredOn={delivery.deliveredOn} expiresOn={delivery.expiresOn} />
-              {delivery.link && <Button asChild className="w-full"><a href={delivery.link} target="_blank" rel="noopener noreferrer">Abrir acceso</a></Button>}
-              {delivery.username && (<label className="seller-field">
-                <span>Usuario / correo</span>
-                <div className="flex gap-2">
-                  <Input className="min-w-0" readOnly value={delivery.username} />
-                  <Button
-                    aria-label="Copiar usuario"
-                    size="icon"
-                    variant="outline"
-                    onClick={() => void copyText(delivery.username)}
-                  >
-                    <Copy className="size-4" />
-                  </Button>
-                </div>
-              </label>)}
-              {delivery.password && (<label className="seller-field">
-                <span>Contraseña de la plataforma</span>
-                <div className="flex gap-2">
-                  <Input
-                    className="min-w-0"
-                    readOnly
-                    type={showPassword ? "text" : "password"}
-                    value={delivery.password}
-                  />
-                  <Button
-                    aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
-                    size="icon"
-                    variant="outline"
-                    onClick={() => setShowPassword(!showPassword)}
-                  >
-                    {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                  </Button>
-                  <Button
-                    aria-label="Copiar contraseña"
-                    size="icon"
-                    variant="outline"
-                    onClick={() => void copyText(delivery.password)}
-                  >
-                    <Copy className="size-4" />
-                  </Button>
-                </div>
-              </label>)}
-              {delivery.profilePin ? (
-                <p className="text-sm">
-                  Perfil / PIN: <b>{delivery.profilePin}</b>
-                </p>
-              ) : null}
               {(delivery.notes || delivery.guides.length > 0 || delivery.username) && (
                 <details className="seller-disclosure">
-                  <summary className="text-sm font-semibold">Instrucciones de acceso</summary>
+                  <summary className="bg-secondary text-sm font-semibold text-secondary-foreground"><PlayCircle className="size-4 text-primary" aria-hidden="true" /> Instrucciones de acceso</summary>
                   <div className="seller-disclosure-body space-y-3">
                     {delivery.notes && <p className="whitespace-pre-wrap break-words text-sm">{delivery.notes}</p>}
                     {delivery.guides.map((guide, index) => (
@@ -1182,18 +1200,40 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                   </div>
                 </details>
               )}
-              <Button variant="outline" onClick={() => {
-                setReportKind("reports");
-                setReportOrder(delivery.id);
-                setReportTitle(`Falla en ${delivery.title}`.slice(0,160));
-                setDelivery(null);
-                setTab("reportes");
-                window.scrollTo({top:0});
-              }}>Reportar falla</Button>
-              {support && <Button asChild variant="outline">
-                <a href={support} target="_blank" rel="noopener noreferrer">
-                  Soporte por WhatsApp
-                </a>
+              <details className="seller-disclosure">
+                <summary className="bg-secondary text-sm font-semibold text-secondary-foreground"><ShieldCheck className="size-4 text-primary" aria-hidden="true" /> Condiciones de uso y garantía</summary>
+                <ul className="seller-disclosure-body list-inside list-disc space-y-1 text-sm">
+                  <li>Usa el servicio según la modalidad que contrataste.</li>
+                  <li>Conserva los datos y ajustes de la cuenta en la que recibiste el servicio.</li>
+                  <li>Para solicitar garantía ante una falla, repórtala desde este servicio.</li>
+                </ul>
+              </details>
+              <div className="grid grid-cols-2 gap-1.5 [&>button]:min-h-9 [&>button]:px-1.5">
+                <Button size="sm" onClick={async () => {
+                  try {
+                    await copyText([
+                      delivery.title,
+                      delivery.username && "Usuario: " + delivery.username,
+                      delivery.password && "Contraseña: " + delivery.password,
+                      delivery.profilePin && "Perfil / PIN: " + delivery.profilePin,
+                      delivery.link && "Enlace: " + delivery.link,
+                      delivery.deliveredOn && "Entrega: " + deliveryDateLabel(delivery.deliveredOn),
+                      delivery.expiresOn && "Vencimiento: " + deliveryDateLabel(delivery.expiresOn),
+                    ].filter(Boolean).join("\n"));
+                    toast.success("Ficha copiada");
+                  } catch { toast.error("No se pudo copiar la ficha."); }
+                }}><Copy className="size-4" aria-hidden="true" /> Copiar ficha</Button>
+                <Button size="sm" variant="outline" onClick={() => {
+                  setReportKind("reports");
+                  setReportOrder(delivery.id);
+                  setReportTitle(`Falla en ${delivery.title}`.slice(0,160));
+                  setDelivery(null);
+                  setTab("reportes");
+                  window.scrollTo({top:0});
+                }}><Flag className="size-4" aria-hidden="true" /> Reportar falla</Button>
+              </div>
+              {support && <Button asChild size="sm" variant="outline">
+                <a href={support} target="_blank" rel="noopener noreferrer">Soporte por WhatsApp</a>
               </Button>}
             </div>
           ) : null}
