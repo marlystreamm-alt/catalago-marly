@@ -31,6 +31,10 @@ export function customerExpiryAtDelivery(deliveredOn: string, months = 1, overri
   return override;
 }
 
+export function providerCoverageEndsEarly(providerEnd: string | null | undefined, customerEnd: string) {
+  return Boolean(providerEnd && customerEnd && providerEnd < customerEnd);
+}
+
 /** New records share the purchase date, while edits preserve the stored provider date. */
 export function newStockPurchaseDates(
   acquiredOn: string | null,

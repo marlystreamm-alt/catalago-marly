@@ -15,7 +15,7 @@ import {stockRevertPlan} from "@/lib/stock/revert";
 import { duplicateComplete } from "@/lib/stock/duplicate";
 import { parseStockBulkLine } from "@/lib/stock/bulk";
 import { Switch } from '@/components/ui/switch';
-import { customerExpiryAtDelivery, businessToday, newStockPurchaseDates } from '@/lib/stock/duration';
+import { customerExpiryAtDelivery, businessToday, newStockPurchaseDates, providerCoverageEndsEarly } from '@/lib/stock/duration';
 import { daysRemaining } from '@/lib/stock/traffic-light';
 import { ToolFrame } from '@/components/workspace/tool-frame';
 import { StockPlatformMark } from "@/components/workspace/stock-platform-mark";
@@ -35,6 +35,7 @@ import {
   Loader2,
   MessageCircle,
   PackageCheck,
+  ShoppingCart,
   Pencil,
   Plus,
   RefreshCw,
@@ -193,6 +194,7 @@ export function StockManagerDialog({
   initialClient,
   compact = false,
   onDelivered,
+  onReplacement,
   onShowClosed,
   ownerToken,
   ownerFeatures,
@@ -210,6 +212,7 @@ export function StockManagerDialog({
   initialClient?: {id:string;name:string;whatsapp:string;email?:string;clientReference?:string};
   compact?: boolean;
   onDelivered?: () => void;
+  onReplacement?: () => void;
   onShowClosed?: () => void;
   ownerToken?: string;
   ownerFeatures?: FeatureMap;
@@ -282,6 +285,11 @@ export function StockManagerDialog({
   }, [deliveryOpen, admin, code]);
   const [deliverWhatsapp, setDeliverWhatsapp] = useState("");
   const [deliverStockExpires, setDeliverStockExpires] = useState("");
+  const deliveryDay = deliver ? businessToday() : "";
+  const deliveryExpiry = deliver
+    ? deliverStockExpires || customerExpiryAtDelivery(deliveryDay, deliver.durationMonths || 1)
+    : "";
+  const providerShortfall = providerCoverageEndsEarly(deliver?.providerExpiresOn, deliveryExpiry);
   const [deliverSalePrice, setDeliverSalePrice] = useState("");
   const [deliverOrderRef, setDeliverOrderRef] = useState("");
   useEffect(()=>{
@@ -733,6 +741,7 @@ export function StockManagerDialog({
   function openManualDelivery(item: StockItem) {
     if (busy || item.status !== "available" || !can("stock_assign") || (admin&&!availableIds.has(item.id))) return;
     setDeliver(item);
+    setShowPass(false);
     deliveryRequestId.current=crypto.randomUUID();
     setDeliveryImages([]);
     setDeliveryAttachment(null);
@@ -1168,20 +1177,63 @@ export function StockManagerDialog({
         </Dialog>
 
         <Dialog open={Boolean(deliver)} onOpenChange={(value) => !value && setDeliver(null)}>
-          <DialogContent className="max-h-[90dvh] w-[calc(100%_-_1rem)] max-w-xl overflow-y-auto">
+          <DialogContent className={admin
+            ? "ma2-sale-editor max-h-[92dvh] w-[calc(100%_-_1rem)] max-w-xl gap-2.5 overflow-x-hidden overflow-y-auto rounded-2xl bg-card p-3 sm:p-5"
+            : "max-h-[90dvh] w-[calc(100%_-_1rem)] max-w-xl overflow-y-auto"}>
             {deliver ? <>
-              <DialogHeader><DialogTitle>Registrar entrega</DialogTitle><DialogDescription>Venta desde Stock</DialogDescription></DialogHeader>
-              <section className="seller-card space-y-2">
+              <DialogHeader className={admin ? "pr-8 text-left" : undefined}>
+                <DialogTitle>Registrar entrega</DialogTitle><DialogDescription>Venta desde Stock</DialogDescription>
+              </DialogHeader>
+              {admin && onReplacement && (
+                <div className="ma2-sale-band grid grid-cols-2 gap-1 rounded-xl p-1" role="group" aria-label="Tipo de entrega">
+                  <span className="flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-primary text-sm font-medium text-primary-foreground">
+                    <ShoppingCart className="size-4" aria-hidden="true" /> Venta
+                  </span>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => { setDeliver(null); onReplacement(); }}>
+                    <RefreshCw className="size-4" aria-hidden="true" /> Reemplazo
+                  </Button>
+                </div>
+              )}
+              <section className={admin ? "space-y-2 rounded-xl border p-2.5" : "seller-card space-y-2"}>
                 <div className="flex min-w-0 items-center gap-2">
                   <StockPlatformMark name={stockPlatform(deliver.platform).label} />
                   <div className="min-w-0">
                     <p className="break-words text-sm font-semibold">{stockPlatform(deliver.platform).label}</p>
                     <p className="text-xs text-muted-foreground">{deliver.stockKind === "profile" ? "Perfil" : "Cuenta completa"} · {deliver.durationMonths || 1} {(deliver.durationMonths || 1) === 1 ? "mes" : "meses"}</p>
                   </div>
+                  {admin && <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium">
+                    <span className="size-2 rounded-full bg-emerald-500" aria-hidden="true" /> En Stock
+                  </span>}
                 </div>
-                {deliver.providerExpiresOn && <p className="text-xs text-muted-foreground">Vence con el proveedor el {deliveryDateLabel(deliver.providerExpiresOn)}</p>}
+                {admin ? (
+                  <dl className="grid grid-cols-3 gap-1.5 border-t pt-2 text-xs">
+                    <div className="min-w-0"><dt className="text-muted-foreground">Proveedor</dt>
+                      <dd className="break-words font-semibold">{deliver.provider || "Sin registrar"}</dd></div>
+                    <div className="min-w-0 border-l pl-1.5"><dt className="text-muted-foreground">Costo</dt>
+                      <dd className="break-words font-semibold">{deliver.cost == null ? "Sin capturar" : `$${deliver.cost.toFixed(2)}`}</dd></div>
+                    <div className="min-w-0 border-l pl-1.5"><dt className="text-muted-foreground">Vence proveedor</dt>
+                      <dd className="break-words font-semibold">{deliveryDateLabel(deliver.providerExpiresOn) || "Sin fecha"}</dd></div>
+                  </dl>
+                ) : deliver.providerExpiresOn && <p className="text-xs text-muted-foreground">Vence con el proveedor el {deliveryDateLabel(deliver.providerExpiresOn)}</p>}
               </section>
-              <div className="grid gap-3 sm:grid-cols-2">
+              {admin && <>
+                <details className="seller-disclosure">
+                  <summary className="ma2-sale-band text-sm font-medium"><KeyRound className="size-4 text-primary" aria-hidden="true" /> Credenciales y detalles</summary>
+                  <div className="seller-disclosure-body space-y-1 text-xs">
+                    <p className="break-all"><b>{isMicrosoftInvitation(deliver) ? "Invitación" : "Usuario / correo"}:</b> {deliver.username || "Sin registrar"}</p>
+                    {deliver.password && <p className="flex flex-wrap items-center gap-2 break-all">
+                      <b>Contraseña:</b> <span>{showPass ? deliver.password : "••••••••"}</span>
+                      <Button type="button" variant="ghost" size="icon" className="size-8"
+                        aria-label={showPass ? "Ocultar contraseña" : "Mostrar contraseña"} onClick={() => setShowPass(value => !value)}>
+                        {showPass ? <EyeOff /> : <Eye />}
+                      </Button>
+                    </p>}
+                    {deliver.profileName && <p className="break-words"><b>Perfil:</b> {deliver.profileName}</p>}
+                  </div>
+                </details>
+                <h3 className="ma2-sale-band rounded-lg px-2.5 py-2 text-sm font-semibold">Datos de la venta</h3>
+              </>}
+              <div className="grid min-w-0 gap-2.5 sm:grid-cols-2">
                 {admin && !deliverOrderRef && (
                   <div className="space-y-2 sm:col-span-2">
                     <Label htmlFor="delivery-client-search">Buscar cliente registrado</Label>
@@ -1225,9 +1277,18 @@ export function StockManagerDialog({
                     setClientChoice("manual");
                   }
                 }} onName={name=>{if(!deliverOrderRef&&!deliverClient.trim())setDeliverClient(name);}}/></div>
-                <div className="min-w-0 space-y-1 rounded-xl border bg-card p-3 sm:col-span-2">
-                  <DeliveryDates deliveredOn={businessToday()}
-                    expiresOn={deliverStockExpires || customerExpiryAtDelivery(businessToday(), deliver.durationMonths || 1)} />
+                <div className="min-w-0 space-y-1 sm:col-span-2">
+                  <Label htmlFor="delivery-sale-price">Precio de venta</Label>
+                  <Input id="delivery-sale-price" type="number" inputMode="decimal" min={0} step="0.01"
+                    value={deliverSalePrice} onChange={event => setDeliverSalePrice(event.target.value)} />
+                </div>
+                <div className="min-w-0 space-y-2 sm:col-span-2">
+                  <DeliveryDates deliveredOn={deliveryDay} expiresOn={deliveryExpiry}
+                    deliveryLabel="Fecha de entrega" expiryLabel="Vencimiento del cliente" />
+                  {admin && providerShortfall && <p role="status" className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950 dark:border-amber-600 dark:bg-amber-950/30 dark:text-amber-200">
+                    <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+                    El proveedor vence el {deliveryDateLabel(deliver.providerExpiresOn)}, antes del vencimiento del cliente.
+                  </p>}
                   <details className="text-sm">
                     <summary className="cursor-pointer font-medium">Ajustar vencimiento</summary>
                     <label className="seller-field mt-2">Fecha acordada con el cliente
@@ -1235,7 +1296,6 @@ export function StockManagerDialog({
                     </label>
                   </details>
                 </div>
-                <div><Label>Precio de venta</Label><Input type="number" min={0} step="0.01" value={deliverSalePrice} onChange={(e) => setDeliverSalePrice(e.target.value)} />{admin&&<p className="mt-1 text-xs text-muted-foreground">Si registras una venta externa, no se descuenta saldo de la tienda.</p>}</div>
                 {admin ? <div className="sm:col-span-2 space-y-1"><Label>Vincular a pedido</Label>
                   <Select value={deliverOrderRef || "manual"} onValueChange={(value) => {
                     const selected = cyberdocOrders.find((order) => order.id === value);
@@ -1260,7 +1320,21 @@ export function StockManagerDialog({
                 <div><Label>Vigencia del documento (días)</Label><Input type="number" min={1} value={days} onChange={(e) => setDays(Number(e.target.value) || 1)} /></div><div><Label>Límite de accesos</Label><Input type="number" min={0} value={views} onChange={(e) => setViews(e.target.value)} /></div>
                 </>}
               </div>
-              <div className="flex gap-2"><Button onClick={() => void send()} disabled={busy || (clientsLoading && !deliverOrderRef)}><MessageCircle className="mr-1 size-4" />Confirmar entrega</Button><Button variant="outline" onClick={() => setDeliver(null)}>Cancelar</Button></div>
+              {admin && <div className="ma2-sale-total rounded-lg px-2.5 py-2 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5"><Coins className="size-4 text-primary" aria-hidden="true" /> Importe de venta</span>
+                  <strong>${(Number(deliverSalePrice) || 0).toFixed(2)}</strong>
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">{deliverOrderRef
+                  ? "Se conserva el cobro del pedido vinculado."
+                  : "Registra el cobro confirmado o el crédito en Finanzas → Deudas → Ventas y cobros de Stock."}</p>
+              </div>}
+              <div className={admin ? "flex gap-2 [&>button:first-child]:flex-1" : "flex gap-2"}>
+                <Button onClick={() => void send()} disabled={busy || (clientsLoading && !deliverOrderRef)}>
+                  <PackageCheck className="size-4" aria-hidden="true" /> Confirmar entrega
+                </Button>
+                <Button variant="outline" onClick={() => setDeliver(null)}>Cancelar</Button>
+              </div>
             </> : null}
           </DialogContent>
         </Dialog>

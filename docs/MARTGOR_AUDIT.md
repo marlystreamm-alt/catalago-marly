@@ -22,6 +22,13 @@ A solicitud explícita de Marla, quedan temporalmente suspendidos hasta nueva au
 
 Orden activo de MA²: Agregar Stock (#119), Entrega por venta, Entrega por reemplazo, Tarjeta administrativa de entrega, Ficha del cliente, Formulario de reportes, Soporte, Garantías y reemplazos, Proveedores y saldos a favor, Seguimiento del cliente, Guía de Netflix y guías de las demás plataformas. Reutilizar los flujos existentes. Una tarjeta se considera terminada solo con verificación funcional y visual. Pruebas sin mutar registros reales. Si falta acceso autenticado para una tarjeta, registrar la ruta y continuar con tareas independientes de MA².
 
+### MA²: Agregar Stock y entrega por venta
+
+- PR #119 (`4084fd5`): revisadas la fecha automática de compra y vencimiento de proveedor, duración rápida, costo vacío / $0, origen y ajuste de fechas. La vista previa de Netlify está disponible. Falta comprobar la ficha en Safari con sesión de administración de MA², sin guardar registros. Ruta: Inventario → Stock → Agregar stock.
+- Rama `feat/ma2-ficha-venta`: ficha compacta en Inventario → Stock → Disponible → Opciones → Asignar a cliente. Muestra plataforma, tipo, duración, proveedor, costo, credenciales desplegables, fechas e importe. Avisa si vence antes el proveedor. La venta mantiene el flujo vigente y distingue el precio del cobro aplicado por Finanzas (#118). El botón Reemplazo abre Soporte, que ya contiene la ficha vinculada al reporte original (#117).
+- Validación de venta: nueve pruebas dirigidas con datos ficticios y compilación JSX de los dos componentes. Falta comprobar el diseño y el flujo en pantalla móvil con sesión autenticada. Las pruebas no escribieron en la base de datos de producción.
+- Reanudar la validación de #119 y de la ficha de venta antes de publicarlos. El siguiente cambio de interfaz corresponde a la ficha existente de reemplazo en Soporte → Reportes → Cliente → Reemplazar.
+
 ### Permisos de Finanzas y primeras protecciones de la piloto comercial
 
 - Publicación: PR #121, commit `87f49e930e1b7ae1edafa08d4e10ce6b318e03cb`, despliegue activo de Netlify `6b1215ac1214f00d021d1eff` a las 19:22 del 3 de diciembre de 2026 (Monterrey). Vista previa aprobada, 221 pruebas locales en el conjunto completo y tres pruebas dirigidas en la revisión final. No apareció ejecución de GitHub Actions en la cabeza final de la rama. Las protecciones también ocultan el contacto por artículo en catálogos públicos de la piloto. El acceso de propietaria y el registro previo de Stock se confirmaron por metadatos. La contratación pública sigue deshabilitada. Falta revisión autenticada en iPhone.
