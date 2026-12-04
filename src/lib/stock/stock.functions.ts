@@ -148,10 +148,26 @@ export const stockAdminVerifyFamily=createServerFn({method:"POST"}).validator((d
   await adminGate(data.code);
   return (await import("./stock.server")).verifyStockFamily(data.root,data.members,data.active,data.expiresOn,data.reason,data.earlyCancellation??false);
 });
-export const stockAdminVerifyUnit=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code,id:z.string().uuid(),version:z.string().min(1).max(100),active:z.boolean(),expiresOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()}).parse(d)).handler(async({data})=>{
-  await adminGate(data.code);
-  return (await import("./stock.server")).verifyStockUnit(data.id,data.version,data.active,data.expiresOn);
-});
+export const stockAdminVerifyUnit = createServerFn({ method: "POST" })
+  .validator((data: unknown) => z.object({
+    code, id: z.string().uuid(), version: z.string().min(1).max(100), active: z.boolean(),
+    expiresOn: z.string().date().optional(), accessRecovered: z.boolean().default(false),
+  }).parse(data))
+  .handler(async ({ data }) => {
+    await adminGate(data.code);
+    return (await import("./stock.server")).verifyStockUnit(data.id, data.version, data.active, data.expiresOn, null, data.accessRecovered);
+  });
+
+export const stockAdminRestoreComplete = createServerFn({ method: "POST" })
+  .validator((data: unknown) => z.object({
+    code, id: z.string().uuid(), version: z.string().min(1).max(100), accessesRemoved: z.literal(true),
+  }).parse(data))
+  .handler(async ({ data }) => {
+    await adminGate(data.code);
+    const { opsDB } = await import("@/lib/workspace/operations.server");
+    const result = await opsDB().rpc("ma2_restore_complete_stock", { p_id: data.id, p_version: data.version });
+    if (result.error) throw new Error(result.error.message);
+  });
 
 // Kept for already opened cards. This action always means the subscription ended.
 export const stockAdminNoRenewal=createServerFn({method:"POST"})

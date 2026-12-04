@@ -2,20 +2,43 @@ import {createServerFn} from "@tanstack/react-start";
 import {z} from "zod";
 import type {ProtectedDeliveryPrivate} from "@/lib/deliveries/types";
 const auth=z.object({code:z.string().min(4).max(1000)});
-const kind=z.enum(["profile","complete"]);
+const kind = z.enum(["profile", "complete", "mixed"]);
+const comboUnit = z.object({
+  id: z.string().uuid(),
+  version: z.string().datetime({ offset: true }),
+  price: z.number().finite().min(0).max(1000000),
+  gift: z.boolean().default(false),
+}).refine(unit => !unit.gift || unit.price === 0, "El obsequio debe tener importe de $0");
 async function gate(code:string){await (await import("@/lib/notify/notify.server")).requireAdminCode(code);}
 export const comboStockLoad=createServerFn({method:"POST"}).validator((v:unknown)=>auth.extend({kind}).parse(v)).handler(async({data})=>{
  await gate(data.code);
  const db=(await import("@/lib/workspace/operations.server")).opsDB();
- const {data:rows,error}=await db.from("stock_items").select("id,platform,stock_kind,account_type,parent_stock_id,duration_months,sale_price,expires_on,status,updated_at,username,password_cipher").is("business_id",null).order("platform");
- if(error)throw new Error("No se pudo consultar el stock");
- const parents=new Set((rows||[]).map((r:any)=>r.parent_stock_id));
- const today=(await import("./duration")).businessToday();
- const prices=new Map((await (await import("@/lib/customer/pricing.server")).savedPrices()).map(r=>[r.product_key,r]));
- const {pricingKey}=await import("@/lib/customer/pricing");
- return (rows||[]).filter((r:any)=>r.status==="available"&&r.username&&r.password_cipher&&r.stock_kind===data.kind&&r.account_type!=="split_parent"&&!parents.has(r.id)&&(!r.expires_on||r.expires_on>=today)).map((r:any)=>({id:String(r.id),platform:String(r.platform),type:String(r.account_type),months:Number(r.duration_months),expires:r.expires_on as string|null,version:String(r.updated_at),price:Number(r.sale_price)>0?Number(r.sale_price):Number(prices.get(pricingKey(r.platform,r.stock_kind,r.duration_months))?.retail_cents||0)/100 as number})) as {id:string;platform:string;type:string;months:number;expires:string|null;version:string;price:number}[];
+ const { data: rows, error } = await db.from("stock_items")
+   .select("id,platform,stock_kind,account_type,parent_stock_id,duration_months,sale_price,expires_on,provider_expires_on,status,updated_at,username,password_cipher,support_case_id,renewal_status")
+   .is("business_id", null).order("platform");
+ if (error) throw new Error("No se pudo consultar el stock");
+ const inventory = rows || [];
+ const parents = new Set(inventory.map(row => row.parent_stock_id));
+ const byId = new Map(inventory.map(row => [row.id, row]));
+ const today = (await import("./duration")).businessToday();
+ const prices = new Map((await (await import("@/lib/customer/pricing.server")).savedPrices()).map(row => [row.product_key, row]));
+ const { pricingKey } = await import("@/lib/customer/pricing");
+ return inventory.filter(row => {
+   const providerDate = row.provider_expires_on || byId.get(row.parent_stock_id)?.provider_expires_on;
+   return row.status === "available" && row.username && row.password_cipher && !row.support_case_id &&
+     row.renewal_status !== "Pendiente de recuperación" &&
+     (data.kind === "mixed" || row.stock_kind === data.kind) &&
+     row.account_type !== "split_parent" && !parents.has(row.id) &&
+     (!row.expires_on || row.expires_on >= today) && (!providerDate || providerDate >= today);
+ }).map(row => ({
+   id: String(row.id), platform: String(row.platform), type: String(row.account_type),
+   stockKind: row.stock_kind === "profile" ? "profile" as const : "complete" as const,
+   months: Number(row.duration_months), expires: row.expires_on as string | null,
+   version: String(row.updated_at), price: Number(row.sale_price) > 0 ? Number(row.sale_price)
+     : Number(prices.get(pricingKey(row.platform, row.stock_kind, row.duration_months))?.retail_cents || 0) / 100,
+ }));
 });
-export const comboAssign=createServerFn({method:"POST"}).validator((v:unknown)=>auth.extend({requestId:z.string().uuid(),clientId:z.string().uuid(),title:z.string().trim().min(2).max(140),kind,protected:z.boolean(),items:z.array(z.object({id:z.string().uuid(),version:z.string().datetime({offset:true}),price:z.number().finite().min(0).max(1000000)})).min(2).max(20)}).parse(v)).handler(async({data})=>{
+export const comboAssign=createServerFn({method:"POST"}).validator((v:unknown)=>auth.extend({requestId:z.string().uuid(),clientId:z.string().uuid(),title:z.string().trim().min(2).max(140),kind,protected:z.boolean(),items:z.array(comboUnit).min(2).max(20)}).parse(v)).handler(async({data})=>{
  await gate(data.code);
  const ops=await import("@/lib/workspace/operations.server"),ds=await import("@/lib/deliveries/deliveries.server"),db=ops.opsDB();
  const client=await ops.readRecord(data.clientId);
@@ -23,17 +46,43 @@ export const comboAssign=createServerFn({method:"POST"}).validator((v:unknown)=>
  if(!(await import("@/lib/workspace/model")).validWhatsApp(client.data.whatsapp||""))throw new Error("Actualiza el WhatsApp del cliente antes de entregar el combo.");
  const {validFullName,validClientEmail,transferReferenceMessage}=await import("@/lib/workspace/model");
  if(!validFullName(client.title)||!validClientEmail(client.data.email||""))throw new Error("Completa el nombre y correo del cliente en Clientes antes de entregar el combo.");
- const ids=data.items.map(i=>i.id).sort();
- if(new Set(ids).size!==ids.length)throw new Error("No repitas una cuenta");
+ const items = new Map(data.items.map(unit => [unit.id, unit]));
+ const ids = [...items.keys()].sort();
+ if (ids.length !== data.items.length) throw new Error("No repitas una cuenta");
+ const composition = JSON.stringify(ids.map(id => {
+   const unit = items.get(id)!;
+   return [id, Math.round(unit.price * 100), unit.gift];
+ }));
  const existing=await ops.readRecord(data.requestId).catch(()=>null);
- if(existing){if(existing.module!=="requests"||existing.data.clientId!==client.id||existing.data.comboStockIds!==JSON.stringify(ids))throw new Error("Solicitud ya utilizada");return {id:existing.id,text:existing.data.reply||"",url:existing.data.deliveryUrl||""};}
+ if(existing){if(existing.module!=="requests"||existing.data.clientId!==client.id||existing.data.comboStockIds!==JSON.stringify(ids)||(existing.data.comboComposition && existing.data.comboComposition!==composition))throw new Error("Solicitud ya utilizada");return {id:existing.id,text:existing.data.reply||"",url:existing.data.deliveryUrl||""};}
  const {data:raw,error}=await db.from("stock_items").select("*").in("id",ids).is("business_id",null);
  if(error||raw?.length!==ids.length)throw new Error("No se encontraron todas las cuentas");
  const stock=await Promise.all(raw.map((r:any)=>(import("./stock.server")).then(s=>s.rowToStock(r))));
- const today=(await import("./duration")).businessToday();
- if(stock.some(s=>s.status!=="available"||s.stockKind!==data.kind||!s.username||!s.password||s.updatedAt!==data.items.find(i=>i.id===s.id)?.version||Boolean(s.expiresOn&&s.expiresOn<today)))throw new Error("Una cuenta ya no está disponible. Actualiza el inventario.");
- const lines=stock.map(s=>[s.platform+" · "+s.accountType,"Usuario: "+s.username,"Contraseña: "+s.password,s.profilePin?"Perfil / PIN: "+s.profilePin:""].filter(Boolean).join("\n")).join("\n\n");
- const now=new Date().toISOString(),phone=client.data.whatsapp||"",total=data.items.reduce((n,i)=>n+Math.round(i.price*100),0)/100;
+ const { businessToday, customerExpiryAtDelivery } = await import("./duration");
+ const { deliveryDateLabel } = await import("./delivery-sort");
+ const today = businessToday();
+ if (stock.some(unit => unit.status !== "available" || (data.kind !== "mixed" && unit.stockKind !== data.kind) ||
+     !unit.username || !unit.password || unit.updatedAt !== items.get(unit.id)?.version ||
+     Boolean(unit.expiresOn && unit.expiresOn < today))) {
+   throw new Error("Una cuenta ya no está disponible. Actualiza el inventario.");
+ }
+ const lines = stock.map(unit => {
+   const expiry = unit.startsOnSale ? customerExpiryAtDelivery(today, unit.durationMonths) : unit.expiresOn;
+   return [
+     unit.platform + " · " + unit.accountType + (items.get(unit.id)?.gift ? " · Obsequio" : ""),
+     "Usuario: " + unit.username,
+     "Contraseña: " + unit.password,
+     unit.profileName && "Perfil: " + unit.profileName,
+     unit.profilePin && "PIN: " + unit.profilePin,
+     unit.panelUrl && "Link del panel: " + unit.panelUrl,
+     unit.panelUsername && "Usuario del panel: " + unit.panelUsername,
+     unit.panelPassword && "Contraseña del panel: " + unit.panelPassword,
+     expiry && "Vencimiento: " + deliveryDateLabel(expiry),
+   ].filter(Boolean).join("\n");
+ }).join("\n\n");
+ const now = new Date().toISOString();
+ const phone = client.data.whatsapp || "";
+ const total = data.items.reduce((sum, item) => sum + Math.round(item.price * 100), 0) / 100;
  let url="",reply=lines,document:string|null=null;
  if(data.protected){
   const token=ds.randomToken(),accessPassword=ds.randomToken().slice(0,12);
@@ -41,7 +90,7 @@ export const comboAssign=createServerFn({method:"POST"}).validator((v:unknown)=>
   document=await ds.encryptPayload(payload);url="https://martgor.shop/e/"+data.requestId+"?t="+encodeURIComponent(token);reply="Documento: "+url+"\nContraseña: "+accessPassword;
  }
  reply+=transferReferenceMessage(client.clientReference);
- const payload=await ds.encryptPayload({clientId:client.id,platform:data.title,amount:String(total),message:stock.map(s=>s.platform).join(" · "),reply,deliveryUrl:url,comboStockIds:JSON.stringify(ids)});
+ const payload=await ds.encryptPayload({clientId:client.id,platform:data.title,amount:String(total),message:stock.map(s=>s.platform).join(" · "),reply,deliveryUrl:url,comboStockIds:JSON.stringify(ids),comboComposition:composition});
  const {error:assignError}=await db.rpc("ma2_assign_stock_combo_wallet",{p_request:data.requestId,p_client:client.id,p_client_version:client.version,p_name:client.title,p_phone:phone,p_title:data.title,p_kind:data.kind,p_items:data.items,p_payload:payload,p_document:document});
  if(assignError)throw new Error(assignError.message||"No se pudo asignar el combo");
  const saved=await ops.readRecord(data.requestId);
