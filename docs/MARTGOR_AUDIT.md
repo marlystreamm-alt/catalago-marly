@@ -16,6 +16,13 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 
 ## Continuidad entre cuentas de Work
 
+### Corrección urgente de Vigencias de MA²
+
+- En la ficha de ViX, el control exigía una fecha introducida de nuevo y rechazaba la del mismo día. Stock sugería la vigencia del cliente en su cuadro de liberación. Ahora Stock, Vigencias y Entregas usan la fecha del proveedor guardada en Stock, incluida la fecha de hoy en Monterrey si se confirma que la suscripción continúa activa. Si falta, ya pasó o existe una incidencia o asignación vigente, la ficha muestra la condición y cómo resolverla.
+- Renovó abre la duración y el nuevo vencimiento del cliente. Conserva la asignación y permite vincular un ingreso manual existente con referencia desde el mismo formulario. La renovación y el vínculo se guardan en una sola transacción. Finanzas identifica el movimiento de renovación. El vencimiento del proveedor, el importe de la venta y el ingreso original se conservan.
+- Liberar conserva la venta histórica y devuelve la unidad a Disponible. Sin suscripción pasa a Vencidas, cierra el acceso anterior y conserva la ficha e historial para Soporte. Ninguna de esas dos decisiones genera movimientos. Cuando un servicio se divide en perfiles, Vigencias muestra las unidades por separado.
+- Compilación y 223 pruebas de Node. PostgreSQL aislado verificó la vigencia de hoy registrada, fecha pasada sin corrección, separación por tienda, historial, cierre de acceso, cobro vinculado en reintentos y ausencia de movimientos nuevos. No se ejecutaron transacciones sobre inventario, clientes o Finanzas de producción. Tiendas contratadas y Martgor Piloto siguen en pausa.
+
 ### Agregar Stock de MA² publicado
 
 - PR #119, commit de publicación `739611478aa1ac295c8e643af63efc44b50a3429`, despliegue de producción de Netlify `6b123aefd489bff07ea1edf5`, activo desde las 22:01 del 3 de diciembre de 2026 (Monterrey). Ruta: Inventario → Stock → Agregar stock.

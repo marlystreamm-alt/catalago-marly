@@ -15,7 +15,7 @@ begin
   returning updated_at into version;
 
   begin
-    perform public.ma2_release_renewed_stock_unit(account,version,today,null);
+    perform public.ma2_release_renewed_stock_unit(account,version,null,null);
     raise exception 'Accepted an expired renewal' using errcode='XX000';
   exception when raise_exception then null; end;
   if not exists(select 1 from public.stock_items where id=account and status='expired' and provider_expires_on=today-1)

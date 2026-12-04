@@ -5,6 +5,16 @@ const auth=z.object({code:z.string().min(4).max(200)}),id=z.string().uuid(),cent
 async function admin(code:string){await (await import("@/lib/notify/notify.server")).requireAdminCode(code);return (await import("./operations.server")).opsDB();}
 const snapshot=async()=> (await import("./finance.server")).financeSnapshot();
 export const financeLoad=createServerFn({method:"POST"}).validator((v:unknown)=>auth.parse(v)).handler(async({data})=>{await admin(data.code);return snapshot();});
+export const financeRenewalPaymentsLoad = createServerFn({ method: "POST" })
+  .validator((input: unknown) => auth.parse(input))
+  .handler(async ({ data }): Promise<{ id: string; amount_cents: number; occurred_on: string; reference: string }[]> => {
+    const db = await admin(data.code);
+    const result = await db.from("ma2_finance_moves").select("id,amount_cents,occurred_on,reference")
+      .eq("kind", "income").is("voided_at", null).is("sale_payment_for", null).is("source_key", null)
+      .neq("reference", "").order("occurred_on", { ascending: false }).limit(100);
+    if (result.error) throw new Error("No se pudieron consultar los ingresos.");
+    return (result.data ?? []).filter((move: { reference: string }) => move.reference.trim().length >= 3);
+  });
 export const financeStockSalesLoad = createServerFn({ method: "POST" })
   .validator((input: unknown) => auth.parse(input))
   .handler(async ({ data }) => {
