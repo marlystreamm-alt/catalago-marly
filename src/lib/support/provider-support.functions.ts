@@ -70,7 +70,7 @@ export const supportProviderDraft = createServerFn({ method: "POST" })
         {
           plataforma: original.platform,
           tipo: type,
-          tipo_corto: type === "Perfil" ? "P." : "C.",
+          tipo_corto: type === "Perfil" ? "P" : "C",
           membresía: original.accountType,
           correo: original.username,
           contraseña: original.password,

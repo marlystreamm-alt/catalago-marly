@@ -17,12 +17,15 @@ export function sameProvider(left: string, right: string) {
   return Boolean(alias(left)) && alias(left) === alias(right);
 }
 
+const yasmin =
+  "Plataforma: {{plataforma}} ({{tipo_corto}}) // Falla: {{falla}}\n✉️: {{correo}}\n🗝️: {{contraseña}}\nFecha de entrega: {{entrega}}";
 const monkyRoman =
-  "{{plataforma}} {{tipo_corto}} / Falla: {{falla}}\n✉️: {{correo}}\n🗝️: {{contraseña}}\nFecha de compra: {{compra}}\nFecha de entrega: {{entrega}}\nFecha de falla: {{fecha_falla}}";
+  "Plataforma: {{plataforma}}\nCorreo: {{correo}}\nFecha de compra: {{compra}}\nFecha de falla: {{fecha_falla}}\nProblema: {{falla}}";
 const standard =
   "Plataforma: {{plataforma}} · {{tipo}}\nCorreo: {{correo}}\nFalla: {{falla}}\nFecha de compra: {{compra}}\nFecha de entrega: {{entrega}}\nFecha de falla: {{fecha_falla}}";
 
 export function providerReportTemplate(name: string) {
+  if (sameProvider(name, "Yasmin")) return yasmin;
   return sameProvider(name, "Monky") || sameProvider(name, "Román") ? monkyRoman : standard;
 }
 
