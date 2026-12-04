@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { CalendarClock, ShieldCheck, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -142,20 +143,21 @@ export function ProviderSupportSection({
         if (event.currentTarget.open && !history) void refresh();
       }}
     >
-      <summary>
-        <span className="min-w-0 flex-1">Garantías y saldo a favor</span>
-        <strong>{money(Number(record.data.credit || 0))}</strong>
+      <summary className="bg-secondary text-secondary-foreground">
+        <ShieldCheck className="size-4 shrink-0 text-primary" aria-hidden="true" />
+        <span className="min-w-0 flex-1 font-semibold">Garantías y saldo a favor</span>
+        <strong className="shrink-0">{money(Number(record.data.credit || 0))}</strong>
       </summary>
       <div className="seller-disclosure-body space-y-2 text-xs">
         {record.data.warrantyDays && record.data.warrantyStart && (
-          <p>
-            Garantía registrada de {record.data.warrantyDays} días desde{" "}
-            {record.data.warrantyStart.toLowerCase()}.
+          <p className="flex items-start gap-1.5 rounded-lg border p-2">
+            <CalendarClock className="size-4 shrink-0 text-primary" aria-hidden="true" />
+            Garantía registrada de {record.data.warrantyDays} días desde {record.data.warrantyStart.toLowerCase()}.
           </p>
         )}
         {record.data.notes && <p className="whitespace-pre-wrap">{record.data.notes}</p>}
         <Button size="sm" variant="outline" onClick={() => setPosting(true)}>
-          Registrar abono o consumo
+          <Wallet className="size-4" aria-hidden="true" /> Registrar abono o consumo
         </Button>
         {posting && (
           <ProviderCreditDialog
@@ -176,29 +178,33 @@ export function ProviderSupportSection({
         )}
         {history && (
           <>
-            <details>
-              <summary>Historial de abonos y consumos ({history.entries.length})</summary>
-              {history.entries.map((entry) => (
-                <p key={entry.id} className="break-words pt-1">
-                  {new Intl.DateTimeFormat("es-MX", {
-                    dateStyle: "short",
-                    timeZone: "America/Monterrey",
-                  }).format(new Date(entry.date))}{" "}
-                  · {entry.kind === "credit" ? "Abono" : "Consumo"} · {money(entry.cents / 100)} ·{" "}
-                  {entry.reference}
-                </p>
-              ))}
+            <details className="seller-disclosure">
+              <summary className="font-semibold">Historial de abonos y consumos ({history.entries.length})</summary>
+              <div className="seller-disclosure-body">
+                {history.entries.map((entry) => (
+                  <p key={entry.id} className="break-words pt-1">
+                    {new Intl.DateTimeFormat("es-MX", {
+                      dateStyle: "short",
+                      timeZone: "America/Monterrey",
+                    }).format(new Date(entry.date))}{" "}
+                    · {entry.kind === "credit" ? "Abono" : "Consumo"} · {money(entry.cents / 100)} ·{" "}
+                    {entry.reference}
+                  </p>
+                ))}
+              </div>
             </details>
-            <details>
-              <summary>Seguimiento de garantías ({history.cases.length})</summary>
-              {history.cases.map((report) => (
-                <p key={report.id} className="break-words pt-1">
-                  {report.title} · {report.failure} ·{" "}
-                  {report.warrantyUntil && "Garantía hasta " + report.warrantyUntil + " · "}
-                  {report.outcome || (report.status === "resolved" ? "Cerrada" : "Pendiente")}
-                  {caseLink(report.id)}
-                </p>
-              ))}
+            <details className="seller-disclosure">
+              <summary className="font-semibold">Seguimiento de garantías ({history.cases.length})</summary>
+              <div className="seller-disclosure-body">
+                {history.cases.map((report) => (
+                  <p key={report.id} className="break-words pt-1">
+                    {report.title} · {report.failure} ·{" "}
+                    {report.warrantyUntil && "Garantía hasta " + report.warrantyUntil + " · "}
+                    {report.outcome || (report.status === "resolved" ? "Cerrada" : "Pendiente")}
+                    {caseLink(report.id)}
+                  </p>
+                ))}
+              </div>
             </details>
           </>
         )}
