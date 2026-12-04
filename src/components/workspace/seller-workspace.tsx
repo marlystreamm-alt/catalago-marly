@@ -1,3 +1,4 @@
+import { MainStockPlatformImages } from "./stock-platform-mark";
 import { ReportAccountProvider, SupportPanel } from "./support-panel";
 import { UnifiedClients } from "./unified-clients";
 import { WebOrders } from "@/components/customer/web-orders";
@@ -617,13 +618,12 @@ export function SellerWorkspace() {
   else if (section === "appearance")
     content = (
       <div className="seller-card space-y-4">
-        <p className="text-sm text-muted-foreground">Elige una temática en Temporada y guarda para aplicarla al panel, la tienda y la cuenta de cliente.</p>
-        <AppearanceEditor value={design} onChange={setDesign} onBusyChange={setUploading} />
+        <AppearanceEditor ma2Colors value={design} onChange={setDesign} onBusyChange={setUploading} />
         <Button
           disabled={uploading}
           onClick={async () => {try{setUploading(true);const a=await mainAppearanceSave({data:{code:getSavedCode(),appearance:design}});setSavedDesign(a);setDesign(a);toast.success("Apariencia actualizada en MA²");}catch(e){toast.error(errorText(e));}finally{setUploading(false);}}}
         >
-          Guardar portada y diseño
+          Guardar cambios
         </Button>
 
       </div>
@@ -660,6 +660,7 @@ export function SellerWorkspace() {
     );
   else content = resource(section as Module);
   return (
+    <MainStockPlatformImages>
     <ReportAccountProvider onReported={(id, replacement) => {
       navigate("reports"); setSelectedSupportId(id); if (replacement) setSupportReplacementId(id); void load();
     }}>
@@ -697,5 +698,6 @@ export function SellerWorkspace() {
       </div>
     </SellerLayout>
     </ReportAccountProvider>
+    </MainStockPlatformImages>
   );
 }

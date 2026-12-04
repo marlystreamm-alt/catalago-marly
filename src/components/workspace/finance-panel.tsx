@@ -6,7 +6,7 @@ import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {getSavedCode} from "@/lib/notify/client";
 import {cashBalance,cashTotals,financeToday,financeClock,canIncludePrevious,movesForCut,chronologicalMoves,chronologicalSources,chronologicalCuts,inventorySourcesToReview} from "@/lib/workspace/finance";
-import {financeLoad,financeAddAccount,financeAddMove,financeReconcile,financeVoid,financeAddDebt,financeCut,financeConfirmCut,financeDeleteCut,financeLinkManual,financeMoveToToday,financeStockSaleReview} from "@/lib/workspace/finance.functions";
+import {financeLoad,financeAddAccount,financeAddMove,financeReconcile,financeVoid,financeAddDebt,financeCut,financeConfirmCut,financeDeleteCut,financeLinkManual,financeMoveToToday,financeStockSaleReview,financeLinkStockPurchase} from "@/lib/workspace/finance.functions";
 import {RechargePanel} from "@/components/recharges/recharge-panel";
 import {exportRows} from "./resource-panel";
 import {toast} from "sonner";
@@ -238,10 +238,31 @@ export function FinancePanel({summaryContent}:{summaryContent?:React.ReactNode}=
      <summary>Registros de inventario por revisar · {inventoryReview.length}</summary>
      <div className="seller-disclosure-body space-y-2">
        <p className="text-xs text-muted-foreground">Son registros sin vínculo financiero. Revisa si el pago ya está registrado antes de agregar un movimiento.</p>
-       {inventoryReview.map(source=><article key={source.key} className="rounded-xl border p-2 text-sm">
-         <div className="flex justify-between gap-2"><b>{source.title}</b><b>{money(source.amount)}</b></div>
-         <p className="text-xs text-muted-foreground">{source.category} · {source.date}</p>
-       </article>)}
+       {inventoryReview.map(source => {
+         const purchase = source.key.startsWith("stock-cost:");
+         const candidates = purchase ? data.moves.filter(move => move.kind === "expense" && !move.voided_at &&
+           !move.stock_purchase_for && (!move.source_key || move.source_key.startsWith("bank-mail:expense:")) &&
+           move.occurred_on === source.date && Number(move.amount_cents) === source.amount &&
+           move.reference.trim().length >= 3) : [];
+         return <article key={source.key} className="space-y-1.5 rounded-xl border p-2 text-sm">
+           <div className="flex justify-between gap-2"><b>{source.title}</b><b>{money(source.amount)}</b></div>
+           <p className="text-xs text-muted-foreground">{source.category} · {source.date}</p>
+           {candidates.length > 0 && <form className="flex flex-wrap gap-1.5" onSubmit={event => {
+             const form = fields(event);
+             const moveId = String(form.get("move") || "");
+             const stockId = source.key.slice("stock-cost:".length);
+             if (moveId) void run(() => financeLinkStockPurchase({ data: { code: code(), stockId, moveId } }));
+           }}>
+             <select aria-label="Egreso con fecha e importe coincidentes" name="move" className="buyer-select" required defaultValue="">
+               <option value="">Elegir egreso existente</option>
+               {candidates.map(move => <option key={move.id} value={move.id}>
+                 {data.accounts.find(account => account.id === move.account_id)?.name || "Cuenta"} · {move.reference}
+               </option>)}
+             </select>
+             <Button size="sm" disabled={busy}>Vincular egreso</Button>
+           </form>}
+         </article>;
+       })}
        {!inventoryReview.length && <p className="text-sm">No hay registros para esta búsqueda.</p>}
        <Button size="sm" variant="outline" onClick={()=>setTab("moves")}>Revisar movimientos</Button>
      </div>

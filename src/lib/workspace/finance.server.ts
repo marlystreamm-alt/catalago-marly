@@ -8,7 +8,7 @@ export async function stockSalesForPayment(saleId?: string): Promise<StockSaleFo
   const filterSale = (q: any) => saleId ? q.eq("related_order_id", saleId) : q;
   const [current, released, legacy] = await Promise.all([
     all("stock_items", fields + ",protected_delivery_id", q => filterSale(
-      q.is("business_id", null).not("delivered_on", "is", null).not("protected_delivery_id", "is", null).gt("sale_price", 0))),
+      q.is("business_id", null).not("delivered_on", "is", null).gt("sale_price", 0))),
     all("ma2_released_stock_sales", fields + ",stock_id", q => filterSale(
       q.is("business_id", null).not("related_order_id", "is", null).gt("sale_price", 0))),
     all("ma2_finance_moves", "id,source_key", q => q.is("voided_at", null).like("source_key", "direct-sale:%")),
@@ -16,7 +16,7 @@ export async function stockSalesForPayment(saleId?: string): Promise<StockSaleFo
   const legacyKeys = new Set(legacy.map(row => row.source_key));
   const bySale = new Map<string, typeof current>();
   const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-  for (const row of [...current.filter(row => row.protected_delivery_id === row.related_order_id), ...released]) {
+  for (const row of [...current, ...released]) {
     const id = row.related_order_id;
     if (!id || !uuid.test(id)) continue;
     const candidates = bySale.get(id) || [];
@@ -35,10 +35,14 @@ export async function stockSalesForPayment(saleId?: string): Promise<StockSaleFo
     const excluded = new Set([...wallet.map(row => row.request_id), ...portal.map(row => row.id)]);
     const records = await Promise.all(requests.filter(row => !excluded.has(row.id)).map(async row => ({ row, record: await decode(row) })));
     for (const { row, record } of records) {
-      const stockId = record.data.manualStockId;
+      const combo = row.finance_sale_kind === "combo" && Boolean(record.data.comboStockIds);
+      const stockId = combo ? row.finance_sale_stock : record.data.manualStockId;
       if (!stockId) continue;
       const amount = Math.round(Number(record.data.amount) * 100);
-      const matches = bySale.get(row.id)?.filter(item => (item.stock_id || item.id) === stockId) || [];
+      const related = bySale.get(row.id) ?? [];
+      if (combo && related.some(item => legacyKeys.has(`direct-sale:${item.stock_id || item.id}:${item.delivered_on}`))) continue;
+      const matches = related.filter(item => (item.stock_id || item.id) === stockId &&
+        (combo || item.stock_id || item.protected_delivery_id === row.id));
       const original = row.finance_sale_on
         ? matches.find(item => item.delivered_on === row.finance_sale_on)
         : matches.length === 1 ? matches[0] : null;
@@ -55,13 +59,15 @@ export async function stockSalesForPayment(saleId?: string): Promise<StockSaleFo
   return sales.sort((a, b) => b.day.localeCompare(a.day) || a.id.localeCompare(b.id));
 }
 export async function financeSnapshot(){
- const [accounts,moves,cuts,debts,clients,wallet,shops,orders,stock,bankEvents,webRequests,webDeliveries,cyberdocDeliveries]=await Promise.all([
+ const [accounts,moves,cuts,debts,clients,wallet,shops,orders,stock,bankEvents,webRequests,webDeliveries,cyberdocDeliveries,combos]=await Promise.all([
  all("ma2_finance_accounts","*"),all("ma2_finance_moves","*"),all("ma2_finance_cuts","*",q=>q.is("deleted_at",null)),all("ma2_finance_debts","*"),readRecords("clients"),walletEntries(),all("ma2_customer_accounts","id,client_id,business_id"),all("ma2_customer_orders","id,stock_id,amount_cents,title,created_at",q=>q.is("business_id",null)),all("stock_items","id,platform,cost,sale_price,acquired_on,delivered_on,parent_stock_id,related_order_id,status",q=>q.is("business_id",null)),all("ma2_recharge_events","id,request_id,received_at,amount_cents,reference,tracking,transfer_key,finance_key,finance_direction,verified,status,reason,source_key",q=>q.or("finance_direction.not.is.null,and(verified.eq.true,status.in.(review,credited))")),
  all("orders","id",q=>q.eq("catalog_id","store-ma2")),
  all("cyberdocs_orders","id,notification_order_id",q=>q.eq("source_key","web_catalog")),
  all("cyberdocs_orders","id,service_name,finalized_at",q=>q.eq("source_key","cyberdocsmx_bot")
-   .eq("status","completed").gte("finalized_at","2026-11-28T04:00:00Z"))]);
+   .eq("status","completed").gte("finalized_at","2026-11-28T04:00:00Z")),
+ all("ma2_ops_records","id",q=>q.eq("finance_sale_kind","combo").eq("status","completed").is("archived_at",null))]);
  const excluded=new Set(shops.filter(s=>s.business_id).map(s=>s.client_id));const main=new Set(clients.filter(c=>!excluded.has(c.id)&&(!c.data.shopId||c.data.shopId==="main")).map(c=>c.id));for(const s of shops)if(!s.business_id)main.add(s.client_id);const mainWallet=wallet.filter(w=>main.has(w.client_id));const orderIds=new Set(orders.map(o=>String(o.id)));const soldStock=new Set(orders.map(o=>o.stock_id));const parents=new Set(stock.map(s=>s.parent_stock_id).filter(Boolean));
+ for (const combo of combos) orderIds.add(String(combo.id));
  const date=(v:string)=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Monterrey",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(v));
  const webRequestIds = new Set(webRequests.map(order => String(order.id)));
  const webRequestPurchases = mainWallet.filter(entry =>

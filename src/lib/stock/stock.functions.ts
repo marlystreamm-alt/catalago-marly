@@ -169,6 +169,51 @@ export const stockAdminRestoreComplete = createServerFn({ method: "POST" })
     if (result.error) throw new Error(result.error.message);
   });
 
+export const stockAdminMoveProfile = createServerFn({ method: "POST" })
+  .validator((data: unknown) => z.object({
+    code, sourceId: z.string().uuid(), sourceVersion: z.string().min(1).max(100),
+    targetId: z.string().uuid(), targetVersion: z.string().min(1).max(100), accessRemoved: z.literal(true),
+  }).parse(data))
+  .handler(async ({ data }) => {
+    await adminGate(data.code);
+    const [stock, ops, documents] = await Promise.all([
+      import("./stock.server"), import("@/lib/workspace/operations.server"), import("@/lib/deliveries/deliveries.server"),
+    ]);
+    const inventory = await stock.listStock(null);
+    const source = inventory.find(item => item.id === data.sourceId);
+    const target = inventory.find(item => item.id === data.targetId);
+    if (!source || !target || source.updatedAt !== data.sourceVersion || target.updatedAt !== data.targetVersion) {
+      throw new Error("El inventario cambió. Actualiza y revisa de nuevo.");
+    }
+    let previous: string | null = null;
+    let next: string | null = null;
+    if (source.protectedDeliveryId) {
+      if (source.protectedDeliveryId !== source.relatedOrderId || inventory.some(item =>
+        item.id !== source.id && item.protectedDeliveryId === source.protectedDeliveryId)) {
+        throw new Error("La entrega agrupa varias cuentas o tiene un documento externo. Requiere revisión manual.");
+      }
+      const documentRow = await documents.getDeliveryRow(source.protectedDeliveryId);
+      if (!documentRow?.detail) throw new Error("Falta el documento original.");
+      previous = String(documentRow.detail);
+      const doc = await documents.decryptPayload<import("@/lib/deliveries/types").ProtectedDeliveryPrivate>(previous);
+      if (doc.status === "revoked") throw new Error("El documento original fue revocado.");
+      const now = new Date().toISOString();
+      const notes = doc.notes.replace(/^Perfil \/ PIN: [^\n]*\n?/m, "");
+      next = await documents.encryptPayload({
+        ...doc, username: target.username, password: target.password, updatedAt: now,
+        notes: [target.profileName && "Perfil: " + target.profileName, target.profilePin && "PIN: " + target.profilePin, notes]
+          .filter(Boolean).join("\n"),
+        history: [...doc.history, { at: now, kind: "edited", detail: "Perfil reorganizado" }].slice(-100),
+      });
+    }
+    const result = await ops.opsDB().rpc("ma2_move_profile_assignment", {
+      p_source: data.sourceId, p_source_version: data.sourceVersion,
+      p_target: data.targetId, p_target_version: data.targetVersion,
+      p_original_document: previous, p_new_document: next,
+    });
+    if (result.error) throw new Error(result.error.message);
+  });
+
 // Kept for already opened cards. This action always means the subscription ended.
 export const stockAdminNoRenewal=createServerFn({method:"POST"})
   .validator((d:unknown)=>z.object({code,id:z.string().uuid(),version:z.string().min(1).max(100)}).parse(d))

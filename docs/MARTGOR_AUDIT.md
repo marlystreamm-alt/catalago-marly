@@ -21,7 +21,10 @@ Las instrucciones confirmadas y las imágenes definitivas están en [Correccione
 ### Publicación y validación del 4 de diciembre de 2026
 
 - PR #128, commit `43dd132`, publicado en Netlify `6b1292ed61c02e46f6a87cbe` a las 04:16 de Monterrey. Incluye ficha compacta de Stock, ajustes de alta, fila Individual / Lotes / Combos y las diez referencias originales. Las 223 pruebas pasaron. Chrome a 390 píxeles comprobó con datos ficticios dos filas de cuatro acciones, el selector de modalidad, el engrane y Agregar panel. Falta Safari de iPhone con sesión administrativa.
-- PR #129, commit `a91efef`, integrado después de validar compilación, 223 pruebas y tres integraciones aisladas de PostgreSQL. Supabase aplicó `ma2_mixed_stock_combo` y `ma2_profile_recovery` y confirmó ejecución exclusiva del servidor. El combo mixto admite obsequios y conserva vigencias por unidad. Paramount queda pendiente hasta verificar el retiro de accesos. La recuperación de la completa conserva los perfiles en el historial. Falta la reorganización de clientes activos entre cuentas y la comprobación autenticada en iPhone.
+- PR #129, commit `a91efef`, integrado después de validar compilación, 223 pruebas y tres integraciones aisladas de PostgreSQL. Supabase aplicó `ma2_mixed_stock_combo` y `ma2_profile_recovery` y confirmó ejecución exclusiva del servidor. El combo mixto admite obsequios y conserva vigencias por unidad. Paramount queda pendiente hasta verificar el retiro de accesos. La recuperación de la completa conserva los perfiles en el historial. La corrección conserva el historial. Queda la comprobación autenticada en iPhone.
+
+- PR #130, commit `320dad2`. Entrega por venta mantiene el precio y retira los controles duplicados. Reemplazo abre el selector del reporte o la entrega original y las tres fuentes reutilizan el flujo de Soporte. Vigencias coloca entrega, vencimiento y proveedor en la misma fila. Las 223 pruebas y la vista previa pasaron.
+- PR #131, commit `fa82146`, activo en Netlify `6b1297115ec8f0c838f00ac5` a las 04:34 de Monterrey. Reportes valida asignación y vigencia al mostrar los servicios y al enviar. Conserva los flujos de Soporte, Garantías y Saldos, seguimiento del cliente y descarga de los PNG originales disponibles en el proyecto. Las referencias escritas permanecen disponibles para otras plataformas.
 
 ## Continuidad entre cuentas de Work
 

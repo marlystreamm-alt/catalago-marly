@@ -69,6 +69,7 @@ import {
   stockAdminClientReference,
   stockAdminRestoreDeleted,
   stockAdminRestoreComplete,
+  stockAdminMoveProfile,
   stockAdminConvertProfiles,
   stockAdminDeliver,
   stockAdminHistory,
@@ -271,6 +272,9 @@ export function StockManagerDialog({
   const formRef = useRef<HTMLDivElement | null>(null);
 
   const [toolsItem, setToolsItem] = useState<StockItem | null>(null);
+  const [moveProfile, setMoveProfile] = useState<StockItem | null>(null);
+  const [moveTargetId, setMoveTargetId] = useState("");
+  const [verifiedOldAccess, setVerifiedOldAccess] = useState(false);
   const [validityAction, setValidityAction] = useState<{ item: StockItem; kind: "renew" | "release" } | null>(null);
   const [historyItem, setHistoryItem] = useState<StockItem | null>(null);
   const [history, setHistory] = useState<HistoryRow[]>([]);
@@ -1224,7 +1228,7 @@ export function StockManagerDialog({
                 const renderUnit=(x:StockItem)=>{
                 const d = daysUntil(x.expiresOn);
                 const statusText = x.renewalStatus === "Pendiente de recuperación" ? x.renewalStatus : x.renewalStatus==="Baja anticipada" ? "Baja anticipada" : isExpired(x) ? "Caducada" : isContainer(x) ? "Dividida en perfiles · vigente" : x.status==="available"&&admin&&!availableIds.has(x.id)?"Datos incompletos":x.status === "review" ? "Validar cuenta" : ["assigned", "expiring"].includes(x.status) && d !== null && d <= 7 && d >= 0 ? `Por vencer · ${d === 0 ? "hoy" : `${d}d`}` : STOCK_STATUS_LABELS[x.status];
-                const platform = <><StockPlatformMark name={stockPlatform(x.platform).label} /><span className="min-w-0 flex-1">
+                const platform = <><StockPlatformMark name={x.platform} kind={x.stockKind} months={x.durationMonths} /><span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{stockPlatform(x.platform).label}</span>
                   <span className="flex flex-wrap items-center gap-1 text-xs font-medium text-muted-foreground"><span className={x.stockKind==="profile"?"inline-flex rounded-full bg-sky-100 px-2 py-0.5 text-sky-800 dark:bg-sky-950 dark:text-sky-200":"inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-violet-800 dark:bg-violet-950 dark:text-violet-200"}>{isMicrosoftProduct(x.platform)?"Links":x.stockKind==="profile"?"Perfiles":"Completa"}</span>{!isMicrosoftProduct(x.platform)&&x.stockKind==="profile"&&(x.profileName||(x.parentStockId?`Perfil ${children.findIndex(child=>child.id===x.id)+1}`:""))}{x.clientName?` · ${x.clientName}`:""}</span>
                   {x.status === "available" && !isContainer(x) && <span className="block text-xs text-muted-foreground">Vencimiento del cliente · Se calcula al entregar</span>}
@@ -1267,7 +1271,9 @@ export function StockManagerDialog({
                     const dot=ready?"bg-emerald-500":x.status==="available"&&!isExpired(x)?"bg-amber-500":statusDot(x);
                     return <div key={x.id} className="flex min-w-0 items-center gap-2 border-b px-2 py-2 last:border-b-0">
                       <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${dot}`}/>
-                      <button type="button" className="min-w-0 flex-1 text-left" onClick={()=>setToolsItem(x)}><span className="block truncate text-sm font-medium">{linked?(linkGroup?`Link ${children.findIndex(child=>child.id===x.id)+1}`:x.profileName||`Perfil ${children.findIndex(child=>child.id===x.id)+1}`):`${stockPlatform(x.platform).label}${x.profileName?` · ${x.profileName}`:""}`}</span><span className="block truncate text-xs text-muted-foreground">{label}{x.clientName?` · ${x.clientName}`:""}{ready ? " · Se calcula al entregar" : ""}</span></button>
+                      <button type="button" className="flex min-w-0 flex-1 items-center gap-1.5 text-left" onClick={()=>setToolsItem(x)}>
+                        {admin && !linked && <StockPlatformMark name={x.platform} kind={x.stockKind} months={x.durationMonths} />}
+                        <span className="min-w-0"><span className="block truncate text-sm font-medium">{linked?(linkGroup?`Link ${children.findIndex(child=>child.id===x.id)+1}`:x.profileName||`Perfil ${children.findIndex(child=>child.id===x.id)+1}`):`${stockPlatform(x.platform).label}${x.profileName?` · ${x.profileName}`:""}`}</span><span className="block truncate text-xs text-muted-foreground">{label}{x.clientName?` · ${x.clientName}`:""}{ready ? " · Se calcula al entregar" : ""}</span></span></button>
                       {ready&&can("stock_assign")&&<Button size="sm" disabled={busy} onClick={()=>openManualDelivery(x)}>Asignar</Button>}
                       {(!linked||linkGroup)&&<Button size="icon" variant="ghost" className="size-8 shrink-0" aria-label={linkGroup?"Opciones del link":"Opciones del perfil"} title={linkGroup?"Opciones del link":"Opciones del perfil"} onClick={()=>setToolsItem(x)}><Settings className="size-4"/></Button>}
                     </div>;
@@ -1326,11 +1332,62 @@ export function StockManagerDialog({
               onConfirm={(date, moveId) => saveRenewal(validityAction.item, date, moveId)} />}
           </DialogContent>
         </Dialog>}
+        {admin && moveProfile && <Dialog open onOpenChange={open => { if (!open && !busy) setMoveProfile(null); }}>
+          <DialogContent className="max-h-[90dvh] w-[calc(100%-1rem)] overflow-y-auto rounded-2xl p-3 sm:p-5">
+            <DialogHeader className="pr-8 text-left">
+              <DialogTitle>Reorganizar perfil</DialogTitle>
+              <DialogDescription>{moveProfile.platform} · {moveProfile.clientName}</DialogDescription>
+            </DialogHeader>
+            <form className="space-y-2.5" onSubmit={async event => {
+              event.preventDefault();
+              const target = items.find(item => item.id === moveTargetId);
+              if (busy || !target || !verifiedOldAccess) return;
+              setBusy(true);
+              try {
+                await stockAdminMoveProfile({ data: {
+                  code: getSavedCode(), sourceId: moveProfile.id, sourceVersion: moveProfile.updatedAt,
+                  targetId: target.id, targetVersion: target.updatedAt, accessRemoved: true,
+                } });
+                await load();
+                setMoveProfile(null);
+                onValidityChanged?.();
+                toast.success("Perfil reorganizado. La entrega y la vigencia se conservaron.");
+              } catch (error) {
+                toast.error(err(error));
+              } finally {
+                setBusy(false);
+              }
+            }}>
+              <label className="seller-field">
+                Perfil disponible de otra cuenta
+                <select className="buyer-select" required value={moveTargetId} onChange={e => setMoveTargetId(e.target.value)}>
+                  <option value="">Elegir perfil</option>
+                  {items.filter(item => item.parentStockId && item.parentStockId !== moveProfile.parentStockId &&
+                    item.stockKind === "profile" && item.platform.trim().toLowerCase() === moveProfile.platform.trim().toLowerCase() &&
+                    availableIds.has(item.id) && !item.supportCaseId &&
+                    providerValidity(item, items.find(parent => parent.id === item.parentStockId)) >= (moveProfile.expiresOn || businessToday()),
+                  ).map(item => (
+                    <option key={item.id} value={item.id}>{item.profileName || "Perfil"} · {item.username} · #{item.id.slice(-6)}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-1" checked={verifiedOldAccess} onChange={e => setVerifiedOldAccess(e.target.checked)} />
+                Confirmo que retiré el acceso anterior en la plataforma.
+              </label>
+              <Button className="w-full" disabled={busy || !moveTargetId || !verifiedOldAccess}>Confirmar reorganización</Button>
+            </form>
+          </DialogContent>
+        </Dialog>}
         <Dialog open={Boolean(toolsItem)} onOpenChange={(value) => !value && setToolsItem(null)}>
           <DialogContent className={admin ? "ma2-stock-actions max-h-[90dvh] w-[calc(100%_-_1rem)] max-w-xl gap-2.5 overflow-y-auto rounded-2xl p-2.5 sm:p-4" : "max-h-[90vh] max-w-xl overflow-y-auto"}>
             {toolsItem ? <>
               <DialogHeader className={admin ? "pr-7 text-left" : undefined}>
-                <DialogTitle className="flex items-center gap-2"><Settings className="size-4 shrink-0 text-primary" aria-hidden="true" />{toolsItem.platform}</DialogTitle>
+                <DialogTitle className="flex items-center gap-2">
+                  {admin ? <StockPlatformMark name={toolsItem.platform} kind={toolsItem.stockKind} months={toolsItem.durationMonths} />
+                    : <Settings className="size-4 shrink-0 text-primary" aria-hidden="true" />}
+                  {toolsItem.platform}
+                </DialogTitle>
                 <DialogDescription className={admin ? "sr-only" : undefined}>Acciones y datos privados de esta cuenta.</DialogDescription>
               </DialogHeader>
               {admin ? <>
@@ -1402,6 +1459,12 @@ export function StockManagerDialog({
                     setForm({ ...toolsItem, status: "assigned", renewalStatus: "Reposición de proveedor" });
                     setBulkMode(false); setSplitOnSave(false); setFormOpen(true); setToolsItem(null);
                   }}>Registrar cuenta nueva del proveedor</Button>}
+                {admin && toolsItem.parentStockId && ["assigned", "expiring"].includes(toolsItem.status) &&
+                  !toolsItem.supportCaseId && toolsItem.expiresOn && toolsItem.expiresOn >= businessToday() && (
+                  <Button size="sm" variant="outline" onClick={() => {
+                    setMoveTargetId(""); setVerifiedOldAccess(false); setMoveProfile(toolsItem); setToolsItem(null);
+                  }}>Reorganizar perfil</Button>
+                )}
                 {!admin && <>
                 {can("stock_edit") ? <Button size="sm" variant="outline" onClick={() => { setForm({ ...toolsItem }); setBulkMode(false); setSplitOnSave(false); setFormOpen(true); setToolsItem(null); }}><Pencil className="mr-1 size-3.5" />Editar datos</Button> : null}
                 {can("stock_edit") && can("stock_add") && toolsItem.stockKind !== "profile" && toolsItem.status === "available" ? <Button size="sm" variant="outline" onClick={() => void convertToProfiles(toolsItem)}>Convertir a perfiles</Button> : null}

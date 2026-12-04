@@ -84,3 +84,17 @@ test("the storefront banner shows the cover alone and falls back to the logo", a
   const withoutCover = renderToStaticMarkup(BusinessCover({ name: "MA²", appearance: { logoImage } }));
   assert.match(withoutCover, /<img[^>]+logo\.jpg/);
 });
+
+test("MA² custom hex colors persist independently of the stored photos and palette", () => {
+ const appearance = theme.normalizeAppearance({
+   palette: "rosa",
+   logoImage: "https://example.test/ma2.png",
+   colors: { primary: "#005abc", card: "#ffffff", text: "url(bad)", unexpected: "#111111" },
+ });
+ assert.deepEqual(appearance.colors, { primary: "#005ABC", card: "#FFFFFF" });
+ assert.equal(appearance.logoImage, "https://example.test/ma2.png");
+ assert.equal(appearance.palette, "rosa");
+ assert.equal(theme.appearanceStyle(appearance)["--ma2-accent"], "#005ABC");
+ assert.equal(theme.appearanceStyle(appearance)["--ma2-solid-card"], "#FFFFFF");
+ assert.deepEqual(theme.normalizeAppearance(JSON.parse(JSON.stringify(appearance))), appearance);
+});

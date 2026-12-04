@@ -1,5 +1,5 @@
 export type FinanceAccount={id:string;name:string;opening_cents:number;created_at:string};
-export type FinanceMove={id:string;kind:"income"|"expense"|"transfer";account_id:string;to_account_id:string|null;amount_cents:number;occurred_on:string;category:string;note:string;reference:string;source_key:string|null;sale_payment_for?:string|null;voided_source_key?:string|null;voided_at:string|null;created_at?:string};
+export type FinanceMove={id:string;kind:"income"|"expense"|"transfer";account_id:string;to_account_id:string|null;amount_cents:number;occurred_on:string;category:string;note:string;reference:string;source_key:string|null;sale_payment_for?:string|null;stock_purchase_for?:string|null;voided_source_key?:string|null;voided_at:string|null;created_at?:string};
 export type FinanceSource={key:string;kind:"income"|"expense";amount:number;date:string;category:string;title:string;receivedAt?:string;reference?:string|null;bankTransfer?:string;legacyKeys?:string[]};
 export type FinanceDebt={id:string;kind:"receivable"|"payable";name:string;amount_cents:number;due_on:string|null;note:string;created_at:string};
 export const STOCK_SALE_PAYMENT_METHODS = ["Transferencia", "Efectivo", "Tarjeta", "Otro"] as const;
@@ -74,7 +74,9 @@ export function stockExpenseSource(row: StockPurchase): FinanceSource | null {
 
 /** Inventory records are review candidates until their source is linked to a live movement. */
 export function inventorySourcesToReview(sources: FinanceSource[], moves: FinanceMove[]) {
-  const linked = new Set(moves.filter(move => !move.voided_at && move.source_key).map(move => move.source_key));
+  const linked = new Set(moves.filter(move => !move.voided_at).flatMap(move =>
+    [move.source_key, move.stock_purchase_for ? `stock-cost:${move.stock_purchase_for}` : null]
+  ));
   return chronologicalSources(sources.filter(source =>
     (source.key.startsWith("direct-sale:") || source.key.startsWith("stock-cost:")) && !linked.has(source.key)
   )).reverse();

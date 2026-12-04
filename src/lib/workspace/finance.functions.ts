@@ -43,6 +43,17 @@ export const financeStockSaleReview = createServerFn({ method: "POST" })
       ? result.error.message : "No se pudo vincular la evidencia. Actualiza y vuelve a revisar la venta.");
     return snapshot();
   });
+export const financeLinkStockPurchase = createServerFn({ method: "POST" })
+  .validator((input: unknown) => auth.extend({ stockId: id, moveId: id }).parse(input))
+  .handler(async ({ data }) => {
+    const db = await admin(data.code);
+    const result = await db.rpc("ma2_link_stock_purchase_expense", {
+      p_stock: data.stockId, p_move: data.moveId,
+    });
+    if (result.error) throw new Error(result.error.message);
+    return snapshot();
+  });
+
 export const financeListAccounts = createServerFn({ method: "POST" })
   .validator((value: unknown) => auth.parse(value))
   .handler(async ({ data }): Promise<{ id: string; name: string }[]> => {
@@ -117,6 +128,9 @@ if (data.sourceKey.startsWith("cyberdoc-cut:")) {
   return snapshot();
 }
 const source=current.sources.find(s=>s.key===data.sourceKey);
+if (data.sourceKey.startsWith("stock-cost:") && current.moves.some(move =>
+  !move.voided_at && data.sourceKey === `stock-cost:${move.stock_purchase_for}`))
+  throw Error("Esta compra ya tiene un egreso vinculado.");
 if (source?.bankTransfer) {
   const result = await db.rpc("ma2_finance_match_bank_email", {
     p_id: crypto.randomUUID(), p_transfer: source.bankTransfer, p_kind: source.kind, p_account: data.account,
