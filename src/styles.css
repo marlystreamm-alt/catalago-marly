@@ -600,3 +600,44 @@ body.ma2-appearance-active [role="dialog"],body.ma2-appearance-active [role="lis
   border-color: color-mix(in oklch, var(--destructive) 25%, var(--border));
   color: var(--card-foreground);
 }
+
+.ma2-stock-editor .ma2-stock-band {
+  border-radius: .65rem;
+  padding: .5rem .65rem;
+  background: color-mix(in oklab, var(--ma2-wash-two, #ece1fa) 64%, var(--card));
+}
+.ma2-stock-editor .ma2-stock-provider {
+  background: color-mix(in oklab, var(--ma2-wash-one, #cbf3f7) 65%, var(--card));
+}
+.ma2-stock-editor .seller-disclosure > summary.ma2-stock-band {
+  justify-content: flex-start;
+}
+.ma2-stock-editor .seller-disclosure > summary.ma2-stock-band::after {
+  margin-left: auto;
+}
+.ma2-stock-editor [role="combobox"],
+.ma2-stock-editor input[type="date"] {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.ma2-stock-editor input[type="date"]::-webkit-date-and-time-value {
+  min-width: 0;
+  text-align: left;
+}
+.dark .ma2-stock-editor .ma2-stock-band {
+  background: color-mix(in oklab, var(--ma2-wash-two, #ece1fa) 16%, var(--card));
+}
+.dark .ma2-stock-editor .ma2-stock-provider {
+  background: color-mix(in oklab, var(--ma2-wash-one, #cbf3f7) 14%, var(--card));
+}
+
+.ma2-stock-editor [role="combobox"] > svg {
+  flex-shrink: 0;
+}
+@media (max-width: 639px) {
+  .ma2-stock-editor input,
+  .ma2-stock-editor textarea {
+    font-size: 16px;
+  }
+}

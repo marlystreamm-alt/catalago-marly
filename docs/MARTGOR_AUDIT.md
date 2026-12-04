@@ -31,6 +31,8 @@ Los cambios de este bloque están en vistas previas de GitHub y Netlify. Producc
 
 Se comprobó la compilación JSX de los componentes integrados en local y la coexistencia de las ramas. Permanecen pendientes el cierre visual y la publicación, la captura de la forma de pago en el flujo de venta y las guías individuales de las demás plataformas. El registro y la conciliación existentes se conservan. Reanudar la comprobación en https://deploy-preview-119--martgor.netlify.app/?panel=1 con el acceso de administración de MA².
 
+Revisión de Agregar Stock (#119) con la referencia de Marla: se conserva la plataforma seleccionada al cambiar la duración, se identifica el vencimiento guardado sin atribuirle un origen manual y se muestra el aviso cuando el proveedor vence antes de la fecha del cliente registrada. Los cambios son de presentación y no modifican fechas, costos ni mecanismos de guardado. Pasaron 13 pruebas dirigidas de Stock, entregas y lotes, y la compilación JSX del componente. La captura de la ficha y la verificación en Safari autenticado siguen pendientes.
+
 ### Prioridad activa: MA²
 
 A solicitud explícita de Marla, quedan temporalmente suspendidos hasta nueva autorización: ampliación de las 19 pestañas y 139 permisos, configuración, carga y simulaciones de Martgor Piloto, reorganización adicional de Contrataciones y desarrollo exclusivo para otras tiendas. Preservar PR #119, #120, #121 y el resto del historial publicado. La contratación pública queda en «Próximamente».
