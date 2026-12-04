@@ -58,6 +58,7 @@ import {
   EDIT_FEATURES,
   FEATURE_LABELS,
   VIEW_FEATURES,
+  SHOP_ADMIN_PERMISSION_GROUPS,
   type FeatureKey,
   type MenuBusiness,
   type MenuCategory,
@@ -411,9 +412,15 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
       !COMMERCIAL_FEATURES.some(item => item === key) &&
       (business?.serviceKind === "store" || business?.serviceKind == null ||
         !key.endsWith("_module") || key === `${business.serviceKind}_module`)) },
-    ...(business?.serviceKind === "store" || business?.serviceKind == null
-      ? [{ title: "Permisos administrativos", keys: COMMERCIAL_FEATURES }] : []),
   ];
+  const permissionSwitch = (key: FeatureKey) => business && (
+    <label key={key} className="flex items-center gap-2 text-sm">
+      <Switch checked={business.features[key]} disabled={savingFeatures}
+        onCheckedChange={value => void toggleFeature(business, key, value)}
+        aria-label={FEATURE_LABELS[key]} />
+      <span className="min-w-0 flex-1">{FEATURE_LABELS[key]}</span>
+    </label>
+  );
   const updateBusiness = (saved: MenuBusiness) =>
     setBusinesses(prev => prev.map(item => item.id === saved.id ? saved : item));
   const spaceCategories = categories.filter((category) => category.spaceId === selectedSpaceId);
@@ -843,17 +850,25 @@ export function MenusDialog({embedded=false}:{embedded?:boolean}={}) {
                 <details className="seller-disclosure" key={title}>
                   <summary>{title}</summary>
                   <div className="seller-disclosure-body grid gap-2 sm:grid-cols-2">
-                    {keys.map(key => (
-                      <label key={key} className="flex items-center gap-2 text-sm">
-                        <Switch checked={business.features[key]} disabled={savingFeatures}
-                          onCheckedChange={value => void toggleFeature(business, key, value)}
-                          aria-label={FEATURE_LABELS[key]} />
-                        <span className="min-w-0 flex-1">{FEATURE_LABELS[key]}</span>
-                      </label>
-                    ))}
+                    {keys.map(permissionSwitch)}
                   </div>
                 </details>
               ))}
+              {(business.serviceKind === "store" || business.serviceKind == null) && (
+                <details className="seller-disclosure">
+                  <summary>Permisos administrativos</summary>
+                  <div className="seller-disclosure-body space-y-2">
+                    {SHOP_ADMIN_PERMISSION_GROUPS.map(({ title, keys }) => (
+                      <details className="seller-disclosure" key={title}>
+                        <summary>{title}</summary>
+                        <div className="seller-disclosure-body grid gap-2 sm:grid-cols-2">
+                          {keys.map(permissionSwitch)}
+                        </div>
+                      </details>
+                    ))}
+                  </div>
+                </details>
+              )}
             </ContractCard>
 
             <ContractCard id="shop-owner" title="Accesos" icon={KeyRound} onToggle={setTeamOpen}>
