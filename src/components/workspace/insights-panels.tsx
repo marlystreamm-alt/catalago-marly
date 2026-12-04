@@ -1,3 +1,4 @@
+import { isParamountProfile } from "@/lib/stock/validity";
 import { ReportAccountButton } from "./support-panel";
 import { DeliveryCard } from "./delivery-card";
 import { ReleaseStockForm, RenewStockForm } from "./stock-validity-form";
@@ -178,21 +179,21 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
     } catch (error) { toast.error(errorText(error)); }
     finally { setBusy(false); }
   };
-  const verifyUnit = async (item: StockItem, active: boolean, expiresOn?: string) => {
+  const verifyUnit = async (item: StockItem, active: boolean, expiresOn?: string, accessRecovered?: boolean) => {
     if (!active && !confirm("¿Confirmas que esta unidad ya no tiene suscripción? Pasará a Vencidas.")) return false;
     setBusy(true);
     try {
-      await stockAdminVerifyUnit({data:{code:getSavedCode(),id:item.id,version:item.updatedAt,active,expiresOn}});
+      const result = await stockAdminVerifyUnit({data:{code:getSavedCode(),id:item.id,version:item.updatedAt,active,expiresOn,accessRecovered}});
       await load(); onChanged?.();
-      toast.success(active ? "Cuenta disponible" : "Baja confirmada");
+      toast.success(result.status === "review" ? "Perfil pendiente de recuperación" : active ? "Cuenta disponible" : "Baja confirmada");
       return true;
     } catch (e) { toast.error(errorText(e)); return false; }
     finally { setBusy(false); }
   };
   const openRelease = (item: StockItem, date: string, blocked: string) => {
     if (blocked) return toast.error(blocked);
-    setDialog({ title: "Liberar cuenta", content: <ReleaseStockForm date={date} onConfirm={async value => {
-      const saved = await verifyUnit(item, true, value);
+    setDialog({ title: "Liberar cuenta", content: <ReleaseStockForm date={date} paramount={isParamountProfile(item)} onConfirm={async (value, accessRecovered) => {
+      const saved = await verifyUnit(item, true, value, accessRecovered);
       if (saved) setDialog(null);
       return saved;
     }} /> });

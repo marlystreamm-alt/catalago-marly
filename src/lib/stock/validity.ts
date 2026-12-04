@@ -15,3 +15,7 @@ export function releaseBlock(item: StockItem, today: string, linkedExpiry?: stri
   }
   return "";
 }
+
+export function isParamountProfile(item: Pick<StockItem, "platform" | "stockKind">) {
+  return item.stockKind === "profile" && /^paramount/i.test(item.platform.trim());
+}

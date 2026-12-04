@@ -127,20 +127,31 @@ export async function reviewStock(id: string, businessId: string | null, version
 }
 
 /** Validate a single sellable unit without changing sibling profiles. */
-export async function verifyStockUnit(id:string,version:string,active:boolean,expiry?:string,businessId:string|null=null){
+export async function verifyStockUnit(id:string,version:string,active:boolean,expiry?:string,businessId:string|null=null, accessRecovered=false){
   const db=await admin();
-  const query=db.from("stock_items").select("id,status,expires_on,account_type,updated_at").eq("id",id);
+  const query=db.from("stock_items").select("id,status,expires_on,account_type,updated_at,stock_kind,platform,protected_delivery_id").eq("id",id);
   const {data,error}=await (businessId ? query.eq("business_id",businessId) : query.is("business_id",null)).maybeSingle();
   if(error||!data||data.updated_at!==version||data.account_type==="split_parent")throw new Error("La cuenta cambió o es un contenedor de perfiles.");
   const children=await db.from("stock_items").select("id").eq("parent_stock_id",id).limit(1);
   if(children.error||children.data?.length)throw new Error("Valida los perfiles individualmente.");
   if(active&&!["expired","review"].includes(data.status)&&!(data.expires_on&&data.expires_on<businessToday()))throw new Error("La cuenta todavía está vigente; no se puede liberar.");
+  if (active && !businessId && data.stock_kind === "profile" && /^paramount/i.test(data.platform.trim())) {
+    const document = accessRecovered
+      ? await stockRevocationPayload(data.protected_delivery_id, "Acceso de Paramount recuperado")
+      : null;
+    const { opsDB } = await import("@/lib/workspace/operations.server");
+    const result = await opsDB().rpc("ma2_release_paramount_profile", {
+      p_id: id, p_version: version, p_expiry: expiry ?? null, p_document: document, p_access_recovered: accessRecovered,
+    });
+    if (result.error) throw new Error(result.error.message);
+    return { status: String(result.data) };
+  }
   return reviewStock(id,businessId,version,active?"verified_release":"verified_invalid",expiry,undefined,active);
 }
 
 export async function expireStockReviews() {
   const db = await admin();
-  const {data,error}=await db.from("stock_items").select("id,business_id,updated_at").eq("status","review").lt("expires_on",businessToday()).limit(100);
+  const {data,error}=await db.from("stock_items").select("id,business_id,updated_at").eq("status","review").or("renewal_status.is.null,renewal_status.neq.Pendiente de recuperación").lt("expires_on",businessToday()).limit(100);
   if(error)throw new Error(error.message);
   for(const item of data||[]){
     try{await reviewStock(item.id,item.business_id,item.updated_at,"expire");}

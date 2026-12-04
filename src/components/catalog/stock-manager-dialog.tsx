@@ -4,7 +4,7 @@ import { deliveryDateLabel } from "@/lib/stock/delivery-sort";
 import { DeliveryDates } from "@/components/workspace/delivery-dates";
 import { WhatsAppNotice } from "@/components/workspace/delivery-card";
 import { ReleaseStockForm, RenewStockForm } from "@/components/workspace/stock-validity-form";
-import { providerValidity, releaseBlock } from "@/lib/stock/validity";
+import { isParamountProfile, providerValidity, releaseBlock } from "@/lib/stock/validity";
 import { isMicrosoftInvitation } from "@/lib/stock/delivery-panel";
 import { fileToAttachment } from "@/lib/deliveries/read-attachment";
 import { opsLoad } from "@/lib/workspace/operations.functions";
@@ -72,6 +72,7 @@ import {
   stockAdminDeletedList,
   stockAdminClientReference,
   stockAdminRestoreDeleted,
+  stockAdminRestoreComplete,
   stockAdminConvertProfiles,
   stockAdminDeliver,
   stockAdminHistory,
@@ -409,7 +410,7 @@ export function StockManagerDialog({
     clientExpiry: items.filter(x=>!isContainer(x)&&(["assigned","expiring"].includes(x.status)||Boolean(x.clientName||x.deliveredOn))&&!x.expiresOn).length,
   };
   const duplicateCandidates = useMemo(() => admin ? items.filter(item => Boolean(duplicateComplete(items, item))) : [], [items, admin]);
-  const needsReview = (x: StockItem) => x.status === "review" && !isExpired(x);
+  const needsReview = (x: StockItem) => x.status === "review" && (!isExpired(x) || x.renewalStatus === "Pendiente de recuperación");
   const soldItems = items.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x));
   const renewalItems = useMemo(
     () => items.filter((x) => ["assigned", "expiring"].includes(x.status) && x.expiresOn && (daysUntil(x.expiresOn) ?? 999) <= 7),
@@ -427,6 +428,14 @@ export function StockManagerDialog({
     if (stockTab === "expired")
       base = base.filter(isExpired);
     const needle = q.trim().toLowerCase();
+    const activeSiblings = new Map<string, number>();
+    if (admin && stockTab === "available") {
+      for (const item of items) {
+        if (item.parentStockId && ["assigned", "expiring"].includes(item.status) && !isExpired(item)) {
+          activeSiblings.set(item.parentStockId, (activeSiblings.get(item.parentStockId) ?? 0) + 1);
+        }
+      }
+    }
     return base
       .filter((x) => !platformFilter || stockPlatform(x.platform).key === platformFilter.key)
       .filter(x=>kindFilter==="all"||x.stockKind===kindFilter)
@@ -444,6 +453,10 @@ export function StockManagerDialog({
       .sort((a, b) => {
         const ad = a.expiresOn ? new Date(a.expiresOn).getTime() : Number.MAX_SAFE_INTEGER;
         const bd = b.expiresOn ? new Date(b.expiresOn).getTime() : Number.MAX_SAFE_INTEGER;
+        if (admin && stockTab === "available") {
+          const priority = (unit: StockItem) => unit.parentStockId && activeSiblings.has(unit.parentStockId) ? 0 : 1;
+          if (priority(a) !== priority(b)) return priority(a) - priority(b);
+        }
         if (stockTab === "expired") return (b.expiresOn || "").localeCompare(a.expiresOn || "") || b.createdAt.localeCompare(a.createdAt);
         return stockTab === "expiring" ? ad - bd : b.createdAt.localeCompare(a.createdAt);
       });
@@ -552,6 +565,27 @@ export function StockManagerDialog({
   async function revertToComplete(x: StockItem) {
     if (busy) return;
     if (!can("stock_edit")) return toast.error("No tienes permiso para editar stock");
+    if (!ownerToken) {
+      const root = items.find(item => item.id === (x.parentStockId || x.id));
+      if (!root) return toast.error("No se encontró la cuenta original.");
+      if (!confirm("¿Confirmas que todos los perfiles están libres y que retiraste los accesos anteriores?")) return;
+      setBusy(true);
+      try {
+        await stockAdminRestoreComplete({ data: {
+          code: getSavedCode(), id: root.id, version: root.updatedAt, accessesRemoved: true,
+        } });
+        await load();
+        setToolsItem(null);
+        setKindFilter("complete");
+        setStockTab("available");
+        toast.success("Cuenta recuperada en Completas");
+      } catch (error) {
+        toast.error(err(error));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     let plan: ReturnType<typeof stockRevertPlan>;
     try { plan = stockRevertPlan(items, x); } catch(e) { toast.error(err(e)); return; }
     if (plan.children.length && !can("stock_delete")) return toast.error("No tienes permiso para retirar los perfiles derivados");
@@ -762,7 +796,7 @@ export function StockManagerDialog({
     setValidityAction({ item, kind: "release" });
   }
 
-  async function resolveReview(x: StockItem, action: "nonrenewal" | "release" | "expire", expiresOn?: string) {
+  async function resolveReview(x: StockItem, action: "nonrenewal" | "release" | "expire", expiresOn?: string, accessRecovered?: boolean) {
     if (busy || !can("stock_edit")) return false;
     if (action === "release" && ownerToken) {
       if (!confirm("¿Confirmas que la cuenta funciona y que retiraste el acceso del cliente anterior en la plataforma?")) return false;
@@ -776,13 +810,13 @@ export function StockManagerDialog({
       const decision = { id: x.id, version: x.updatedAt, active: action === "release", expiresOn };
       const result = action === "nonrenewal"
         ? ownerToken ? await stockOwnerReview({ data: { token: ownerToken, ...payload } }) : await stockAdminReview({ data: { code: getSavedCode(), ...payload } })
-        : ownerToken ? await stockOwnerVerifyUnit({ data: { token: ownerToken, ...decision } }) : await stockAdminVerifyUnit({ data: { code: getSavedCode(), ...decision } });
+        : ownerToken ? await stockOwnerVerifyUnit({ data: { token: ownerToken, ...decision } }) : await stockAdminVerifyUnit({ data: { code: getSavedCode(), ...decision, accessRecovered } });
       await load();
       setToolsItem(null);
       setValidityAction(null);
       if (!ownerToken) onValidityChanged?.();
       setStockTab(result.status === "available" ? "available" : result.status === "review" ? "review" : "expired");
-      toast.success(result.status === "available" ? "Cuenta disponible para volver a vender" : result.status === "review" ? "Cuenta enviada a Validar cuenta" : "Cuenta enviada a Vencidas");
+      toast.success(result.status === "available" ? "Cuenta disponible para volver a vender" : result.status === "review" ? (isParamountProfile(x) ? "Perfil pendiente de recuperación" : "Cuenta enviada a Validar cuenta") : "Cuenta enviada a Vencidas");
       return true;
     } catch (e) {
       toast.error(err(e));
@@ -1202,7 +1236,7 @@ export function StockManagerDialog({
                 const units=children.length&&!linkGroup?matched.filter(x=>x.id!==rootId):matched;
                 const renderUnit=(x:StockItem)=>{
                 const d = daysUntil(x.expiresOn);
-                const statusText = x.renewalStatus==="Baja anticipada" ? "Baja anticipada" : isExpired(x) ? "Caducada" : isContainer(x) ? "Dividida en perfiles · vigente" : x.status==="available"&&admin&&!availableIds.has(x.id)?"Datos incompletos":x.status === "review" ? "Validar cuenta" : ["assigned", "expiring"].includes(x.status) && d !== null && d <= 7 && d >= 0 ? `Por vencer · ${d === 0 ? "hoy" : `${d}d`}` : STOCK_STATUS_LABELS[x.status];
+                const statusText = x.renewalStatus === "Pendiente de recuperación" ? x.renewalStatus : x.renewalStatus==="Baja anticipada" ? "Baja anticipada" : isExpired(x) ? "Caducada" : isContainer(x) ? "Dividida en perfiles · vigente" : x.status==="available"&&admin&&!availableIds.has(x.id)?"Datos incompletos":x.status === "review" ? "Validar cuenta" : ["assigned", "expiring"].includes(x.status) && d !== null && d <= 7 && d >= 0 ? `Por vencer · ${d === 0 ? "hoy" : `${d}d`}` : STOCK_STATUS_LABELS[x.status];
                 const platform = <><StockPlatformMark name={stockPlatform(x.platform).label} /><span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{stockPlatform(x.platform).label}</span>
                   <span className="flex flex-wrap items-center gap-1 text-xs font-medium text-muted-foreground"><span className={x.stockKind==="profile"?"inline-flex rounded-full bg-sky-100 px-2 py-0.5 text-sky-800 dark:bg-sky-950 dark:text-sky-200":"inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-violet-800 dark:bg-violet-950 dark:text-violet-200"}>{isMicrosoftProduct(x.platform)?"Links":x.stockKind==="profile"?"Perfiles":"Completa"}</span>{!isMicrosoftProduct(x.platform)&&x.stockKind==="profile"&&(x.profileName||(x.parentStockId?`Perfil ${children.findIndex(child=>child.id===x.id)+1}`:""))}{x.clientName?` · ${x.clientName}`:""}</span>
@@ -1297,7 +1331,8 @@ export function StockManagerDialog({
             </DialogHeader>
             {validityAction.kind === "release" ? <ReleaseStockForm
               date={providerValidity(validityAction.item, items.find(item => item.id === validityAction.item.parentStockId))}
-              onConfirm={date => resolveReview(validityAction.item, "release", date)} />
+              paramount={isParamountProfile(validityAction.item)}
+              onConfirm={(date, accessRecovered) => resolveReview(validityAction.item, "release", date, accessRecovered)} />
             : <RenewStockForm expiresOn={validityAction.item.expiresOn}
               providerExpiresOn={providerValidity(validityAction.item, items.find(item => item.id === validityAction.item.parentStockId))}
               durationMonths={validityAction.item.durationMonths || 1}
@@ -1327,8 +1362,8 @@ export function StockManagerDialog({
                   <Button variant="outline" disabled={isContainer(toolsItem)} onClick={() => void copyFullAccess(toolsItem, true)}><MessageCircle aria-hidden="true" />WhatsApp</Button>
                   <Button variant="outline" onClick={() => { setForm({ ...toolsItem }); setBulkMode(false); setSplitOnSave(false); setFormOpen(true); setToolsItem(null); }}><Pencil aria-hidden="true" />Editar</Button>
                   <Button variant="outline"
-                    disabled={busy || (toolsItem.stockKind !== "profile" && (toolsItem.status !== "available" || isContainer(toolsItem)))}
-                    onClick={() => void (toolsItem.stockKind === "profile" ? revertToComplete(toolsItem) : convertToProfiles(toolsItem))}><Users aria-hidden="true" />Convertir</Button>
+                    disabled={busy || (!isContainer(toolsItem) && toolsItem.stockKind !== "profile" && toolsItem.status !== "available")}
+                    onClick={() => void (toolsItem.stockKind === "profile" || isContainer(toolsItem) ? revertToComplete(toolsItem) : convertToProfiles(toolsItem))}><Users aria-hidden="true" />Convertir</Button>
                   <Button variant="outline" disabled={isContainer(toolsItem) || toolsItem.status !== "available" || !availableIds.has(toolsItem.id)}
                     onClick={() => openManualDelivery(toolsItem)}><PackageCheck aria-hidden="true" />Asignar</Button>
                   <Button variant="outline" onClick={() => void openHistory(toolsItem)}><History aria-hidden="true" />Historial</Button>
