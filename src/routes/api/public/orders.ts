@@ -9,7 +9,7 @@ const bodySchema = z.object({
   serviceName: z.string().max(200).default("Servicio"),
   total: z.number().finite().min(0).max(1_000_000).default(0),
   items: z
-    .array(z.object({ name: z.string().max(200), price: z.number().finite().min(0).max(1_000_000), orderMode: z.literal("on_request").optional() }))
+    .array(z.object({ name: z.string().max(200), price: z.number().finite().min(0).max(1_000_000), orderMode: z.enum(["on_request", "combo"]).optional() }))
     .max(40)
     .default([]),
   message: z.string().max(4000).default(""),

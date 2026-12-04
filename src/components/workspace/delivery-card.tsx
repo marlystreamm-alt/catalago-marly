@@ -118,9 +118,10 @@ export function WhatsAppNotice({ phone, client, service, expiry, daysLeft, onMar
 }
 
 export function DeliveryCard({ platform, serviceType, client, phone = "", amount, expiry, deliveredOn, countdown, tone, daysLeft,
-  edit, credentials, onMark, validity, footer, administration,
+  edit, credentials, onMark, validity, footer, administration, embedded = false,
 }: {
   platform: string;
+  embedded?: boolean;
   serviceType?: string;
   client?: string;
   phone?: string;
@@ -147,24 +148,7 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
   };
 }) {
   const service = serviceType ? `${platform} · ${serviceType}` : platform;
-  return <details className="seller-disclosure delivery-reference-card">
-    <summary>
-      <span className="flex min-w-0 items-center gap-2">
-        {administration && <StockPlatformMark name={platform} />}
-        <span className="delivery-reference-main">
-          <strong className="delivery-reference-title" title={service}>{service}</strong>
-          <span className="delivery-reference-client">{client || "Sin cliente"}</span>
-          <span className={deliveredOn ? "delivery-summary-expiry" : undefined}>
-            {expiry ? `Vence: ${deliveryDateLabel(expiry)}` : "Sin fecha de vencimiento"}
-          </span>
-        </span>
-      </span>
-      <span className="delivery-reference-meta">
-        {amount != null && <strong>{money(amount)}</strong>}
-        <span className={`delivery-reference-count ${tone}`}>{countdown}</span>
-      </span>
-    </summary>
-    <div className="seller-disclosure-body delivery-reference-body">
+  const body = <div className={embedded ? "delivery-reference-body" : "seller-disclosure-body delivery-reference-body"}>
       <div className="delivery-reference-tools">
         {edit && <Button type="button" size="sm" variant="outline" onClick={edit}><Pencil />Editar</Button>}
         {credentials && <Button type="button" size="sm" variant="outline" onClick={credentials}><KeyRound />Credenciales</Button>}
@@ -208,6 +192,25 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
           </div>
         </details>
       )}
-    </div>
+  </div>;
+  if (embedded) return body;
+  return <details className="seller-disclosure delivery-reference-card">
+    <summary>
+      <span className="flex min-w-0 items-center gap-2">
+        {administration && <StockPlatformMark name={platform} />}
+        <span className="delivery-reference-main">
+          <strong className="delivery-reference-title" title={service}>{service}</strong>
+          <span className="delivery-reference-client">{client || "Sin cliente"}</span>
+          <span className={deliveredOn ? "delivery-summary-expiry" : undefined}>
+            {expiry ? `Vence: ${deliveryDateLabel(expiry)}` : "Sin fecha de vencimiento"}
+          </span>
+        </span>
+      </span>
+      <span className="delivery-reference-meta">
+        {amount != null && <strong>{money(amount)}</strong>}
+        <span className={`delivery-reference-count ${tone}`}>{countdown}</span>
+      </span>
+    </summary>
+    {body}
   </details>;
 }

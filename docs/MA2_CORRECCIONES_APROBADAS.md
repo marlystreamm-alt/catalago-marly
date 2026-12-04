@@ -39,3 +39,16 @@ Los originales revisados están en [public/guias-ma2](../public/guias-ma2). La d
 ## Comprobación y continuidad
 
 Validar cada bloque visual y funcionalmente con datos ficticios. En Safari de iPhone, usar las rutas de administración y portal de MA² y documentar pantalla, comprobación, coordenadas del PR y despliegue. Registrar en [MARTGOR_AUDIT.md](MARTGOR_AUDIT.md) la diferencia entre trabajo local, PR abierto y producción. Reutilizar los PR #123 a #126 y las bases publicadas #119, #122 y #127.
+
+## Combos
+
+| Pantalla | Referencia definitiva |
+| --- | --- |
+| Inventario y las dos acciones de Combos | [Inventario](referencias-ma2/inventario-combos.jpeg) |
+| Registrar paquete ya entregado | [Formulario](referencias-ma2/registrar-paquete.jpeg) |
+| Entregas · Combo desplegado | [Ficha](referencias-ma2/combo-entregado.jpeg) |
+
+- Stock, Entregas y vigencias y Combos comparten un renglón. Agregar Stock mantiene Individual y Lotes.
+- Combos ofrece Entregar combo y Registrar paquete ya entregado. En el registro histórico se captura el nombre, se selecciona o se agrega el cliente sin perder datos, se coloca el precio total y se confirma la fecha de entrega automática y editable. Cada ficha desplegable permite reutilizar la cuenta existente o capturar los datos faltantes en dos columnas. Perfiles, completas y obsequios conservan sus propias vigencias.
+- En Entregas se muestra una sola ficha, con cliente, servicios, precio, fecha, estado y un desplegable por plataforma. Los obsequios llevan 🎁. Copiar ficha, WhatsApp, Editar e Historial comparten un renglón. En Vigencias y Mis compras cada plataforma sigue siendo independiente.
+- Vincular ventas previas, conservar costos y cobros originales, descontar solo stock disponible utilizado y no contar obsequios como ventas. Los pedidos de combos del catálogo quedan pendientes hasta su atención y usan el canal de notificación existente.

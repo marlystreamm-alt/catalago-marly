@@ -4,17 +4,20 @@ import { getSavedCode } from "@/lib/notify/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { copyText } from "@/lib/browser/clipboard";
-import { money, type OpsRecord } from "@/lib/workspace/model";
+import type { PendingCombo } from "@/components/customer/web-orders";
+import { money, phoneNumber, type OpsRecord } from "@/lib/workspace/model";
 import { toast } from "sonner";
 import { HistoricalStockPackage } from "./historical-stock-package";
 
 type Row = Awaited<ReturnType<typeof comboStockLoad>>[number];
 type Selection = { price: number; gift: boolean };
 
-export function StockComboPlanner({ records = [], onDelivered }: {
+export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
   records?: OpsRecord[];
   onDelivered?: () => void;
+  pendingOrder?: PendingCombo;
 }) {
+  const [mode, setMode] = useState<"deliver" | "historical">("deliver");
   const [filter, setFilter] = useState<"mixed" | "profile" | "complete">("mixed");
   const [rows, setRows] = useState<Row[]>([]);
   const [selection, setSelection] = useState<Record<string, Selection>>({});
@@ -22,7 +25,7 @@ export function StockComboPlanner({ records = [], onDelivered }: {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [client, setClient] = useState("");
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(pendingOrder?.title.slice(0,140) || "");
   const [protect, setProtect] = useState(true);
   const [result, setResult] = useState<{ text: string; url: string } | null>(null);
   const request = useRef<{ key: string; id: string } | null>(null);
@@ -49,6 +52,14 @@ export function StockComboPlanner({ records = [], onDelivered }: {
   const clients = records.filter(row => row.module === "clients" && row.status === "active" &&
     (!row.data.shopId || row.data.shopId === "main"));
 
+  useEffect(() => {
+    if (!pendingOrder?.whatsapp) return;
+    const matches = records.filter(record => record.module === "clients" && record.status === "active" &&
+      (!record.data.shopId || record.data.shopId === "main") &&
+      phoneNumber(record.data.whatsapp || "") === phoneNumber(pendingOrder.whatsapp));
+    if (matches.length === 1) setClient(matches[0].id);
+  }, [pendingOrder, records]);
+
   function toggle(row: Row, include: boolean) {
     setSelection(previous => {
       const next = { ...previous };
@@ -60,6 +71,10 @@ export function StockComboPlanner({ records = [], onDelivered }: {
 
   async function assign() {
     if (busy || loading || chosen.length < 2 || chosen.length > 20) return;
+    if (pendingOrder && Math.round(total * 100) !== Math.round(pendingOrder.total * 100)) {
+      setError("El total de las cuentas debe coincidir con el importe del pedido.");
+      return;
+    }
     if (!confirm(`¿Asignar ${chosen.length} cuentas al cliente por ${money(total)}?`)) return;
     const items = chosen.map(row => ({ id: row.id, version: row.version, ...selection[row.id] }));
     const key = JSON.stringify([client, title, protect, items.map(({ id, price, gift }) => [id, price, gift])]);
@@ -70,7 +85,7 @@ export function StockComboPlanner({ records = [], onDelivered }: {
     try {
       const delivery = await comboAssign({ data: {
         code: getSavedCode(), requestId: request.current.id, clientId: client, title,
-        kind: "mixed", protected: protect, items,
+        kind: "mixed", protected: protect, items, pendingOrderId: pendingOrder?.id,
       } });
       setResult(delivery);
       request.current = null;
@@ -85,9 +100,16 @@ export function StockComboPlanner({ records = [], onDelivered }: {
   }
 
   return (
-    <section className="seller-card space-y-4">
-      <h2 className="text-lg font-bold">Armar y entregar combo</h2>
-      <HistoricalStockPackage clients={clients} />
+    <section className="grid gap-3 rounded-2xl bg-card p-3">
+      <h2 className="text-lg font-bold">Combos</h2>
+      <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Combos">
+        <Button className="h-auto min-h-11 whitespace-normal px-2 text-center leading-tight" aria-pressed={mode === "deliver"} variant={mode === "deliver" ? "default" : "secondary"} onClick={() => setMode("deliver")}>Entregar combo</Button>
+        <Button className="h-auto min-h-11 whitespace-normal px-2 text-center leading-tight" aria-pressed={mode === "historical"} variant={mode === "historical" ? "default" : "secondary"} onClick={() => setMode("historical")}>Registrar paquete ya entregado</Button>
+      </div>
+      <div hidden={mode !== "historical"}>
+        <HistoricalStockPackage clients={clients} onDelivered={onDelivered} />
+      </div>
+      <div hidden={mode !== "deliver"} className="grid gap-3">
       <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Filtrar existencias">
         {([["mixed", "Todas"], ["profile", "Perfiles"], ["complete", "Completas"]] as const).map(([value, label]) => (
           <Button key={value} type="button" size="sm" variant={filter === value ? "default" : "outline"}
@@ -95,6 +117,7 @@ export function StockComboPlanner({ records = [], onDelivered }: {
         ))}
       </div>
       <Button type="button" variant="outline" onClick={() => void load()} disabled={loading || busy}>Actualizar stock</Button>
+      {pendingOrder && <p className="text-sm">Pedido de catálogo · {money(pendingOrder.total)}</p>}
       {error && <p role="alert" className="text-destructive">{error}</p>}
       {loading ? <p>Consultando inventario…</p> : visible.length ? visible.map(row => (
         <div key={row.id} className="space-y-2 rounded-xl border p-2.5">
@@ -155,6 +178,7 @@ export function StockComboPlanner({ records = [], onDelivered }: {
         <Button onClick={() => void copyText(result.text)}>Copiar entrega</Button>
         {onDelivered && <Button variant="outline" onClick={onDelivered}>Ir a Entregas</Button>}
       </div>}
+      </div>
     </section>
   );
 }

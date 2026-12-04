@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { useCatalogStore } from "@/lib/catalog/store";
 import { clearCart, readCart, writeCart, type CartLine } from "@/lib/catalog/cart";
+import { catalogCombo } from "@/lib/catalog/combo-orders";
 import { reportOrder } from "@/lib/notify/client";
 
 const money = (n: number) =>
@@ -76,6 +77,8 @@ export function CartDialog() {
       items: lines.map((line) => ({
         name: `${line.qty} x ${line.name}`,
         price: line.price * line.qty,
+        orderMode: catalogCombo(catalog.id, line.name, catalog.categories.find(category => category.id ===
+          catalog.services.find(service => service.id === line.id)?.categoryId)?.name) ? "combo" : undefined,
       })),
       message,
       link: window.location.href,

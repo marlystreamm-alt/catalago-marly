@@ -152,8 +152,15 @@ async function readCustomerDashboard(ctx: Awaited<ReturnType<typeof import("./cu
   const reportableServices = ctx.shop.id ? [] : await (
     await import("@/lib/reports/assigned-services.server")
   ).mainAssignedReportServices(ctx.client.id, records, entries).catch(() => []);
+  const comboUnits = ctx.shop.id || !records.some(record => record.data.comboStockIds) ? [] : await (await import("./combo-access.server")).assignedComboUnits(ctx.client.id, records);
+  const paidIds = new Set((orders.data || []).map((order: { id: string }) => order.id));
+  const comboPurchases = comboUnits.filter(unit => !paidIds.has(unit.row.related_order_id)).map(({ row, gift, combo }) => ({
+    id: String(row.id), title: String(row.platform) + " · " + String(row.account_type), gift, combo,
+    expiresOn: String(row.expires_on), deliveredOn: String(row.delivered_on),
+  }));
   const now = Date.now();
   return {
+    comboPurchases,
     shop: ctx.shop,
     reportSettings,
     reportableServices,
@@ -190,6 +197,7 @@ async function readCustomerDashboard(ctx: Awaited<ReturnType<typeof import("./cu
         message: r.data.message || "",
         reply: r.data.reply || "",
         deliveryUrl: r.data.deliveryUrl || "",
+        isCombo: Boolean(r.data.comboStockIds),
         orderId: r.data.orderId || "",
         purchaseTitle: r.data.purchaseTitle || "",
         createdAt: r.createdAt,
@@ -372,6 +380,17 @@ export const customerDelivery = createServerFn({ method: "POST" })
       guides,
     };
   });
+export const customerComboDelivery = createServerFn({ method: "POST" })
+  .validator((value: unknown) => shop.extend({ orderId: z.string().uuid() }).parse(value))
+  .handler(async ({ data }) => {
+    const c = await server();
+    const context = await c.customerContext(data.slug);
+    if (context.shop.id || context.account.must_change) throw new Error("Entrega no disponible");
+    return (await import("./combo-access.server")).readComboUnit(
+      context.client.id, await c.customerRecords(context.client.id), data.orderId,
+    );
+  });
+
 export const customerWebDelivery = createServerFn({ method: "POST" })
   .validator((v: unknown) => shop.extend({ orderId: z.string().uuid() }).parse(v))
   .handler(async ({ data }) => {

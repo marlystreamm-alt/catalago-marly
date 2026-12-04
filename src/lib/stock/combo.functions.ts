@@ -55,7 +55,7 @@ export const comboStockLoad=createServerFn({method:"POST"}).validator((v:unknown
      : Number(prices.get(pricingKey(row.platform, row.stock_kind, row.duration_months))?.retail_cents || 0) / 100,
  }));
 });
-export const comboAssign=createServerFn({method:"POST"}).validator((v:unknown)=>auth.extend({requestId:z.string().uuid(),clientId:z.string().uuid(),title:z.string().trim().min(2).max(140),kind,protected:z.boolean(),items:z.array(comboUnit).min(2).max(20)}).parse(v)).handler(async({data})=>{
+export const comboAssign=createServerFn({method:"POST"}).validator((v:unknown)=>auth.extend({requestId:z.string().uuid(),pendingOrderId:z.string().uuid().optional(),clientId:z.string().uuid(),title:z.string().trim().min(2).max(140),kind,protected:z.boolean(),items:z.array(comboUnit).min(2).max(20)}).parse(v)).handler(async({data})=>{
  await gate(data.code);
  const ops=await import("@/lib/workspace/operations.server"),ds=await import("@/lib/deliveries/deliveries.server"),db=ops.opsDB();
  const client=await ops.readRecord(data.clientId);
@@ -71,7 +71,7 @@ export const comboAssign=createServerFn({method:"POST"}).validator((v:unknown)=>
    return [id, Math.round(unit.price * 100), unit.gift];
  }));
  const existing=await ops.readRecord(data.requestId).catch(()=>null);
- if(existing){if(existing.module!=="requests"||existing.data.clientId!==client.id||existing.data.comboStockIds!==JSON.stringify(ids)||(existing.data.comboComposition && existing.data.comboComposition!==composition))throw new Error("Solicitud ya utilizada");return {id:existing.id,text:existing.data.reply||"",url:existing.data.deliveryUrl||""};}
+ if(existing){if(existing.data.pendingOrderId!==data.pendingOrderId||existing.module!=="requests"||existing.data.clientId!==client.id||existing.data.comboStockIds!==JSON.stringify(ids)||(existing.data.comboComposition && existing.data.comboComposition!==composition))throw new Error("Solicitud ya utilizada");return {id:existing.id,text:existing.data.reply||"",url:existing.data.deliveryUrl||""};}
  const {data:raw,error}=await db.from("stock_items").select("*").in("id",ids).is("business_id",null);
  if(error||raw?.length!==ids.length)throw new Error("No se encontraron todas las cuentas");
  const stock=await Promise.all(raw.map((r:any)=>(import("./stock.server")).then(s=>s.rowToStock(r))));
@@ -107,8 +107,15 @@ export const comboAssign=createServerFn({method:"POST"}).validator((v:unknown)=>
   document=await ds.encryptPayload(payload);url="https://martgor.shop/e/"+data.requestId+"?t="+encodeURIComponent(token);reply="Documento: "+url+"\nContraseña: "+accessPassword;
  }
  reply+=transferReferenceMessage(client.clientReference);
- const payload=await ds.encryptPayload({clientId:client.id,platform:data.title,amount:String(total),message:stock.map(s=>s.platform).join(" · "),reply,deliveryUrl:url,comboStockIds:JSON.stringify(ids),comboComposition:composition});
- const {error:assignError}=await db.rpc("ma2_assign_stock_combo_wallet",{p_request:data.requestId,p_client:client.id,p_client_version:client.version,p_name:client.title,p_phone:phone,p_title:data.title,p_kind:data.kind,p_items:data.items,p_payload:payload,p_document:document});
+ const payload=await ds.encryptPayload({clientId:client.id,platform:data.title,amount:String(total),message:stock.map(s=>s.platform).join(" · "),reply,deliveryUrl:url,comboStockIds:JSON.stringify(ids),comboComposition:composition,deliveredOn:today,pendingOrderId:data.pendingOrderId,
+  comboServices:JSON.stringify(stock.map(unit => ({
+    id:unit.id, platform:unit.platform, months:unit.durationMonths, gift:items.get(unit.id)?.gift,
+    expires:unit.startsOnSale ? customerExpiryAtDelivery(today,unit.durationMonths) : unit.expiresOn,
+  }))) });
+ const params={p_request:data.requestId,p_client:client.id,p_client_version:client.version,p_name:client.title,p_phone:phone,p_title:data.title,p_kind:data.kind,p_items:data.items,p_payload:payload,p_document:document};
+ const {error:assignError}=data.pendingOrderId
+   ? await db.rpc("ma2_assign_catalog_combo", {...params,p_order:data.pendingOrderId})
+   : await db.rpc("ma2_assign_stock_combo_wallet",params);
  if(assignError)throw new Error(assignError.message||"No se pudo asignar el combo");
  const saved=await ops.readRecord(data.requestId);
  return {id:saved.id,text:saved.data.reply||"",url:saved.data.deliveryUrl||""};
@@ -124,67 +131,116 @@ export const comboCopyCredentials=createServerFn({method:"POST"}).validator((v:u
  return doc.notes;
 });
 
-const historicalDate = z.string().date();
-const historicalAmount = z.number().int().min(0).max(100_000_000);
+const historicalItem = z.object({
+  stockId: z.string().uuid().optional(),
+  platform: z.string().trim().min(1).max(100),
+  kind: z.enum(["profile", "complete"]),
+  months: z.number().int().min(1).max(36),
+  expires: z.string().date(),
+  username: z.string().trim().max(250),
+  password: z.string().max(1000),
+  profileName: z.string().trim().max(100),
+  pin: z.string().trim().max(20),
+  gift: z.boolean(),
+}).refine(item => Boolean(item.stockId || (item.username && item.password)), "Completa las credenciales de cada cuenta nueva.");
+
+async function historicalClient(id: string) {
+  const ops = await import("@/lib/workspace/operations.server");
+  const client = await ops.readRecord(id);
+  const { validWhatsApp, phoneNumber } = await import("@/lib/workspace/model");
+  if (client.module !== "clients" || client.status !== "active" ||
+      (client.data.shopId && client.data.shopId !== "main") || !validWhatsApp(client.data.whatsapp || "")) {
+    throw new Error("Selecciona un cliente de MA² con WhatsApp válido.");
+  }
+  return { client, phone: phoneNumber(client.data.whatsapp) };
+}
+
+export const historicalComboChoices = createServerFn({ method: "POST" })
+  .validator((value: unknown) => auth.extend({ clientId: z.string().uuid().optional() }).parse(value))
+  .handler(async ({ data }) => {
+    await gate(data.code);
+    const { opsDB } = await import("@/lib/workspace/operations.server");
+    const phone = data.clientId ? (await historicalClient(data.clientId)).phone : "";
+    const result = await opsDB().rpc("ma2_historical_combo_choices", { p_phone: phone });
+    if (result.error) throw new Error("No se pudieron consultar las cuentas.");
+    return (result.data as {
+      id: string; platform: string; stock_kind: "profile" | "complete"; duration_months: number;
+      expires_on: string | null; username: string; profile_name: string | null; already_delivered: boolean;
+    }[]).map(row => ({ id: row.id, platform: row.platform, kind: row.stock_kind, months: row.duration_months,
+      expires: row.expires_on, username: row.username, profileName: row.profile_name || "",
+      existing: row.already_delivered }));
+  });
+
 export const registerHistoricalStockPackage = createServerFn({ method: "POST" })
   .validator((value: unknown) => auth.extend({
-    clientId: z.string().uuid(),
-    bought: historicalDate,
-    delivered: historicalDate,
-    expires: historicalDate,
-    cost: historicalAmount,
-    sale: historicalAmount,
-    items: z.array(z.object({
-      platform: z.string().trim().min(1).max(100),
-      username: z.string().trim().email().max(250),
-      password: z.string().min(1).max(1000),
-    })).length(2),
+    requestId: z.string().uuid(), clientId: z.string().uuid(), title: z.string().trim().min(2).max(140),
+    delivered: z.string().date(), sale: z.number().int().min(0).max(100_000_000), items: z.array(historicalItem).min(2).max(20),
   }).parse(value))
   .handler(async ({ data }) => {
     await gate(data.code);
-    const [ops, encryption, model] = await Promise.all([
-      import("@/lib/workspace/operations.server"),
-      import("@/lib/deliveries/deliveries.server"),
-      import("@/lib/workspace/model"),
+    const { client, phone } = await historicalClient(data.clientId);
+    const [{ opsDB, readRecord }, encryption, { rowToStock }, { createHash }] = await Promise.all([
+      import("@/lib/workspace/operations.server"), import("@/lib/deliveries/deliveries.server"),
+      import("./stock.server"), import("node:crypto"),
     ]);
-    const client = await ops.readRecord(data.clientId);
-    const phone = client.data.whatsapp || "";
-    if (client.module !== "clients" || client.status !== "active" ||
-        (client.data.shopId && client.data.shopId !== "main") || !model.validWhatsApp(phone)) {
-      throw new Error("Selecciona una ficha vigente con WhatsApp válido.");
+    const db = opsDB();
+    const picked = data.items.flatMap(item => item.stockId ? [item.stockId] : []);
+    if (new Set(picked).size !== picked.length) throw new Error("No repitas la misma cuenta.");
+    const digest = createHash("sha256").update(JSON.stringify([client.id, data.title, data.delivered, data.sale, data.items])).digest("hex");
+    const existing = await readRecord(data.requestId).catch(() => null);
+    if (existing) {
+      if (existing.data.clientId === client.id && existing.data.comboRetry === digest) return { id: existing.id };
+      throw new Error("Solicitud ya utilizada.");
     }
-
-    const accounts = [...data.items].sort((a, b) => a.username.toLowerCase().localeCompare(b.username.toLowerCase()));
-    if (accounts[0].username.toLowerCase() === accounts[1].username.toLowerCase()) {
-      throw new Error("Las dos cuentas deben ser distintas.");
+    const found = picked.length ? await db.from("stock_items").select("*").is("business_id", null).in("id", picked) : {data: [], error: null};
+    if (found.error || found.data?.length !== picked.length) throw new Error("Una cuenta ya no está disponible.");
+    const existingById = new Map((await Promise.all((found.data ?? []).map(rowToStock))).map(unit => [unit.id, unit]));
+    const priorIds = [...new Set([...existingById.values()].flatMap(unit =>
+      unit.status !== "available" && z.string().uuid().safeParse(unit.relatedOrderId).success ? [unit.relatedOrderId] : [],
+    ))];
+    const priorRecords = new Map(await Promise.all(priorIds.map(async id => [id, await readRecord(id).catch(() => null)] as const)));
+    const services = [];
+    const rows = [];
+    for (const item of data.items) {
+      const current = item.stockId ? existingById.get(item.stockId) : undefined;
+      const alreadyDelivered = Boolean(current?.deliveredOn && current.status !== "available");
+      const prior = current && alreadyDelivered ? priorRecords.get(current.relatedOrderId) : undefined;
+      if (prior?.data.comboStockIds) throw new Error("Una cuenta ya está vinculada a otro combo.");
+      if (prior?.data.clientId && prior.data.clientId !== client.id) throw new Error("Una cuenta pertenece a otro cliente.");
+      const id = current?.id ?? crypto.randomUUID();
+      const platform = current?.platform ?? item.platform;
+      const expires = alreadyDelivered && current?.expiresOn ? current.expiresOn : item.expires;
+      const months = alreadyDelivered && current ? current.durationMonths : item.months;
+      services.push({ id, platform, expires, months, gift: item.gift, originalOrder: alreadyDelivered ? current?.relatedOrderId : undefined, originalDelivered: alreadyDelivered ? current?.deliveredOn : undefined });
+      rows.push({ id, existing: Boolean(current), version: current?.updatedAt, platform,
+        kind: current?.stockKind ?? item.kind, expires, months, gift: item.gift, username: item.username,
+        profile_name: item.profileName, pin: item.pin,
+        password_cipher: current ? undefined : await encryption.encryptPayload({ password: item.password }),
+      });
     }
-    const { createHash } = await import("node:crypto");
-    const hex = createHash("sha256").update(JSON.stringify([
-      "historical-stock-package", client.id, accounts.map(account => account.username.toLowerCase()),
-    ])).digest("hex").slice(0, 32);
-    const request = [hex.slice(0,8), hex.slice(8,12), hex.slice(12,16), hex.slice(16,20), hex.slice(20)].join("-");
-    const title = accounts.map(account => account.platform).join(" + ").slice(0, 140);
-    const items = await Promise.all(accounts.map(async account => ({
-      id: crypto.randomUUID(),
-      platform: account.platform,
-      username: account.username,
-      password_cipher: await encryption.encryptPayload({ password: account.password }),
-    })));
     const payload = await encryption.encryptPayload({
-      clientId: client.id,
-      platform: title,
-      amount: String(data.sale / 100),
-      message: "Paquete entregado el " + data.delivered,
-      comboStockIds: JSON.stringify(items.map(item => item.id).sort()),
-      reply: accounts.map(account =>
-        [account.platform, "Usuario: " + account.username, "Contraseña: " + account.password].join("\n")
-      ).join("\n\n"),
+      clientId: client.id, platform: data.title, amount: String(data.sale / 100), deliveredOn: data.delivered,
+      message: services.map(service => service.platform).join(" · "),
+      comboStockIds: JSON.stringify(services.map(service => service.id).sort()),
+      comboServices: JSON.stringify(services), comboRetry: digest,
     });
-    const { error } = await ops.opsDB().rpc("ma2_register_historical_stock_package", {
-      p_request: request, p_client: client.id, p_version: client.version, p_name: client.title,
-      p_phone: phone, p_title: title, p_bought: data.bought, p_delivered: data.delivered,
-      p_expires: data.expires, p_cost: data.cost, p_sale: data.sale, p_items: items, p_payload: payload,
+    const { error } = await db.rpc("ma2_register_combo_delivered", {
+      p_request: data.requestId, p_client: client.id, p_version: client.version, p_name: client.title,
+      p_phone: phone, p_title: data.title, p_delivered: data.delivered, p_sale: data.sale,
+      p_items: rows, p_payload: payload, p_retry: digest,
     });
     if (error) throw Error(error.code === "P0001" ? error.message : "No se pudo guardar el paquete.");
-    return { id: request };
+    return { id: data.requestId };
+  });
+
+export const comboRename = createServerFn({ method: "POST" })
+  .validator((value: unknown) => auth.extend({ id: z.string().uuid(), version: z.number().int(), title: z.string().trim().min(2).max(140) }).parse(value))
+  .handler(async ({ data }) => {
+    await gate(data.code);
+    const ops = await import("@/lib/workspace/operations.server");
+    const record = await ops.readRecord(data.id);
+    if (record.module !== "requests" || record.status !== "completed" || !record.data.comboStockIds || record.version !== data.version) {
+      throw new Error("La entrega cambió. Actualiza antes de editar.");
+    }
+    await ops.changeRecord(record, { title: data.title, data: { ...record.data, platform: data.title } });
   });
