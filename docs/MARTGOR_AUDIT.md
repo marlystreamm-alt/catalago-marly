@@ -16,22 +16,26 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 
 ## Continuidad entre cuentas de Work
 
+### Agregar Stock de MA² publicado
+
+- PR #119, commit de publicación `739611478aa1ac295c8e643af63efc44b50a3429`, despliegue de producción de Netlify `6b123aefd489bff07ea1edf5`, activo desde las 22:01 del 3 de diciembre de 2026 (Monterrey). Ruta: Inventario → Stock → Agregar stock.
+- Sesión administrativa en la vista previa: seleccionar Disney Premium y cambiar a tres meses conservó el plan y recalculó la vigencia del proveedor desde la fecha de compra en Monterrey. También se comprobaron la sección Ajustar fechas, el costo explícito de $0.00 y el indicador «Se calcula al entregar». Se capturó la ficha real en Chrome. No se guardaron datos ni se ejecutaron movimientos. Queda revisar la distribución en Safari de iPhone.
+
 ### Cambios de MA² en revisión
 
-Los cambios de este bloque están en vistas previas de GitHub y Netlify. Producción sigue en el despliegue `6b1215ac1214f00d021d1eff` de #121. Falta comparar las fichas en Safari de iPhone con sesión de MA² y capturar el resultado real. Revisar solo lectura, sin guardar inventario, registrar cobros, enviar reportes reales ni ejecutar reemplazos.
+Los PR de este bloque permanecen en revisión. Falta comparar sus fichas en Safari de iPhone con sesión de MA² y capturar el resultado real. Revisar solo lectura, sin guardar inventario, registrar cobros, enviar reportes reales ni ejecutar reemplazos.
 
 | PR y commit | Comprobación |
 | --- | --- |
-| #119 `4084fd5` | Inventario → Stock → Agregar stock. |
-| #122 `fcb64bf` | Inventario → Stock → Disponible → Opciones → Asignar a cliente. Nueve pruebas dirigidas aprobadas. |
+| #122 `29f7cfb` | Inventario → Stock → Disponible → Opciones → Asignar a cliente. La forma de pago queda en el folio de la venta. Nueve pruebas dirigidas aprobadas. |
 | #123 `998c85f` | Soporte → Reportes de inventario → Cliente → Reemplazar. Tres pruebas dirigidas del proveedor aprobadas. |
 | #124 `a47d855` | Inventario → Entregas y vigencias y portal → Mis compras → Ver acceso y guía. Cinco pruebas dirigidas aprobadas. |
 | #125 `9122a7b` | Portal → Reportes / Mis reportes y Soporte → Reportes de inventario. 32 pruebas dirigidas aprobadas. |
-| #126 `b104096` | Proveedores → Garantías y saldo a favor y portal → Mis compras → Ver acceso y guía → Guía para entrar a Netflix. |
+| #126 `cde8126` | Proveedores → Garantías y saldo a favor y portal → Mis compras → Ver acceso y guía. Netflix y doce guías adicionales. |
 
-Se comprobó la compilación JSX de los componentes integrados en local y la coexistencia de las ramas. Permanecen pendientes el cierre visual y la publicación, la captura de la forma de pago en el flujo de venta y las guías individuales de las demás plataformas. El registro y la conciliación existentes se conservan. Reanudar la comprobación en https://deploy-preview-119--martgor.netlify.app/?panel=1 con el acceso de administración de MA².
+Se comprobó la compilación JSX de los componentes integrados en local y la coexistencia de las ramas. Quedan la comprobación visual y la publicación de estos PR, el flujo de vinculación del cobro desde la entrega y las guías de las plataformas restantes. El registro y la conciliación existentes se conservan.
 
-Revisión de Agregar Stock (#119) con la referencia de Marla: se conserva la plataforma seleccionada al cambiar la duración, se identifica el vencimiento guardado sin atribuirle un origen manual y se muestra el aviso cuando el proveedor vence antes de la fecha del cliente registrada. Los cambios son de presentación y no modifican fechas, costos ni mecanismos de guardado. Pasaron 13 pruebas dirigidas de Stock, entregas y lotes, y la compilación JSX del componente. La captura de la ficha y la verificación en Safari autenticado siguen pendientes.
+Revisión de Agregar Stock (#119) con la referencia de Marla: se conserva la plataforma seleccionada al cambiar la duración, se identifica el vencimiento guardado sin atribuirle un origen manual y se muestra el aviso cuando el proveedor vence antes de la fecha del cliente registrada. Los cambios son de presentación y no modifican fechas, costos ni mecanismos de guardado. Pasaron 13 pruebas dirigidas de Stock, entregas y lotes, y la compilación de producción.
 
 ### Prioridad activa: MA²
 
