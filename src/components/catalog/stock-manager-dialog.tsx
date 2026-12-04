@@ -1,5 +1,4 @@
 import { ReportAccountButton } from "@/components/workspace/support-panel";
-import { isStockFreeOrder } from "@/lib/customer/order-flow";
 import { deliveryDateLabel } from "@/lib/stock/delivery-sort";
 import { DeliveryDates } from "@/components/workspace/delivery-dates";
 import { WhatsAppNotice } from "@/components/workspace/delivery-card";
@@ -8,7 +7,6 @@ import { isParamountProfile, providerValidity, releaseBlock } from "@/lib/stock/
 import { isMicrosoftInvitation } from "@/lib/stock/delivery-panel";
 import { fileToAttachment } from "@/lib/deliveries/read-attachment";
 import { opsLoad } from "@/lib/workspace/operations.functions";
-import { STOCK_SALE_PAYMENT_METHODS, type StockSalePaymentMethod } from "@/lib/workspace/finance";
 import { ContactPhoneInput } from "@/components/workspace/contact-phone-input";
 import { phoneNumber, validWhatsApp, validFullName, transferReferenceMessage } from "@/lib/workspace/model";
 import { pricingLoad } from "@/lib/customer/pricing.functions";
@@ -65,8 +63,6 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { Textarea } from "@/components/ui/textarea";
 import { getSavedCode } from "@/lib/notify/client";
 import { copyText } from "@/lib/browser/clipboard";
-import { cyberdocsListOrders } from "@/lib/cyberdocs/cyberdocs.functions";
-import type { CyberDocsOrder } from "@/lib/cyberdocs/types";
 import {
   stockAdminDelete,
   stockAdminDeletedList,
@@ -258,7 +254,6 @@ export function StockManagerDialog({
   const [availability,setAvailability]=useState<"all"|"ready"|"incomplete">("all");
   const [dataGap,setDataGap]=useState<StockDataGap>("all");
   const [platformFilter, setPlatformFilter] = useState(initialPlatform);
-  const [cyberdocOrders, setCyberdocOrders] = useState<CyberDocsOrder[]>([]);
 
   const [formOpen, setFormOpen] = useState(autoAdd || Boolean(initialEdit));
   const [bulkMode, setBulkMode] = useState(autoAdd && startInLots);
@@ -316,8 +311,6 @@ export function StockManagerDialog({
     : "";
   const providerShortfall = providerCoverageEndsEarly(deliver?.providerExpiresOn, deliveryExpiry);
   const [deliverSalePrice, setDeliverSalePrice] = useState("");
-  const [deliverPaymentMethod, setDeliverPaymentMethod] = useState<StockSalePaymentMethod | "">("");
-  const [deliverOrderRef, setDeliverOrderRef] = useState("");
   useEffect(()=>{
     if(!admin || (!formOpen && !deliveryOpen))return;
     let active=true;
@@ -329,7 +322,7 @@ export function StockManagerDialog({
     }).catch(() => {});
     return ()=>{active=false;};
   },[admin,formOpen,deliveryOpen,code]);
-  const formPrice=prices.find(row=>row.key===pricingKey(form.platform,form.stockKind,form.durationMonths));
+  const formPrice=prices.find(row=>row.key===pricingKey(form.platform,form.stockKind,form.durationMonths || 1));
   useEffect(()=>{
     if(!formOpen || form.id || !formPrice)return;
     setForm(current=>({...current,salePrice:formPrice.retailCents!=null?formPrice.retailCents/100:current.salePrice,provider:formPrice.provider||current.provider}));
@@ -351,13 +344,13 @@ export function StockManagerDialog({
     setDeliverWhatsapp(client?.whatsapp || "");
   }
 
-  const deliveryPrice=deliver && prices.find(row=>row.key===pricingKey(deliver.platform,deliver.stockKind,deliver.durationMonths));
+  const deliveryPrice=deliver && prices.find(row=>row.key===pricingKey(deliver.platform,deliver.stockKind,deliver.durationMonths || 1));
   useEffect(()=>{
-    if(!deliver || deliverOrderRef || !deliveryPrice)return;
+    if(!deliver || !deliveryPrice)return;
     const cents=selectedClient?.priceTier==="reseller"?deliveryPrice.resellerCents:deliveryPrice.retailCents;
     if(cents!=null)setDeliverSalePrice(String(cents/100));
     else if(selectedClient?.priceTier==="reseller")setDeliverSalePrice("");
-  },[deliver,deliverOrderRef,deliveryPrice,selectedClient?.priceTier,clientChoice]);
+  },[deliver,deliveryPrice,selectedClient?.priceTier,clientChoice]);
   const deliveryRequestId=useRef("");
   const [protect, setProtect] = useState(true);
   const [accessPassword, setAccessPassword] = useState("");
@@ -374,10 +367,6 @@ export function StockManagerDialog({
         ? await stockOwnerList({ data: { token: ownerToken } })
         : await stockAdminList({ data: { code } });
       setItems(next);
-      if (admin) {
-        const orders = await cyberdocsListOrders({ data: { code } });
-        setCyberdocOrders(orders);
-      }
     } catch (e) {
       toast.error(err(e));
     } finally {
@@ -840,8 +829,6 @@ export function StockManagerDialog({
     setClientsLoading(admin);
     setDeliverStockExpires("");
     setDeliverSalePrice(item.salePrice ? String(item.salePrice) : "");
-    setDeliverPaymentMethod("");
-    setDeliverOrderRef("");
     setToolsItem(null);
   }
 
@@ -852,19 +839,19 @@ export function StockManagerDialog({
     if (!admin && protect && (accessPassword.length < 4 || accessPassword !== confirmPassword)) return toast.error("Revisa la contraseña de protección");
     const incomplete = !validFullName(deliverClient);
     if (incomplete && !confirm("Faltan datos del cliente (nombre completo). ¿Confirmas que deseas guardar la asignación con los datos disponibles?")) return;
-    if(admin&&!deliverOrderRef){const price=Number(deliverSalePrice);if(!Number.isFinite(price)||price<0)return toast.error("Escribe un precio de venta válido.");if(!confirm(`¿Asignar esta cuenta por $${price.toFixed(2)}? El saldo de la tienda no se modificará.`))return;}
+    if(admin){const price=Number(deliverSalePrice);if(!Number.isFinite(price)||price<0)return toast.error("Escribe un precio de venta válido.");if(!confirm(`¿Asignar esta cuenta por $${price.toFixed(2)}? El saldo de la tienda no se modificará.`))return;}
     const whatsapp = admin ? window.open("", "_blank") : null;
     if (whatsapp) whatsapp.opener = null;
     setBusy(true);
     try {
       const payload = {
-        itemId: deliver.id, deferDocument: admin, clientId: admin && clientChoice !== "manual" && !deliverOrderRef ? clientChoice : undefined, clientName: deliverClient.trim() || (admin ? "" : phoneNumber(deliverWhatsapp)), clientWhatsapp: phoneNumber(deliverWhatsapp), acceptIncomplete: incomplete,
+        itemId: deliver.id, deferDocument: admin, clientId: admin && clientChoice !== "manual" ? clientChoice : undefined, clientName: deliverClient.trim() || (admin ? "" : phoneNumber(deliverWhatsapp)), clientWhatsapp: phoneNumber(deliverWhatsapp), acceptIncomplete: incomplete,
         stockExpiresOn: deliverStockExpires || null, salePrice: Number(deliverSalePrice) || 0,
-        relatedOrderId: deliverOrderRef.trim(), accessPassword: protect ? accessPassword : "",
+        relatedOrderId: "".trim(), accessPassword: protect ? accessPassword : "",
         expiresAt: iso(Math.max(1, days)), maxViews: Number(views) > 0 ? Number(views) : null, notes: deliver.notes, attachment: deliveryAttachment, images: deliveryImages,
       };
       const res = ownerToken ? await stockOwnerDeliver({ data: { token: ownerToken, ...payload } }) : await stockAdminDeliver({
-        data: { code, ...payload, requestId: deliveryRequestId.current, paymentMethod: deliverOrderRef ? undefined : deliverPaymentMethod || undefined },
+        data: { code, ...payload, requestId: deliveryRequestId.current },
       });
       if ("completionError" in res && res.completionError) {
         whatsapp?.close();
@@ -897,7 +884,7 @@ export function StockManagerDialog({
         .replaceAll("{usuario}", deliver.username).replaceAll("{vigencia}", `${days} día(s)`).replaceAll("{link}", link)+transferReferenceMessage(reference);
       setDeliveryResult({ link, text: platformText, phone: deliverWhatsapp.replace(/\D/g, ""), item: deliver, password: protect ? accessPassword : "", ficha: ficha || "" });
       toast.success("Entrega registrada");
-      setDeliver(null); setAccessPassword(""); setConfirmPassword(""); setDeliverSalePrice(""); setDeliverOrderRef(""); setDeliveryAttachment(null); setProtect(true);
+      setDeliver(null); setAccessPassword(""); setConfirmPassword(""); setDeliverSalePrice(""); setDeliveryAttachment(null); setProtect(true);
       await load();
     } catch (e) { whatsapp?.close(); toast.error(err(e)); } finally { setBusy(false); }
   }
@@ -1290,7 +1277,7 @@ export function StockManagerDialog({
                     const assigned=children.filter(x=>!isExpired(x)&&["assigned","expiring"].includes(x.status)).length;
                     const expired=children.filter(isExpired).length;
                     const other=children.length-available-assigned-expired;
-                    return <details key={rootId} className="seller-disclosure !rounded-none !border-x-0 !border-t-0"><summary><span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-primary"><Link2 className="size-4"/></span><span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-1.5"><strong className="text-sm">Microsoft 365{children[0]?.durationMonths>1?` · ${children[0].durationMonths} meses`:""}</strong><span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-950 dark:text-sky-200">Links</span></span><span className="mt-1 block text-xs"><span className="font-semibold text-emerald-700 dark:text-emerald-300">{available} disponibles</span> · <span className="text-sky-700 dark:text-sky-300">{assigned} asignados</span>{expired>0?` · ${expired} bajas/vencidos`:""}{other>0?` · ${other} por revisar`:""}</span></span></summary><div className="seller-disclosure-body space-y-1">{children.map(x=>simpleRow(x,true))}</div></details>;
+                    return <details key={rootId} className="seller-disclosure !rounded-none !border-x-0 !border-t-0"><summary><span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-primary"><Link2 className="size-4"/></span><span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-1.5"><strong className="text-sm">Microsoft 365{(children[0]?.durationMonths ?? 1)>1?` · ${children[0].durationMonths} meses`:""}</strong><span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-950 dark:text-sky-200">Links</span></span><span className="mt-1 block text-xs"><span className="font-semibold text-emerald-700 dark:text-emerald-300">{available} disponibles</span> · <span className="text-sky-700 dark:text-sky-300">{assigned} asignados</span>{expired>0?` · ${expired} bajas/vencidos`:""}{other>0?` · ${other} por revisar`:""}</span></span></summary><div className="seller-disclosure-body space-y-1">{children.map(x=>simpleRow(x,true))}</div></details>;
                   }
                   if(!root||!children.length){
                     if(matched.every(x=>x.stockKind==="profile"))return matched.map(x=><div key={x.id} className="border-b bg-background px-2 last:border-b-0"><span className="ml-6 mt-2 inline-flex rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-800 dark:bg-sky-950 dark:text-sky-200">Perfiles</span>{simpleRow(x,false)}</div>);
@@ -1498,7 +1485,7 @@ export function StockManagerDialog({
                 <h3 className="ma2-sale-band rounded-lg px-2.5 py-2 text-sm font-semibold">Datos de la venta</h3>
               </>}
               <div className="grid min-w-0 gap-2.5 sm:grid-cols-2">
-                {admin && !deliverOrderRef && (
+                {admin && (
                   <div className="space-y-2 sm:col-span-2">
                     <Label htmlFor="delivery-client-search">Buscar cliente registrado</Label>
                     <Input id="delivery-client-search" placeholder="Nombre, WhatsApp o referencia"
@@ -1526,10 +1513,9 @@ export function StockManagerDialog({
                     </p>
                   </div>
                 )}
-                <div><Label>Nombre (opcional)</Label><Input value={deliverClient} disabled={admin && Boolean(deliverOrderRef)} onChange={(e) => { setDeliverClient(e.target.value); }} /></div>
-                <div><Label>WhatsApp (obligatorio)</Label><ContactPhoneInput value={deliverWhatsapp} disabled={clientsLoading && !deliverOrderRef} onChange={value=>{
+                <div><Label>Nombre (opcional)</Label><Input value={deliverClient} onChange={(e) => { setDeliverClient(e.target.value); }} /></div>
+                <div><Label>WhatsApp (obligatorio)</Label><ContactPhoneInput value={deliverWhatsapp} disabled={clientsLoading} onChange={value=>{
                   setDeliverWhatsapp(value);
-                  if (deliverOrderRef) return;
                   const matches = validWhatsApp(value)
                     ? registeredClients.filter(c => phoneNumber(c.whatsapp) === phoneNumber(value))
                     : [];
@@ -1540,20 +1526,12 @@ export function StockManagerDialog({
                     if (clientChoice !== "manual") { setDeliverClient(""); }
                     setClientChoice("manual");
                   }
-                }} onName={name=>{if(!deliverOrderRef&&!deliverClient.trim())setDeliverClient(name);}}/></div>
+                }} onName={name=>{if(!deliverClient.trim())setDeliverClient(name);}}/></div>
                 <div className="min-w-0 space-y-1 sm:col-span-2">
                   <Label htmlFor="delivery-sale-price">Precio de venta</Label>
                   <Input id="delivery-sale-price" type="number" inputMode="decimal" min={0} step="0.01"
                     value={deliverSalePrice} onChange={event => setDeliverSalePrice(event.target.value)} />
                 </div>
-                {admin && !deliverOrderRef && Number(deliverSalePrice) > 0 && <label className="seller-field min-w-0 sm:col-span-2">
-                  Forma de pago
-                  <select className="buyer-select min-w-0 max-w-full" value={deliverPaymentMethod}
-                    onChange={event => setDeliverPaymentMethod(STOCK_SALE_PAYMENT_METHODS.find(method => method === event.target.value) ?? "")}>
-                    <option value="">Por definir</option>
-                    {STOCK_SALE_PAYMENT_METHODS.map(method => <option key={method} value={method}>{method}</option>)}
-                  </select>
-                </label>}
                 <div className="min-w-0 space-y-2 sm:col-span-2">
                   <DeliveryDates deliveredOn={deliveryDay} expiresOn={deliveryExpiry}
                     deliveryLabel="Fecha de entrega" expiryLabel="Vencimiento del cliente" />
@@ -1568,23 +1546,6 @@ export function StockManagerDialog({
                     </label>
                   </details>
                 </div>
-                {admin ? <div className="sm:col-span-2 space-y-1"><Label>Vincular a pedido</Label>
-                  <Select value={deliverOrderRef || "manual"} onValueChange={(value) => {
-                    const selected = cyberdocOrders.find((order) => order.id === value);
-                    setClientChoice("manual");
-                    setDeliverOrderRef(selected?.id || "");
-                    setDeliverClient(selected?.clientName || "");
-                    setDeliverWhatsapp(selected ? selected.whatsapp || (selected.contactLabel === "WhatsApp" ? selected.contactValue : "") : "");
-                    setDeliverStockExpires(selected?.expiresOn || "");
-                  }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>
-                    <SelectItem value="manual">Registrar venta externa</SelectItem>
-                    {cyberdocOrders.filter((order) => !["completed", "cancelled", "rejected"].includes(order.status) && !order.stockItemId && !order.protectedDeliveryId && !isStockFreeOrder(order)).map((order) =>
-                      <SelectItem key={order.id} value={order.id}>{order.sourceLabel || "Pedido"} · {order.cyberdocsOrderId} · {order.clientName} · {order.serviceName}</SelectItem>
-                    )}
-                  </SelectContent></Select>
-                  {deliverOrderRef ? <p className="text-xs text-muted-foreground">La cuenta quedará vinculada al pedido seleccionado.</p> : null}
-                </div> : null}
-
                 {!admin && <>
                 <div className="sm:col-span-2 space-y-2"><Label>Agregar documento desde tu celular (opcional)</Label><Input type="file" accept=".pdf,.doc,.docx,image/*" onChange={async (e) => { const file = e.target.files?.[0]; e.currentTarget.value = ""; if (!file) return; try { setDeliveryAttachment(await fileToAttachment(file)); } catch (error) { toast.error(err(error)); } }} />{deliveryAttachment ? <div className="flex items-center gap-2 rounded-xl border p-2 text-sm"><FileUp className="size-4" /><span className="min-w-0 flex-1 truncate">{deliveryAttachment.name}</span><Button type="button" size="sm" variant="ghost" onClick={() => setDeliveryAttachment(null)}>Quitar</Button></div> : <p className="text-[11px] text-muted-foreground">PDF, Word o imagen · máximo 5 MB.</p>}</div>
                 <div className="sm:col-span-2"><p className="mb-2 text-sm font-semibold">Documento protegido</p><div className="grid gap-2 sm:grid-cols-2"><Button type="button" variant={protect ? "default" : "outline"} onClick={() => setProtect(true)}>Con contraseña</Button><Button type="button" variant={!protect ? "default" : "outline"} onClick={() => { setProtect(false); setAccessPassword(""); setConfirmPassword(""); }}>Sin contraseña</Button></div></div>
@@ -1592,17 +1553,8 @@ export function StockManagerDialog({
                 <div><Label>Vigencia del documento (días)</Label><Input type="number" min={1} value={days} onChange={(e) => setDays(Number(e.target.value) || 1)} /></div><div><Label>Límite de accesos</Label><Input type="number" min={0} value={views} onChange={(e) => setViews(e.target.value)} /></div>
                 </>}
               </div>
-              {admin && <div className="ma2-sale-total rounded-lg px-2.5 py-2 text-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5"><Coins className="size-4 text-primary" aria-hidden="true" /> Importe de venta</span>
-                  <strong>${(Number(deliverSalePrice) || 0).toFixed(2)}</strong>
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">{deliverOrderRef
-                  ? "Se conserva el cobro del pedido vinculado."
-                  : "Registra el cobro confirmado o el crédito en Finanzas → Deudas → Ventas y cobros de Stock."}</p>
-              </div>}
               <div className={admin ? "flex gap-2 [&>button:first-child]:flex-1" : "flex gap-2"}>
-                <Button onClick={() => void send()} disabled={busy || (clientsLoading && !deliverOrderRef)}>
+                <Button onClick={() => void send()} disabled={busy || (clientsLoading)}>
                   <PackageCheck className="size-4" aria-hidden="true" /> Confirmar entrega
                 </Button>
                 <Button variant="outline" onClick={() => setDeliver(null)}>Cancelar</Button>
