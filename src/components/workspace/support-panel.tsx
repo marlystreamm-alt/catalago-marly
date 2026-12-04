@@ -1,3 +1,4 @@
+import { reportStage, reportStages } from "@/lib/support/report-stage";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import {
   ArrowLeftRight,
@@ -273,11 +274,13 @@ export function SupportPanel({
   const control = useContext(ReportContext);
   const [originalCase, setOriginalCase] = useState("");
   const cases = records.filter((r) => r.supportStockId);
-  const [closed, setClosed] = useState(false);
+  const [filter, setFilter] = useState<"todos" | "pendiente" | "proceso" | "cerrado">("todos");
   const [search, setSearch] = useState("");
+  const category = (report: OpsRecord) => report.status === "resolved" ? "cerrado"
+    : reportStage(report) === "Pendiente" ? "pendiente" : "proceso";
   const visible = cases.filter(
     (r) =>
-      (closed || r.id === initialId || r.status !== "resolved") &&
+      (filter === "todos" || r.id === initialId || filter === category(r)) &&
       [r.title, r.data.provider, r.data.clientName, r.data.failure]
         .join(" ")
         .toLowerCase()
@@ -308,6 +311,17 @@ export function SupportPanel({
           </Button>
         </DialogContent>
       </Dialog>}
+      <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Estado del reporte">
+        {([["todos","Todos"],["pendiente","Pendiente"],["proceso","En proceso"],["cerrado","Cerrado"]] as const).map(([kind,label]) => (
+          <Button type="button" key={kind} size="sm" aria-pressed={filter === kind}
+            className="h-auto min-w-0 flex-wrap gap-1 whitespace-normal px-1 py-1.5 text-xs"
+            variant={filter === kind ? "default" : "outline"} onClick={() => setFilter(kind)}>
+            {label} <span className="rounded-full bg-secondary px-1.5 text-secondary-foreground">
+              {kind === "todos" ? cases.length : cases.filter(report => category(report) === kind).length}
+            </span>
+          </Button>
+        ))}
+      </div>
       <div className="flex flex-wrap gap-2">
         <Input
           className="min-w-0 flex-1"
@@ -317,14 +331,6 @@ export function SupportPanel({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <Button
-          size="sm"
-          variant={closed ? "default" : "outline"}
-          aria-pressed={closed}
-          onClick={() => setClosed((v) => !v)}
-        >
-          Ver cerrados
-        </Button>
       </div>
       {visible.map((report) => (
         <SupportCard
@@ -419,12 +425,7 @@ function SupportCard({
     const note = window.prompt("Observación interna");
     if (note?.trim()) void act("note", note.trim());
   };
-  const state =
-    report.status === "resolved"
-      ? "Cerrada"
-      : report.status === "in_progress"
-        ? "En seguimiento"
-        : "Pendiente";
+  const state = reportStage(report);
   const client = validWhatsApp(info.supportClientPhone || "")
     ? phoneNumber(info.supportClientPhone)
     : "";
@@ -505,6 +506,17 @@ function SupportCard({
         </span>
       </summary>
       <div className="seller-disclosure-body space-y-2">
+        <div className="overflow-x-auto" aria-label="Seguimiento del reporte">
+          <ol className="grid min-w-[21rem] grid-cols-7 gap-0.5 text-center text-[.55rem] font-medium sm:text-[.65rem]">
+            {reportStages.map((stage, index) => (
+              <li key={stage} aria-current={stage === state ? "step" : undefined} className="relative flex min-w-0 flex-col items-center gap-1">
+                {index > 0 && <span className="absolute right-1/2 top-[5px] h-px w-full bg-border" aria-hidden="true" />}
+                <span className={`relative size-3 rounded-full border ${stage === state ? "border-primary bg-primary" : "bg-background"}`} aria-hidden="true" />
+                <span className={stage === state ? "font-bold text-primary" : "text-muted-foreground"}>{stage}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
         <p className="rounded-lg bg-secondary px-2 py-1.5 text-xs font-semibold text-secondary-foreground">
           Cliente{info.clientOutcome ? " · " + info.clientOutcome : ""}
         </p>
@@ -567,6 +579,8 @@ function SupportCard({
                   >
                     Copiar entrega
                   </Button>
+                  {open && state !== "Reemplazado" && <Button size="sm" variant="outline" disabled={busy}
+                    onClick={() => void act("client_replacement_sent")}>Marcar entregado</Button>}
                 </div>
               ) : (
                 <form
@@ -840,6 +854,17 @@ function SupportCard({
             </DialogContent>
           </Dialog>
         )}
+        {open && <details className="seller-disclosure">
+          <summary>Actualizar estado</summary>
+          <div className="seller-disclosure-body grid grid-cols-3 gap-1.5">
+            <Button type="button" size="sm" variant="outline" className="h-auto whitespace-normal" disabled={busy} onClick={() => void act("review")}>En revisión</Button>
+            <Button type="button" size="sm" variant="outline" className="h-auto whitespace-normal" disabled={busy} onClick={() => {
+              const missing = prompt("Información que falta en el reporte");
+              if (missing?.trim()) void act("need_info", missing.trim());
+            }}>Requiere información</Button>
+            <Button type="button" size="sm" variant="outline" className="h-auto whitespace-normal" disabled={busy} onClick={() => void act("process")}>En proceso</Button>
+          </div>
+        </details>}
         <details
           className="seller-disclosure"
           onToggle={(event) => {

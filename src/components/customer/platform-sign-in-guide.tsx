@@ -275,6 +275,8 @@ const originalGuides: Readonly<Record<string, string>> = {
   "Universal+": "universal",
   "ViX": "vix",
   "Microsoft 365": "microsoft",
+  "Apple TV+": "apple-tv",
+  "Claro Video": "claro-universal",
 };
 export function PlatformSignInGuide({ service, hasPassword, onAsk, ma2 = false }: {
   service: string;

@@ -26,6 +26,8 @@ Las instrucciones confirmadas y las imágenes definitivas están en [Correccione
 - PR #130, commit `320dad2`. Entrega por venta mantiene el precio y retira los controles duplicados. Reemplazo abre el selector del reporte o la entrega original y las tres fuentes reutilizan el flujo de Soporte. Vigencias coloca entrega, vencimiento y proveedor en la misma fila. Las 223 pruebas y la vista previa pasaron.
 - PR #131, commit `fa82146`, activo en Netlify `6b1297115ec8f0c838f00ac5` a las 04:34 de Monterrey. Reportes valida asignación y vigencia al mostrar los servicios y al enviar. Conserva los flujos de Soporte, Garantías y Saldos, seguimiento del cliente y descarga de los PNG originales disponibles en el proyecto. Las referencias escritas permanecen disponibles para otras plataformas.
 
+- PR #132, commit `4defeff`, integrado después de 224 pruebas, compilación y vista previa. Vista a 390 píxeles verificada con datos ficticios para colores HEX, restauración, modo oscuro, fechas de Vigencias y selección de Reemplazo. Las miniaturas toman la imagen publicada de cada plan. Las migraciones `ma2_combo_sale_and_stock_expense` y `ma2_reorganize_stock_profiles` se comprobaron en PostgreSQL aislado y quedaron aplicadas con ejecución exclusiva del servidor. Las pruebas no cambiaron compras, perfiles, clientes ni movimientos reales. La reorganización cubre compras o entregas verificables de un perfil. Los combos y documentos externos requieren revisión individual.
+
 ## Continuidad entre cuentas de Work
 
 ### Corrección urgente de Vigencias de MA²
