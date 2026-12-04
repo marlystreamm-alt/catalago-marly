@@ -28,6 +28,12 @@ Las instrucciones confirmadas y las imágenes definitivas están en [Correccione
 
 - PR #132, commit `4defeff`, integrado después de 224 pruebas, compilación y vista previa. Vista a 390 píxeles verificada con datos ficticios para colores HEX, restauración, modo oscuro, fechas de Vigencias y selección de Reemplazo. Las miniaturas toman la imagen publicada de cada plan. Las migraciones `ma2_combo_sale_and_stock_expense` y `ma2_reorganize_stock_profiles` se comprobaron en PostgreSQL aislado y quedaron aplicadas con ejecución exclusiva del servidor. Las pruebas no cambiaron compras, perfiles, clientes ni movimientos reales. La reorganización cubre compras o entregas verificables de un perfil. Los combos y documentos externos requieren revisión individual.
 
+### Ajuste de Agregar Stock y reportes a proveedores
+
+- La referencia vigente coloca Combos en Inventario, junto a Entregas y vigencias. Individual y Lotes permanecen dentro del alta. El engrane abre Ajustar fechas desde Vencimiento del proveedor.
+- La ficha de alta usa los planes para determinar la modalidad, conserva la compra en horario de Monterrey y carga las opciones de origen de las fichas de proveedores ya registradas. Los detalles existentes siguen accesibles al editar la cuenta.
+- Yasmin, Monky y Román tienen formatos predeterminados diferenciados para el borrador del reporte. Las plantillas personalizadas ya guardadas mantienen su prioridad.
+
 ## Continuidad entre cuentas de Work
 
 ### Corrección urgente de Vigencias de MA²

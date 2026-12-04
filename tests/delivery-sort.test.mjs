@@ -19,10 +19,9 @@ test("deliveries use Monterrey dates, newest first by default, with unknown date
 test("inventory combines manual entries and stock without a separate history and exposes combos",async()=>{
   const [workspace,insights]=await Promise.all(["seller-workspace.tsx","insights-panels.tsx"].map(name=>readFile(new URL(`../src/components/workspace/${name}`,import.meta.url),"utf8")));
   assert.doesNotMatch(workspace,/Historial de servicios manuales|Productos, precios y combos/);
-  assert.match(workspace,/\['stock','Stock'\],\['deliveries','Entregas y vigencias'\]/);
-  assert.match(workspace,/grid grid-cols-2 gap-1\.5/);
-  assert.match(workspace,/onClick=\{\(\)=>changeInventoryView\("combos"\)\}/);
-  assert.match(workspace,/inventoryView==="combos"\?<\>[\s\S]*?aria-label="Modalidad"[\s\S]*?>Individual<\/Button>[\s\S]*?>Lotes<\/Button>[\s\S]*?>Combos<\/Button>[\s\S]*?<StockComboPlanner/);
+  assert.match(workspace,/aria-label="Inventario"[^\n]*\['stock','Stock'\],\['deliveries','Entregas y vigencias'\],\['combos','Combos'\]/);
+  assert.match(workspace,/grid grid-cols-3 gap-1\.5[^\n]*aria-label="Inventario"/);
+  assert.match(workspace,/inventoryView==="combos"\?<StockComboPlanner/);
   assert.match(insights,/!representedManual.has\(record.id\)/);
   assert.match(insights,/compareDeliveries\(a, b, deliveryOrder\)/);
   assert.match(insights,/setDeliveryOrder\] = useState<"oldest" \| "newest">\(newestDeliveryFirst\)/);

@@ -199,7 +199,6 @@ export function StockManagerDialog({
   initialTab = "all",
   initialPlatform,
   autoAdd = false,
-  startInLots = false,
   initialEdit,
   initialItems,
   onEditClose,
@@ -208,7 +207,6 @@ export function StockManagerDialog({
   onDelivered,
   onValidityChanged,
   onReplacement,
-  onCombos,
   onShowClosed,
   ownerToken,
   ownerFeatures,
@@ -220,7 +218,6 @@ export function StockManagerDialog({
   initialTab?: StockTab;
   initialPlatform?: { key: string; platform: string } | null;
   autoAdd?: boolean;
-  startInLots?: boolean;
   initialEdit?: StockItem;
   initialItems?: StockItem[];
   onEditClose?: (saved: boolean) => void;
@@ -229,7 +226,6 @@ export function StockManagerDialog({
   onDelivered?: () => void;
   onValidityChanged?: () => void;
   onReplacement?: () => void;
-  onCombos?: () => void;
   onShowClosed?: () => void;
   ownerToken?: string;
   ownerFeatures?: FeatureMap;
@@ -257,7 +253,7 @@ export function StockManagerDialog({
   const [platformFilter, setPlatformFilter] = useState(initialPlatform);
 
   const [formOpen, setFormOpen] = useState(autoAdd || Boolean(initialEdit));
-  const [bulkMode, setBulkMode] = useState(autoAdd && startInLots);
+  const [bulkMode, setBulkMode] = useState(false);
   const [splitOnSave, setSplitOnSave] = useState(false);
   const [profileCount, setProfileCount] = useState("5");
   const [bulkText, setBulkText] = useState("");
@@ -285,6 +281,7 @@ export function StockManagerDialog({
   const [registeredClients, setRegisteredClients] = useState<{id:string; name:string; whatsapp:string;email?:string;clientReference?:string;priceTier?:"retail"|"reseller"}[]>([]);
   const [clientSearch,setClientSearch]=useState("");
   const [prices,setPrices]=useState<PriceRow[]>([]);
+  const [stockProviderNames, setStockProviderNames] = useState<string[]>([]);
   const [providerCredits, setProviderCredits] = useState<Record<string, number>>({});
   const [clientChoice, setClientChoice] = useState("manual");
   const [clientLoadError, setClientLoadError] = useState(false);
@@ -320,9 +317,12 @@ export function StockManagerDialog({
     let active=true;
     void pricingLoad({data:{code}}).then(rows=>{if(active)setPrices(rows);}).catch(()=>{});
     void opsLoad({ data: { code } }).then(result => {
-      if (active) setProviderCredits(Object.fromEntries(result.records
-        .filter(record => record.module === "providers")
-        .map(record => [record.title.trim().toLowerCase(), Number(record.data.credit || 0)])));
+      if (!active) return;
+      const suppliers = result.records.filter(record => record.module === "providers");
+      setProviderCredits(Object.fromEntries(suppliers.map(record =>
+        [record.title.trim().toLowerCase(), Number(record.data.credit || 0)])));
+      setStockProviderNames([...new Set(suppliers.filter(record => record.status === "active")
+        .map(record => record.title.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")));
     }).catch(() => {});
     return ()=>{active=false;};
   },[admin,formOpen,deliveryOpen,code]);
@@ -955,25 +955,23 @@ export function StockManagerDialog({
           <DialogContent className="ma2-stock-editor max-h-[92dvh] w-[calc(100%_-_1rem)] max-w-2xl gap-3 overflow-x-hidden overflow-y-auto rounded-2xl bg-card p-3 sm:p-5">
             <DialogHeader className="ma2-stock-band pr-10 text-left"><DialogTitle className="flex items-center gap-2"><Boxes className="size-4 shrink-0" aria-hidden="true" />{form.parentStockId?"Editar perfil":form.id ? "Editar cuenta" : "Nueva cuenta en Stock"}</DialogTitle><DialogDescription>{form.id ? (isContainer(form)?"Los datos compartidos se actualizan en sus perfiles.":"Edita los datos del registro.") : "Registra una cuenta para tu inventario."}</DialogDescription></DialogHeader>
             {!form.id && (
-              <div className={admin && onCombos ? "grid grid-cols-3 gap-1.5" : "flex gap-2"} role="group" aria-label="Modalidad">
+              <div className={admin ? "grid grid-cols-2 gap-1.5" : "flex gap-2"} role="group" aria-label="Modalidad">
                 <Button type="button" size="sm" variant={!bulkMode ? "default" : "outline"} aria-pressed={!bulkMode}
-                  onClick={() => { setBulkMode(false); setBulkText(""); }}>{admin && onCombos ? "Individual" : "Agregar individual"}</Button>
+                  onClick={() => { setBulkMode(false); setBulkText(""); }}>{admin ? "Individual" : "Agregar individual"}</Button>
                 <Button type="button" size="sm" variant={bulkMode ? "default" : "outline"} aria-pressed={bulkMode}
                   onClick={() => { setBulkMode(true); setSplitOnSave(false); setForm(current => ({ ...current, username: "", password: "", profilePin: "" })); }}>
-                  {admin && onCombos ? "Lotes" : "Agregar por lote"}
+                  {admin ? "Lotes" : "Agregar por lote"}
                 </Button>
-                {admin && onCombos && <Button type="button" size="sm" variant="outline" aria-pressed={false}
-                  onClick={() => { setFormOpen(false); onCombos(); }}>Combos</Button>}
               </div>
             )}
             {form.renewalStatus === "Reposición de proveedor" && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Actualiza los datos de la cuenta que te dio el proveedor. Se conserva la fecha de vencimiento del cliente. Registra la vigencia nueva del proveedor abajo.</p>}
             {form.parentStockId?<div ref={formRef} className="grid gap-3 sm:grid-cols-2"><p className="sm:col-span-2 text-xs text-muted-foreground">El correo, contraseña, proveedor y panel se editan desde la cuenta principal.</p><div><Label>Nombre del perfil</Label><Input value={form.profileName||""} onChange={e=>setForm({...form,profileName:e.target.value})}/></div><div><Label>PIN del perfil</Label><Input value={form.profilePin} onChange={e=>setForm({...form,profilePin:e.target.value})}/></div><div><Label>Vigencia del perfil</Label><Input type="date" value={form.expiresOn||""} onChange={e=>setForm({...form,expiresOn:e.target.value||null})}/></div><div><Label>Precio de venta</Label><Input type="number" min={0} step="0.01" value={form.salePrice||""} onChange={e=>setForm({...form,salePrice:Number(e.target.value)||0})}/></div>{form.clientName&&<p className="sm:col-span-2 text-sm">Cliente: {form.clientName}</p>}</div>:<div ref={formRef} className="grid min-w-0 grid-cols-2 gap-2.5">
-              <div className={admin ? "col-span-2 min-w-0" : undefined}>
+              <div className="min-w-0">
                 <Label htmlFor="stock-platform-plan">{admin ? "Plataforma" : "Plataforma y plan"}</Label>
                 <Select value={selectedPlatform(form,options)} onValueChange={value=>setForm(current=>{
                   const option = options.find(item=>item.id===value);
                   if (!option) return {...current,platform:""};
-                  const stockKind = current.id || splitOnSave ? current.stockKind : option.kind || current.stockKind;
+                  const stockKind = current.id || splitOnSave ? current.stockKind : option.kind || (admin ? "complete" : current.stockKind);
                   return {...current,platform:option.platform,durationMonths:option.months||current.durationMonths,
                     stockKind,accountType: stockKind===current.stockKind ? current.accountType : stockKind==="profile"?"Perfil":"Completa"};
                 })}>
@@ -990,6 +988,17 @@ export function StockManagerDialog({
                 {selectedPlatform(form,options)==="manual" && <Input className="mt-2" value={form.platform}
                   onChange={e=>setForm({...form,platform:e.target.value})} placeholder="Nombre exacto del servicio" />}
               </div>
+              {admin && <div className="min-w-0">
+                <Label htmlFor="stock-duration">Duración</Label>
+                <Select value={String(form.durationMonths || 1)} onValueChange={months => setForm(current => ({ ...current, durationMonths: Number(months) }))}>
+                  <SelectTrigger id="stock-duration"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {Array.from(new Set([1, 2, 3, 6, 12, form.durationMonths || 1])).sort((a, b) => a - b).map(months => (
+                      <SelectItem key={months} value={String(months)}>{months} {months === 1 ? "mes" : "meses"}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>}
               {!admin && stockPresentation}
               {!admin && !form.id && <p className="col-span-2 flex items-center gap-2 text-xs text-muted-foreground">
                 Estado <span className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-medium text-foreground">
@@ -1001,11 +1010,6 @@ export function StockManagerDialog({
                   <h3 className="flex items-center gap-2 text-sm font-semibold">
                     <KeyRound className="size-4 shrink-0" aria-hidden="true" /> Datos de la cuenta
                   </h3>
-                  {admin && <Button type="button" size="icon" variant="outline" className="size-8 shrink-0"
-                    aria-label="Ajustar fechas" aria-expanded={datesOpen} aria-controls="ma2-stock-date-settings"
-                    onClick={() => setDatesOpen(value => !value)}>
-                    <Settings className="size-4" aria-hidden="true" />
-                  </Button>}
                 </div>
               )}
               {!bulkMode ? <div><Label>{isMicrosoftProduct(form.platform)?"Link de invitación":"Usuario / correo"}</Label><Input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></div> : null}
@@ -1036,16 +1040,16 @@ export function StockManagerDialog({
               {!admin && <h3 className="ma2-stock-band col-span-2 flex items-center gap-2 text-sm font-semibold">
                 <CalendarDays className="size-4" aria-hidden="true" /> Vigencias y fechas
               </h3>}
-              <div className={admin ? "col-span-2 sm:col-span-1 min-w-0 rounded-lg border px-2 py-1.5 text-xs" : "min-w-0 rounded-lg border px-2 py-1.5 text-xs"}>
-                <p className="font-medium">Fecha de compra</p>
+              <div className={admin ? "col-span-2 flex items-center justify-between gap-2 px-1 text-sm" : "min-w-0 rounded-lg border px-2 py-1.5 text-xs"}>
+                <p className="font-medium">Fecha de compra{admin && <span className="block text-xs text-muted-foreground">Monterrey</span>}</p>
                 <p className="text-sm font-semibold">{deliveryDateLabel(form.acquiredOn) || "Sin fecha"}</p>
-                <p className="text-muted-foreground">Monterrey{admin && form.status === "available" ? " · Vigencia del cliente al entregar" : ""}</p>
+                {!admin && <p className="text-muted-foreground">Monterrey</p>}
               </div>
               {(!admin || form.status !== "available") && <div className={admin ? "col-span-2 min-w-0 rounded-lg border px-2 py-1.5 text-xs" : "min-w-0 rounded-lg border px-2 py-1.5 text-xs"}>
                 <p className="font-medium">Vencimiento del cliente</p>
                 <p className="text-sm font-semibold">{form.status === "available" ? "Se calcula al entregar" : deliveryDateLabel(form.expiresOn) || "Sin fecha"}</p>
               </div>}
-              <fieldset className={admin ? "col-span-2 sm:col-span-1 min-w-0" : "col-span-2 min-w-0"}>
+              {!admin && <fieldset className="col-span-2 min-w-0">
                 <legend className="mb-1 flex items-center gap-1.5 text-xs font-medium">
                   <Clock3 className="size-3.5 text-primary" aria-hidden="true" /> Duración
                 </legend>
@@ -1059,11 +1063,18 @@ export function StockManagerDialog({
                     </Button>;
                   })}
                 </div>
-              </fieldset>
+              </fieldset>}
               <div className="ma2-stock-provider col-span-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg px-2.5 py-2 text-xs">
                 <span className="flex items-center gap-1.5 font-semibold"><CalendarDays className="size-3.5" aria-hidden="true" /> Vencimiento del proveedor</span>
                 <span className="font-semibold">{deliveryDateLabel(providerExpiry) || "Sin fecha"}</span>
-                {providerExpiry && <span>{form.id ? "Registrado" : form.providerExpiresOn ? "Manual" : "Automático"}</span>}
+                <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                  {providerExpiry && <span>{form.id ? "Registrado" : form.providerExpiresOn ? "Manual" : "Automático"}</span>}
+                  {admin && <Button type="button" size="icon" variant="outline" className="size-8 shrink-0"
+                    aria-label="Ajustar fechas" aria-expanded={datesOpen} aria-controls="ma2-stock-date-settings"
+                    onClick={() => setDatesOpen(value => !value)}>
+                    <Settings className="size-4" aria-hidden="true" />
+                  </Button>}
+                </div>
               </div>
               {providerEndsBeforeCustomer && <p role="status" className="col-span-2 flex gap-1.5 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
                 <AlertTriangle className="size-4 shrink-0" aria-hidden="true" /> El proveedor vence antes que la vigencia del cliente.
@@ -1100,20 +1111,18 @@ export function StockManagerDialog({
                   </Button>
                 )}
               </div>
-              <div className="min-w-0 space-y-1"><Label htmlFor="stock-origin">Origen de adquisición</Label><Input id="stock-origin" placeholder="Proveedor o creación propia" value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })} />
+              <div className="min-w-0 space-y-1"><Label htmlFor="stock-origin">{admin ? "Origen" : "Origen de adquisición"}</Label>
+                <Input id="stock-origin" list={admin ? "ma2-stock-provider-names" : undefined}
+                  placeholder="Proveedor o creación propia" value={form.provider} onChange={event => setForm({ ...form, provider: event.target.value })} />
+                {admin && <datalist id="ma2-stock-provider-names">
+                  <option value="Creación propia" />
+                  {stockProviderNames.filter(name => name.toLowerCase() !== "creación propia").map(name => <option key={name} value={name} />)}
+                </datalist>}
                 {providerCredits[form.provider.trim().toLowerCase()] > 0 &&
                   <p className="mt-1 text-xs text-muted-foreground">Saldo a favor registrado: ${providerCredits[form.provider.trim().toLowerCase()].toFixed(2)} MXN</p>}
                 <p className="text-xs text-muted-foreground">Opcional</p>
               </div>
-              {admin ? (
-                <details className="seller-disclosure col-span-2">
-                  <summary>Más opciones de la cuenta</summary>
-                  <div className="seller-disclosure-body grid grid-cols-2 gap-2">
-                    {stockPresentation}
-                    {additionalStockFields}
-                  </div>
-                </details>
-              ) : additionalStockFields}
+              {(!admin || form.id) && additionalStockFields}
               {bulkMode ? <div className="col-span-2"><Label>Cuentas del lote</Label><Textarea rows={7} value={bulkText} onChange={(e) => setBulkText(e.target.value)} placeholder={'correo1@ejemplo.com | contraseña1 | PIN1 | Perfil 1\ncorreo2@ejemplo.com | contraseña2 | PIN2 | Perfil 2'} /><p className="mt-1 text-[11px] text-muted-foreground">Una cuenta por renglón: correo/usuario | contraseña | PIN | nombre del perfil. El cuarto campo se guarda por separado al agregar Perfiles; en Completas se ignora.</p></div> : null}
             </div>}
             {!bulkMode && form.stockKind === "complete" && form.status === "available" && can("stock_add") && can("stock_edit") && splitOnSave ? (

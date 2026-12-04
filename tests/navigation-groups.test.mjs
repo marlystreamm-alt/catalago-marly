@@ -21,11 +21,8 @@ test("the admin menu keeps each visible section in its requested group", async (
   for (const removed of ["catalogs", "assistant", "codes", "deliveries"]) assert.ok(!ids.includes(removed));
   assert.match(source, /Opciones de clientes[\s\S]*?sectionLinks\("clients"\)/);
   assert.match(source, /else if\s*\(section\s*===\s*"orders"\)/);
-  assert.match(source, /grid grid-cols-2 gap-1\.5/);
-  assert.match(source, /\['stock','Stock'\],\['deliveries','Entregas y vigencias'\]/);
-  assert.doesNotMatch(source, /\['stock','Stock'\][^\n]*\['combos','Combos'\]/);
-  assert.match(source, /onClick=\{\(\)=>changeInventoryView\("combos"\)\}/);
-  assert.match(source, /key==="stock"&&inventoryView==="combos"/);
+  assert.match(source, /grid grid-cols-3 gap-1\.5/);
+  assert.match(source, /\['stock','Stock'\],\['deliveries','Entregas y vigencias'\],\['combos','Combos'\]/);
   assert.doesNotMatch(source,/Gráfica de ventas · últimos 7 días|Vencidas \/ bajas/);
   assert.match(source,/FinancePanel summaryContent/);
   assert.match(source, /Ventas del mes/);
