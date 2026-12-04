@@ -3,8 +3,8 @@
 ### Guías de acceso de MA² en el PR #126
 
 - Portal del cliente → Mis compras → Ver acceso y guía. La guía de Netflix distingue celular y televisión, muestra la opción de contraseña solo si está incluida en la ficha y ofrece ayuda de acceso por el canal de preguntas. El QR que aparece como icono en la guía es ilustrativo.
-- La misma plantilla del portal incluye Spotify, Disney+, Prime Video, HBO Max, Paramount+, ViX, Crunchyroll, Apple TV+, MUBI, Viki, YouTube y Claro video. Disney+ y ViX muestran su guía individual en la entrega combinada. Los pasos se basan en las páginas de ayuda de cada plataforma.
-- Compilación de producción, tres pruebas dirigidas de entrega y 17 comprobaciones de render con fichas ficticias aprobadas. Pendientes: confirmar cada modalidad restante con las indicaciones de entrega y cotejar las vistas en Safari con una sesión del cliente. No se usaron datos de compras ni se enviaron reportes reales.
+- La misma plantilla del portal incluye Spotify, Disney+, Prime Video, HBO Max, Paramount+, ViX, Crunchyroll, Apple TV+, MUBI, Viki, YouTube, Claro video, Universal+, FOX One, KOCOWA, Canva, Microsoft 365, CapCut e IPTV. Disney+ y ViX muestran su guía individual en la entrega combinada. Claro + Universal usa la guía de Claro video. IPTV usa el reproductor y los datos indicados en la ficha de entrega.
+- Compilación de producción, tres pruebas dirigidas de entrega y 26 comprobaciones de render con fichas ficticias aprobadas. Pendientes: confirmar las modalidades restantes del catálogo y cotejar las vistas en Safari con una sesión del cliente. No se usaron datos de compras ni se enviaron reportes reales.
 
 Última actualización: 2026-12-03, hora de Monterrey  
 Estado: crédito y cobros de ventas de Stock de MA², vigencia desde la entrega, fichas compartidas y conciliación de compras de Stock por tienda en producción. Contratación pública en «Próximamente».

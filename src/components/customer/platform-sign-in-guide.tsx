@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { platformFamily } from "@/lib/stock/master-products";
 
 type SignInGuide = {
-  source: string;
+  source?: string;
   devices: readonly {
     title: string;
     method: string;
@@ -172,6 +172,82 @@ const guides: ReadonlyMap<string, SignInGuide> = new Map([
       ],
     }],
   }],
+  ["Universal+", {
+    source: "https://ayuda.universalplus.com/hc/es/articles/38091068969371--C%C3%B3mo-activar-mi-suscripci%C3%B3n-a-Universal",
+    devices: [{
+      title: "En la app o en la web", method: "Cuenta de Universal+ o enlace de activación", icon: Smartphone,
+      steps: [
+        "Si ya tienes una cuenta activada de Universal+, abre la app y elige Inicia sesión con tu cuenta.",
+        "Si tu ficha incluye un enlace de activación, ábrelo y sigue los pasos de tu proveedor.",
+        "Usa Inicia sesión con tu operador solo si esa es la modalidad indicada en tu entrega.",
+      ],
+    }],
+  }],
+  ["Fox One", {
+    source: "https://help.fox.com/mexico/s/article/como-funciona-el-inicio-de-sesion",
+    devices: [{
+      title: "En la app o en la web", method: "Código de un solo uso o enlace", icon: Smartphone,
+      steps: [
+        "Abre FOX One y selecciona Iniciar sesión.",
+        "Ingresa el correo de tu entrega. Sigue la opción de código o enlace que te muestre FOX One.",
+        "Si se registró con Google o Apple, usa ese mismo método cuando esté indicado en tu ficha.",
+      ],
+    }],
+  }],
+  ["Kocowa", {
+    source: "https://help.kocowa.com/hc/en-us/articles/4410920651161-How-to-Watch-KOCOWA-with-LG-Smart-TV",
+    devices: [{
+      title: "En televisión compatible", method: "Iniciar sesión con tu cuenta", icon: Monitor,
+      steps: [
+        "Abre KOCOWA+ y selecciona Iniciar sesión.",
+        "Ingresa los datos de la cuenta activa que aparecen en tu ficha.",
+        "Si la aplicación no ofrece el método de tu entrega, pide ayuda desde esta ficha.",
+      ],
+    }],
+  }],
+  ["Canva", {
+    source: "https://www.canva.com/es_419/help/join-teams/",
+    devices: [{
+      title: "En la app o en la web", method: "Invitación al equipo", icon: Smartphone,
+      steps: [
+        "Abre el enlace de invitación de tu entrega.",
+        "Inicia sesión en la cuenta que debe recibir el acceso y acepta unirte al equipo.",
+        "En Canva, confirma que está seleccionado el equipo de tu invitación.",
+      ],
+    }],
+  }],
+  ["Microsoft 365", {
+    source: "https://support.microsoft.com/es-es/accounts-billing/subscriptions/troubleshoot-sharing-a-microsoft-365-subscription",
+    devices: [{
+      title: "En el navegador", method: "Aceptar la invitación", icon: Monitor,
+      steps: [
+        "Abre el enlace de invitación de tu ficha.",
+        "Inicia sesión con la cuenta de Microsoft que debe recibir la suscripción.",
+        "Acepta la invitación y consulta los servicios disponibles desde esa misma cuenta.",
+      ],
+    }],
+  }],
+  ["CapCut", {
+    source: "https://www.capcut.com/es-es/help/log-in-to-capcut",
+    devices: [{
+      title: "En la app o en la web", method: "Usar el método de la cuenta entregada", icon: Smartphone,
+      steps: [
+        "Abre CapCut y selecciona Iniciar sesión.",
+        "Utiliza el método indicado en la entrega. Correo, Google y TikTok pueden identificar cuentas distintas.",
+        "Si la entrega incluye una invitación a un espacio, ábrela con la cuenta indicada en tu ficha.",
+      ],
+    }],
+  }],
+  ["IPTV", {
+    devices: [{
+      title: "En tu dispositivo", method: "Datos del reproductor de tu ficha", icon: Monitor,
+      steps: [
+        "Abre el reproductor indicado en tu entrega.",
+        "Usa el enlace autorizado o los campos de servidor, usuario y contraseña según lo que incluya tu ficha.",
+        "Si falta el nombre del reproductor o el tipo de acceso, pide ayuda desde esta ficha.",
+      ],
+    }],
+  }],
 ]);
 
 function guideNamesFor(service: string) {
@@ -179,8 +255,11 @@ function guideNamesFor(service: string) {
   // Keep the plus sign in product names such as Disney+ and Paramount+.
   if (/\bmubi\b/i.test(family)) return ["Mubi"];
   if (/\bviki\b/i.test(family)) return ["Viki"];
+  if (/\bkocowa\b/i.test(family)) return ["Kocowa"];
+  if (/\bcapcut\b/i.test(family)) return ["CapCut"];
+  if (/\biptv\b/i.test(family)) return ["IPTV"];
   if (family === "Apple TV + MLS") return ["Apple TV+"];
-  if (family === "Claro + Universal") return ["Claro Video"];
+  if (/\bclaro\b.*\buniversal\b/i.test(family)) return ["Claro Video"];
   return family.split(" + ");
 }
 
@@ -227,9 +306,9 @@ function SignInGuideCard({ platform, guide, hasPassword, onAsk }: {
         </p>}
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" variant="outline" onClick={onAsk}>Pedir ayuda para entrar</Button>
-          <Button asChild size="sm" variant="ghost">
+          {guide.source && <Button asChild size="sm" variant="ghost">
             <a href={guide.source} target="_blank" rel="noopener noreferrer">Ayuda oficial de {platform}</a>
-          </Button>
+          </Button>}
         </div>
       </div>
     </details>
