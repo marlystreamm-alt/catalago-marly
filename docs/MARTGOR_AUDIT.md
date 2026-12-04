@@ -1,5 +1,11 @@
 # Auditoría integral de Martgor
 
+### Guías de acceso de MA² en el PR #126
+
+- Portal del cliente → Mis compras → Ver acceso y guía. La guía de Netflix distingue celular y televisión, muestra la opción de contraseña solo si está incluida en la ficha y ofrece ayuda de acceso por el canal de preguntas. El QR que aparece como icono en la guía es ilustrativo.
+- La misma plantilla del portal incluye Spotify, Disney+, Prime Video, HBO Max, Paramount+, ViX, Crunchyroll, Apple TV+, MUBI, Viki, YouTube, Claro video, Universal+, FOX One, KOCOWA, Canva, Microsoft 365, CapCut e IPTV. Disney+ y ViX muestran su guía individual en la entrega combinada. Claro + Universal usa la guía de Claro video. IPTV usa el reproductor y los datos indicados en la ficha de entrega.
+- Compilación de producción, tres pruebas dirigidas de entrega y 26 comprobaciones de render con fichas ficticias aprobadas. Pendientes: confirmar las modalidades restantes del catálogo y cotejar las vistas en Safari con una sesión del cliente. No se usaron datos de compras ni se enviaron reportes reales.
+
 Última actualización: 2026-12-03, hora de Monterrey  
 Estado: crédito y cobros de ventas de Stock de MA², vigencia desde la entrega, fichas compartidas y conciliación de compras de Stock por tienda en producción. Contratación pública en «Próximamente».
 
@@ -89,6 +95,12 @@ Se compararon las ramas `work/martgor-ayudas-visuales-ma2` y `work/martgor-inici
 - **PR #118.** Commit de publicación `cba3211e5516fce3971a8f180ecb676b3165fc84`, Netlify activo `6b11e94cc8c58213a15eee19` a las 16:13 del 3 de diciembre de 2026 (Monterrey). GitHub Actions #267 y vista previa aprobados. En Finanzas → Deudas → Ventas y cobros de Stock se separa el precio de la venta, el crédito marcado y los ingresos vinculados. Aplica a entregas manuales de MA² con folio y precio verificables. El crédito no crea un ingreso. Los abonos y anticipos se asocian a ingresos manuales existentes con referencia, sin cambiar su fecha, importe ni cuenta. Una anulación vuelve a dejar el importe por cobrar y mantiene la referencia de la venta. Las compras con monedero, los registros ambiguos y los cobros ya conciliados por el mecanismo anterior no se reclasifican.
 - **Validación.** Pasaron siete pruebas de Node y una transacción de prueba en PostgreSQL aislado con registros ficticios. Se comprobó el anticipo anterior a la entrega, abonos parciales, reintentos, rechazo del segundo vínculo a otro folio, rechazo de sobrepago, conservación del enlace histórico después de liberar Stock y anulación con trazabilidad. Migración aditiva `20261203221214` aplicada en Supabase. En producción se verificaron el índice y el permiso de ejecución exclusivo de servicio. Las columnas se incluyen en el respaldo actual con `row_to_json`. La comprobación global de TypeScript mantiene errores anteriores sin diagnósticos nuevos en los archivos del bloque. No se hicieron pruebas con saldos reales.
 - **Continuación.** Extender los cobros y créditos a las tiendas contratadas mediante una identidad de venta permanente por tienda. Conservar la separación de pedidos con saldo, comprobar la ruta autenticada en Safari de iPhone y seguir con Soporte, Garantías, Proveedores, saldos a favor y guías de acceso.
+
+### MA²: garantías de proveedor y guía de acceso a Netflix
+
+- Rama `feat/ma2-guia-netflix`. Proveedores → Garantías y saldo a favor: tarjeta compacta de garantía, saldo, abonos y consumos, historial y enlace a cada reporte. Reutiliza las plantillas y operaciones existentes. No recalcula saldos.
+- Portal del cliente → Mis compras → Ver acceso y guía → Guía para entrar a Netflix: plantilla reutilizable de superficie sólida con instrucciones oficiales para celular y TV, y alternativa por contraseña disponible y autorizada. «Pedir ayuda para entrar» abre una pregunta de acceso asociada a la compra, separada de las incidencias. Sin códigos, QR ni datos personales en la guía.
+- Se verificaron compilación JSX y las instrucciones oficiales de Netflix. Pendientes: validación de las fichas en navegador autenticado y guías específicas de las demás plataformas.
 
 ### Vigencia desde la entrega, compras de Stock y fichas compartidas
 

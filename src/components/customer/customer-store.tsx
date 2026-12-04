@@ -3,6 +3,7 @@ import { REPORT_CONFIRMATION_VERSION, REPORT_CONFIRMATIONS, emptyReportConfirmat
 import { businessToday } from "@/lib/stock/duration";
 import { StoreSignInFields, StoreSignInLayout } from "./store-sign-in";
 import { ReportVisualGuide } from "./report-visual-guide";
+import { PlatformSignInGuide } from "./platform-sign-in-guide";
 import { StoreInvitation } from "@/components/sales/store-invitation";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -1197,6 +1198,16 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
               </Button>}
             </div>
           ) : null}
+          {delivery && <PlatformSignInGuide service={delivery.title} hasPassword={Boolean(delivery.password)} onAsk={() => {
+            setReportKind("questions");
+            setReportOrder(delivery.id);
+            setReportTitle(`Ayuda de acceso · ${delivery.title}`.slice(0, 160));
+            setReportMessage("");
+            setDelivery(null);
+            setShowPassword(false);
+            setTab("ayuda");
+            window.scrollTo({ top: 0 });
+          }} />}
         </DialogContent>
       </Dialog>
     </main>
