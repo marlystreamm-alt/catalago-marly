@@ -1,7 +1,8 @@
 import { stockDeliveryAccess } from "./delivery-panel";
 import { businessToday, customerExpiryAtDelivery } from "./duration";
 import type { DeliveryAttachment, ProtectedDeliveryPrivate } from "@/lib/deliveries/types";
-type Input={deferDocument?:boolean;requestId:string;itemId:string;clientId?:string;clientName:string;clientWhatsapp:string;clientEmail?:string;acceptIncomplete?:boolean;stockExpiresOn:string|null;salePrice:number;accessPassword:string;expiresAt:string;maxViews:number|null;notes:string;attachment:DeliveryAttachment|null;images:string[]};
+import type { StockSalePaymentMethod } from "@/lib/workspace/finance";
+type Input={deferDocument?:boolean;requestId:string;itemId:string;clientId?:string;clientName:string;clientWhatsapp:string;clientEmail?:string;acceptIncomplete?:boolean;stockExpiresOn:string|null;salePrice:number;paymentMethod?:StockSalePaymentMethod;accessPassword:string;expiresAt:string;maxViews:number|null;notes:string;attachment:DeliveryAttachment|null;images:string[]};
 
 /** One transaction reserves stock and saves the delivery and client history. */
 export async function deliverManualWithWallet(input:Input){
@@ -29,6 +30,9 @@ export async function deliverManualWithWallet(input:Input){
  const saved=async()=>{
    const record=await ops.readRecord(input.requestId);
    if(record.module!=="requests"||record.data.clientId!==clientId||record.data.manualStockId!==item.id||Number(record.data.amount)!==cents/100)throw new Error("La referencia ya fue utilizada.");
+   if(cents > 0 && input.paymentMethod && record.data.stockSalePaymentMethod !== input.paymentMethod) {
+     throw new Error("La entrega ya se registró con otra forma de pago. Consulta el folio en Finanzas.");
+   }
    const row=await ds.getDeliveryRow(input.requestId);
    if(!row)throw new Error("Entrega registrada; consulta el historial del cliente.");
    const payload=await ds.decryptPayload<ProtectedDeliveryPrivate>(String(row.detail));
@@ -43,7 +47,9 @@ export async function deliverManualWithWallet(input:Input){
  const now=new Date().toISOString(),phone=client.data.whatsapp||"",token=ds.randomToken();
  const document:ProtectedDeliveryPrivate={id:input.requestId,createdAt:now,updatedAt:now,platform:item.platform,client:client.title,whatsapp:phone,...stockDeliveryAccess(item, client.priceTier),accessPassword:input.accessPassword,protectedWithPassword:Boolean(input.accessPassword),notes:[item.profilePin?`Perfil / PIN: ${item.profilePin}`:"",input.notes||item.notes].filter(Boolean).join("\n"),images:input.images,attachment:input.attachment,imageCount:input.images.length,expiresAt:input.expiresAt,maxViews:input.maxViews,viewCount:0,lastViewedAt:null,status:input.deferDocument?"suspended":"active",pendingSetup:input.deferDocument,token,history:[{at:now,kind:"created",detail:"Entrega manual"}]};
  const url=`https://martgor.shop/e/${input.requestId}?t=${encodeURIComponent(token)}`;
- const payload=await ds.encryptPayload({clientId,platform:item.platform,amount:String(cents/100),deliveryUrl:input.deferDocument?"":url,reply:"Entrega manual",manualStockId:item.id,clientReference:client.clientReference||""});
+ const payload=await ds.encryptPayload({clientId,platform:item.platform,amount:String(cents/100),deliveryUrl:input.deferDocument?"":url,reply:"Entrega manual",manualStockId:item.id,clientReference:client.clientReference||"",
+   ...(cents > 0 && input.paymentMethod ? { stockSalePaymentMethod: input.paymentMethod } : {}),
+ });
  const {error}=await ops.opsDB().rpc("ma2_manual_wallet_delivery",{p_request:input.requestId,p_client:clientId,p_client_version:client.version,p_stock:item.id,p_stock_version:item.updatedAt,p_name:client.title,p_phone:phone,p_cents:cents,p_expiry:expiry,p_title:item.platform,p_payload:payload,p_document:await ds.encryptPayload(document)});
  if(error)throw new Error(error.message||"No se pudo completar la entrega.");
  return saved();

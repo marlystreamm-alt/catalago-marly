@@ -2,8 +2,11 @@ export type FinanceAccount={id:string;name:string;opening_cents:number;created_a
 export type FinanceMove={id:string;kind:"income"|"expense"|"transfer";account_id:string;to_account_id:string|null;amount_cents:number;occurred_on:string;category:string;note:string;reference:string;source_key:string|null;sale_payment_for?:string|null;voided_source_key?:string|null;voided_at:string|null;created_at?:string};
 export type FinanceSource={key:string;kind:"income"|"expense";amount:number;date:string;category:string;title:string;receivedAt?:string;reference?:string|null;bankTransfer?:string;legacyKeys?:string[]};
 export type FinanceDebt={id:string;kind:"receivable"|"payable";name:string;amount_cents:number;due_on:string|null;note:string;created_at:string};
+export const STOCK_SALE_PAYMENT_METHODS = ["Transferencia", "Efectivo", "Tarjeta", "Otro"] as const;
+export type StockSalePaymentMethod = typeof STOCK_SALE_PAYMENT_METHODS[number];
 export type StockSaleForPayment = {
   id: string; stockId: string; title: string; client: string; amount: number; day: string; credit: boolean;
+  paymentMethod?: string;
 };
 
 export function stockSalePaymentBalance(sale: StockSaleForPayment, moves: FinanceMove[]) {

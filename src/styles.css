@@ -478,6 +478,25 @@ body.ma2-appearance-active [role="dialog"],body.ma2-appearance-active [role="lis
 .seller-disclosure[open] > summary::after { transform: translateY(3px) rotate(225deg); }
 .seller-disclosure > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 10px; }
 .seller-disclosure-body { padding: 12px; border-top: 1px solid var(--border); }
+
+.ma2-sale-editor .ma2-sale-band {
+  background: color-mix(in oklab, var(--ma2-wash-two, #ece1fa) 64%, var(--card));
+}
+.ma2-sale-editor .ma2-sale-total {
+  background: color-mix(in oklab, var(--ma2-wash-one, #cbf3f7) 65%, var(--card));
+}
+.dark .ma2-sale-editor .ma2-sale-band {
+  background: color-mix(in oklab, var(--ma2-wash-two, #ece1fa) 16%, var(--card));
+}
+.dark .ma2-sale-editor .ma2-sale-total {
+  background: color-mix(in oklab, var(--ma2-wash-one, #cbf3f7) 14%, var(--card));
+}
+@media (max-width: 639px) {
+  .ma2-sale-editor input {
+    font-size: 16px;
+  }
+}
+
 .seller-date-field { width: 100%; min-width: 0; }
 
 .ma2-admin-panel .seller-content [data-slot="button"] { box-shadow: none; }

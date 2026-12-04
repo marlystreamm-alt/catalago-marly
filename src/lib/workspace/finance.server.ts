@@ -48,6 +48,7 @@ export async function stockSalesForPayment(saleId?: string): Promise<StockSaleFo
       sales.push({
         id: row.id, stockId, title: record.title, client: original.client_name,
         amount, day: original.delivered_on, credit: Boolean(row.finance_credit_at),
+        paymentMethod: record.data.stockSalePaymentMethod,
       });
     }
   }

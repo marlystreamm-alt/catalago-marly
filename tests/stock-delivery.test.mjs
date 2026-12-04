@@ -106,3 +106,12 @@ test("customer expiry clamps the last day of the month and validates explicit da
   assert.throws(() => customerExpiryAtDelivery("2026-01-31", 1, "2026-02-31"), /fecha válida/);
   assert.throws(() => customerExpiryAtDelivery("2026-01-31", 1, "2026-01-01"), /posterior/);
 });
+
+test("provider coverage warns only when it ends before the customer's expiry", async () => {
+  const { providerCoverageEndsEarly } = await import(durationModule);
+  assert.equal(providerCoverageEndsEarly("2026-02-27", "2026-02-28"), true);
+  assert.equal(providerCoverageEndsEarly("2026-02-28", "2026-02-28"), false);
+  assert.equal(providerCoverageEndsEarly("2026-03-01", "2026-02-28"), false);
+  assert.equal(providerCoverageEndsEarly(null, "2026-02-28"), false);
+  assert.equal(providerCoverageEndsEarly("2026-02-27", ""), false);
+});
