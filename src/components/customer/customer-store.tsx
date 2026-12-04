@@ -3,8 +3,10 @@ import { StockPlatformMark } from "@/components/workspace/stock-platform-mark";
 import { DeliveryDates } from "@/components/workspace/delivery-dates";
 import { REPORT_CONFIRMATION_VERSION, REPORT_CONFIRMATIONS, emptyReportConfirmations, reportIncidentDetails, reportIncidentOptions, validFailureDate, type ReportIncident } from "@/lib/reports/customer-intake";
 import { businessToday } from "@/lib/stock/duration";
+import { deliveryDateLabel as reportDateLabel } from "@/lib/stock/delivery-sort";
 import { StoreSignInFields, StoreSignInLayout } from "./store-sign-in";
 import { ReportVisualGuide } from "./report-visual-guide";
+import { PlatformSignInGuide } from "./platform-sign-in-guide";
 import { StoreInvitation } from "@/components/sales/store-invitation";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -32,6 +34,10 @@ import {
   EyeOff,
   Moon,
   Sun,
+  CalendarDays,
+  ImagePlus,
+  Info,
+  Send,
 } from "lucide-react";
 import { toast } from "sonner";
 import { adminSessionLogout, adminSessionValidate } from "@/lib/admin-session.functions";
@@ -297,13 +303,19 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
     const interval = window.setInterval(() => setReportTime(new Date()), 1000 * 15);
     return () => window.clearInterval(interval);
   }, [tab, data?.reportSettings]);
-  const reporting = reportKind === "reports";
-  const serviceTitle = [...(data?.orders ?? []), ...(data?.webOrders ?? [])].find(order => order.id === reportOrder)?.title ?? "";
+  const mainReport = Boolean(shop && !shop.id && tab === "reportes");
+  const reporting = mainReport || reportKind === "reports";
+  const reportServices = mainReport ? (data?.reportableServices ?? []) : [
+    ...(data?.orders ?? []), ...(data?.webOrders ?? []).filter(order => !["cancelled", "rejected"].includes(order.status)),
+  ];
+  const reportService = reportServices.find(order => order.id === reportOrder);
+  const serviceTitle = reportService?.title ?? "";
   const incidentOptions = reportIncidentOptions(serviceTitle);
   const validReport = reportIncident !== "" && incidentOptions.includes(reportIncident) &&
     validFailureDate(failureDate, businessToday()) && Boolean(reportEvidence) &&
-    Object.values(reportConfirmations).every(Boolean) && (Boolean(reportOrder) || reportTitle.trim().length >= 2) && (reportIncident !== "other" || reportMessage.trim().length >= 2);
-  const reportSettings = reportKind === "reports" ? data?.reportSettings : null;
+    Object.values(reportConfirmations).every(Boolean) && (mainReport ? Boolean(reportService) : Boolean(reportOrder) || reportTitle.trim().length >= 2) && (reportIncident !== "other" || reportMessage.trim().length >= 2);
+  const reportSettings = reporting ? data?.reportSettings : null;
+  const observationsLimit = mainReport ? 300 : 500;
   const reportWindow = reportSettings && reportAvailability(reportSettings, reportTime);
   const reportsClosed = reportWindow?.open === false;
   if (fatal)
@@ -762,7 +774,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
               <>
                 {tab==="ayuda"&&<div className="space-y-3 mb-4">{data.records.filter(r=>r.module==="faq").map(r=><article key={r.id} className="seller-card"><h3 className="font-bold">{r.title}</h3><p className="text-sm mt-2">{r.message}</p></article>)}</div>}
                 <form
-                  className="seller-card space-y-3"
+                  className="seller-card grid gap-2.5 max-sm:[&_input:not([type=checkbox])]:text-base max-sm:[&_select]:text-base max-sm:[&_textarea]:text-base"
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (reportsClosed || (reporting && !validReport)) return;
@@ -770,7 +782,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                       await customerSubmit({
                         data: {
                           slug,
-                          module: reportKind,
+                          module: mainReport ? "reports" : reportKind,
                           title: reporting && reportOrder ? "Reporte de falla" : reportTitle,
                           message: reportMessage,
                           ...(reportOrder ? { orderId: reportOrder } : {}),
@@ -788,11 +800,14 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                       setReportIncident("");
                       setReportConfirmations(emptyReportConfirmations);
                       await load();
-                      toast.success(reportKind === "reports" ? "Reporte enviado. Puedes consultar la respuesta aquí." : "Solicitud enviada al negocio");
+                      toast.success(reporting ? "Reporte enviado. Puedes consultar la respuesta aquí." : "Solicitud enviada al negocio");
                     });
                   }}
                 >
-                  <label className="seller-field">
+                  {reporting && <div className="rounded-lg bg-secondary p-2.5 text-secondary-foreground">
+                    <h2 className="flex items-center gap-2 text-sm font-semibold"><LifeBuoy className="size-4 text-primary" aria-hidden="true" /> Reportar incidencia</h2>
+                  </div>}
+                  {!mainReport && <label className="seller-field">
                     <span>Tipo de solicitud</span>
                     <select
                       className="buyer-select"
@@ -807,42 +822,44 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                       {(!shop.features||shop.features.reports)&&<option value="questions">Pregunta / ayuda</option>}
                       {(!shop.features||shop.features.requests)&&<option value="requests">Pedido por encargo</option>}
                     </select>
-                  </label>
+                  </label>}
                   {reportsClosed && <p role="status" className="rounded-xl border bg-muted/40 p-3 text-sm">
                     {reportClosedMessage(reportWindow.next)}
                   </p>}
                   <label className="seller-field">
-                    <span>{reportKind === "reports" ? "Servicio asignado" : "Compra relacionada"}</span>
+                    <span>{reporting ? "Selecciona tu servicio" : "Compra relacionada"}</span>
                     <select
                       className="buyer-select"
                       value={reportOrder}
-                      required={reportSettings?.allowManual === false}
+                      required={mainReport || reportSettings?.allowManual === false}
                       onChange={(e) => setReportOrder(e.target.value)}
                     >
-                      <option value="">{reportSettings?.allowManual === false ? "Selecciona una compra" : "Sin compra relacionada"}</option>
-                      {[...data.orders, ...data.webOrders.filter(o=>!["cancelled","rejected"].includes(o.status))].map((o) => (
-                        <option key={o.id} value={o.id}>{o.title}</option>
+                      <option value="" disabled={mainReport}>{mainReport ? "Selecciona un servicio vigente" : reportSettings?.allowManual === false ? "Selecciona una compra" : "Sin compra relacionada"}</option>
+                      {reportServices.map(order => (
+                        <option key={order.id} value={order.id}>{order.title}{"expiresOn" in order ? ` · Vence ${reportDateLabel(order.expiresOn)}` : ""}</option>
                       ))}
                     </select>
                   </label>
-                  {reportKind === "reports" && reportOrder && <ReportVisualGuide
+                  {mainReport && !reportServices.length && <p role="status" className="text-sm">Tus servicios asignados y vigentes aparecerán aquí.</p>}
+                  {reporting && (mainReport ? Boolean(reportService) : reportOrder || reportSettings?.allowManual !== false) && <ReportVisualGuide
                     key={slug}
                     slug={slug}
                     appearance={shop.appearance}
                     service={serviceTitle}
+                    ma2={mainReport}
                   />}
                   {reporting ? (
                     <div className="grid gap-3 sm:grid-cols-2">
-                      {!reportOrder && reportSettings?.allowManual !== false && <label className="seller-field sm:col-span-2">
+                      {!mainReport && !reportOrder && reportSettings?.allowManual !== false && <label className="seller-field sm:col-span-2">
                         <span>Nombre del servicio</span>
                         <Input required minLength={2} maxLength={160} value={reportTitle} onChange={event => setReportTitle(event.target.value)} />
                       </label>}
-                      <label className="seller-field">
-                        <span>Fecha de falla</span>
+                      <label className="seller-field rounded-lg border p-2">
+                        <span className="flex items-center gap-1.5"><CalendarDays className="size-4 text-primary" aria-hidden="true" /> Fecha de falla</span>
                         <Input className="min-w-0 max-w-full" type="date" required max={businessToday()}
                           value={failureDate} onChange={event => setFailureDate(event.target.value)} />
                       </label>
-                      <label className="seller-field">
+                      <label className="seller-field rounded-lg border p-2">
                         <span>Incidencia</span>
                         <select className="buyer-select" required value={reportIncident}
                           onChange={event => setReportIncident(event.target.value as ReportIncident | "")}>
@@ -850,9 +867,10 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                           {incidentOptions.map(value => <option key={value} value={value}>{reportIncidentDetails(value)[0]}</option>)}
                         </select>
                       </label>
-                      {reportIncident && <p className="rounded-lg border bg-muted/40 p-2 text-sm sm:col-span-2">
-                        {reportIncidentDetails(reportIncident)[1]}
-                      </p>}
+                      {reportIncident && <div className="rounded-lg bg-secondary p-2.5 text-sm text-secondary-foreground sm:col-span-2">
+                        <p className="flex items-center gap-1.5 font-semibold"><Info className="size-4 text-primary" aria-hidden="true" /> ¿Qué significa?</p>
+                        <p className="mt-1">{reportIncidentDetails(reportIncident)[1]}</p>
+                      </div>}
                     </div>
                   ) : (
                     <>
@@ -866,8 +884,9 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                       </label>
                     </>
                   )}
-                  {reportKind === "reports" && <div className="space-y-2">
-                    <label className="seller-field"><span>Captura de la falla (obligatoria)</span>
+                  {reporting && <div className="space-y-2 rounded-lg border border-dashed p-2.5">
+                    <label className="seller-field">
+                      <span className="flex items-center gap-1.5"><ImagePlus className="size-4 text-primary" aria-hidden="true" /> Captura de la falla (obligatoria)</span>
                       <Input type="file" accept="image/*" disabled={busy || evidenceLoading} onChange={async event => {
                         const file = event.currentTarget.files?.[0];
                         event.currentTarget.value = "";
@@ -885,13 +904,17 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                         }
                       }} />
                     </label>
-                    {reportEvidence && <Button type="button" variant="ghost" size="sm" onClick={()=>setReportEvidence("")}>Quitar captura</Button>}
+                    {reportEvidence && <div className="flex items-center justify-between gap-2 text-xs">
+                      <span role="status">Captura adjunta</span>
+                      <Button type="button" variant="ghost" size="sm" onClick={()=>setReportEvidence("")}>Quitar captura</Button>
+                    </div>}
                   </div>}
                   {reporting && <>
                     <label className="seller-field">
                       <span>Observaciones {reportIncident === "other" ? "" : "(opcional)"}</span>
-                      <Textarea required={reportIncident === "other"} maxLength={500} value={reportMessage}
+                      <Textarea required={reportIncident === "other"} maxLength={observationsLimit} rows={2} value={reportMessage}
                         onChange={event => setReportMessage(event.target.value)} />
+                      <small className="text-right text-muted-foreground">{reportMessage.length} / {observationsLimit}</small>
                     </label>
                     <fieldset className="space-y-2 rounded-xl border p-3">
                       <legend className="px-1 text-sm font-semibold">Confirmaciones</legend>
@@ -907,12 +930,38 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                       })}
                     </fieldset>
                   </>}
-                  <Button disabled={busy || evidenceLoading || reportsClosed || (reporting && !validReport)}>{reportKind === "reports" ? "Enviar reporte" : "Enviar solicitud"}</Button>
+                  <Button className={reporting ? "w-full" : undefined} disabled={busy || evidenceLoading || reportsClosed || (reporting && !validReport)}>
+                    {reporting && <Send className="size-4" aria-hidden="true" />}{reporting ? "Enviar reporte" : "Enviar solicitud"}
+                  </Button>
+                  {reporting && !validReport && !reportsClosed && <p className="text-center text-xs text-muted-foreground">Completa la incidencia, la captura y las confirmaciones para enviar el reporte.</p>}
                 </form>
-                <div className="mt-4 space-y-3">
+                <div className="mt-4 space-y-2">
+                  {tab === "reportes" && <h2 className="text-sm font-semibold">Mis reportes</h2>}
                   {data.records
                     .filter((r) => tab === "reportes" ? r.module === "reports" : ["questions", "requests"].includes(r.module))
-                    .map((r) => (
+                    .map((r) => r.module === "reports" ? (
+                      <details className="seller-disclosure" key={r.id}>
+                        <summary>
+                          <span className="min-w-0 flex-1">
+                            <strong className="block break-words text-sm">{r.purchaseTitle || r.title}</strong>
+                            <span className="block text-xs text-muted-foreground">#{r.id.slice(-8)} · {reportDateLabel(r.createdAt) || "Sin fecha"}</span>
+                          </span>
+                          <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${r.status === "resolved"
+                            ? "bg-muted text-foreground" : r.status === "in_progress" ? "bg-secondary text-secondary-foreground"
+                              : "bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-100"}`}>{STATUS[r.status] || r.status}</span>
+                        </summary>
+                        <div className="seller-disclosure-body space-y-2 text-sm">
+                          {r.message && <p className="whitespace-pre-wrap break-words">{r.message}</p>}
+                          {r.reply && <div className="rounded-lg bg-secondary p-2.5 text-secondary-foreground">
+                            <p className="font-semibold">Respuesta del negocio</p>
+                            <p className="whitespace-pre-wrap break-words">{r.reply}</p>
+                          </div>}
+                          {r.deliveryUrl && /^https?:\/\//i.test(r.deliveryUrl) && <Button asChild size="sm" variant="outline">
+                            <a href={r.deliveryUrl} target="_blank" rel="noopener noreferrer">Ver entrega del pedido</a>
+                          </Button>}
+                        </div>
+                      </details>
+                    ) : (
                       <article className="seller-card" key={r.id}>
                         <h3 className="font-bold">{r.title}</h3>
                         <span className="text-xs text-primary">{STATUS[r.status] || r.status}</span>
@@ -1237,6 +1286,16 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
               </Button>}
             </div>
           ) : null}
+          {delivery && <PlatformSignInGuide ma2={!shop.id} service={delivery.title} hasPassword={Boolean(delivery.password)} onAsk={() => {
+            setReportKind("questions");
+            setReportOrder(delivery.id);
+            setReportTitle(`Ayuda de acceso · ${delivery.title}`.slice(0, 160));
+            setReportMessage("");
+            setDelivery(null);
+            setShowPassword(false);
+            setTab("ayuda");
+            window.scrollTo({ top: 0 });
+          }} />}
         </DialogContent>
       </Dialog>
     </main>

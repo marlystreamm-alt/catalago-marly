@@ -30,7 +30,7 @@ const ctx = url(
   `export const customerContext=async slug=>{if(!globalThis.__customer.allowed)throw new Error('Denied');return globalThis.__customer.context;};export const customerRecords=async()=>globalThis.__customer.records;export const customerShop=async()=>globalThis.__customer.context.shop;export const customerThrottle=async()=>{};export const customerOwner=async token=>{if(token!=='owner_valid')throw new Error('Unauthorized owner');return{business:{id:globalThis.__customer.context.shop.id,features:globalThis.__customer.ownerFeatures}}};export const customerLogoutSession=async()=>{};`,
 );
 const ops = url(
-  `export const opsDB=()=>({from:table=>{const calls=globalThis.__customer.calls;calls.push({table});const q={select:()=>q,eq:(key,value)=>{calls.push({key,value});return q;},is:(key,value)=>{calls.push({key,value});return q;},not:()=>q,neq:()=>q,gt:()=>q,order:()=>q,limit:()=>q,update:value=>{calls.push({update:value});return q;},insert:value=>{calls.push({table,insert:value});return q;},delete:()=>{calls.push({table,delete:true});return q;},in:()=>q,maybeSingle:async()=>{const by=globalThis.__customer.byTable||{};const has=Object.prototype.hasOwnProperty.call(by,table);return{data:has?by[table]:globalThis.__customer.single,error:null};},single:async()=>({data:globalThis.__customer.single,error:null}),then:(resolve,reject)=>Promise.resolve({data:table==='stock_items'?globalThis.__customer.stock:[],error:null}).then(resolve,reject)};return q;},rpc:async(name,data)=>{globalThis.__customer.calls.push({name,data});if(name==='ma2_customer_prices')return{data:globalThis.__customer.stock.map(v=>({stock_id:v.id,price_cents:globalThis.__customer.context.account.price_tier==='reseller'?v.reseller_cents:Math.round(v.sale_price*100)})),error:null};return{data:'request-id',error:null}}});export const walletEntries=async()=>[];export const readRecords=async()=>globalThis.__customer.records;export const readRecord=async id=>globalThis.__customer.recordsById?.[id]??globalThis.__customer.record;export const changeRecord=async(record,patch)=>{globalThis.__customer.calls.push({changeRecord:patch});Object.assign(record,patch);record.version=(record.version||0)+1;return record};export const totals=()=>({balance:0,debt:0});export const createRecord=async(module,title,status,data)=>{globalThis.__customer.calls.push({module,title,status,data})};`,
+  `export const opsDB=()=>({from:table=>{const calls=globalThis.__customer.calls;const filters=[];calls.push({table});const q={select:()=>q,eq:(key,value)=>{calls.push({key,value});return q;},is:(key,value)=>{calls.push({key,value});return q;},not:()=>q,neq:()=>q,gt:()=>q,gte:(key,value)=>{filters.push(row=>row[key]>=value);return q;},order:()=>q,limit:()=>q,update:value=>{calls.push({update:value});return q;},insert:value=>{calls.push({table,insert:value});return q;},delete:()=>{calls.push({table,delete:true});return q;},in:(key,values)=>{filters.push(row=>values.includes(row[key]));return q;},maybeSingle:async()=>{const by=globalThis.__customer.byTable||{};const has=Object.prototype.hasOwnProperty.call(by,table);return{data:has?by[table]:globalThis.__customer.single,error:null};},single:async()=>({data:globalThis.__customer.single,error:null}),then:(resolve,reject)=>Promise.resolve({data:(globalThis.__customer.rowsByTable[table]??(table==='stock_items'?globalThis.__customer.stock:[])).filter(row=>filters.every(filter=>filter(row))),error:null}).then(resolve,reject)};return q;},rpc:async(name,data)=>{globalThis.__customer.calls.push({name,data});if(name==='ma2_customer_prices')return{data:globalThis.__customer.stock.map(v=>({stock_id:v.id,price_cents:globalThis.__customer.context.account.price_tier==='reseller'?v.reseller_cents:Math.round(v.sale_price*100)})),error:null};return{data:'request-id',error:null}}});export const walletEntries=async()=>globalThis.__customer.wallet||[];export const readRecords=async()=>globalThis.__customer.records;export const readRecord=async id=>globalThis.__customer.recordsById?.[id]??globalThis.__customer.record;export const changeRecord=async(record,patch)=>{globalThis.__customer.calls.push({changeRecord:patch});Object.assign(record,patch);record.version=(record.version||0)+1;return record};export const totals=()=>({balance:0,debt:0});export const createRecord=async(module,title,status,data)=>{globalThis.__customer.calls.push({module,title,status,data})};`,
 );
 const decrypt = url(`export const encryptPayload=async v=>'encrypted:'+JSON.stringify(v);export const decryptPayload=async v=>String(v).startsWith('encrypted:')?JSON.parse(String(v).slice(10)):{password:'fixture-password'};export const randomToken=()=> 'fixture-token-123456';`);
 const date = url(`export const businessToday=()=>globalThis.__customer.today||new Date().toISOString().slice(0,10);`);
@@ -41,6 +41,10 @@ const mockReportSettings = url(`import { DEFAULT_REPORT_SETTINGS } from "${repor
 export const loadReportSettings=async()=>globalThis.__customer.reportSettings ?? DEFAULT_REPORT_SETTINGS;`);
 const visualHelp = url(compile(await read("src/lib/reports/visual-help.ts")));
 const customerIntake = url(compile(await read("src/lib/reports/customer-intake.ts")).replaceAll('"./visual-help"', JSON.stringify(visualHelp)));
+const dateKey = url(`export const deliveryDateKey = value => value?.slice(0,10) ?? "";`);
+const assignedServices = url(compile(await read("src/lib/reports/assigned-services.server.ts"))
+  .replaceAll('"@/lib/stock/duration"', JSON.stringify(date))
+  .replaceAll('"@/lib/workspace/operations.server"', JSON.stringify(ops)));
 async function moduleAt(path) {
   let s = compile(await read(path));
   for (const [name, target] of Object.entries({
@@ -56,6 +60,8 @@ async function moduleAt(path) {
     "@/lib/reports/settings": reportSettings,
     "@/lib/reports/customer-intake": customerIntake,
     "@/lib/reports/settings.server": mockReportSettings,
+    "@/lib/reports/assigned-services.server": assignedServices,
+    "@/lib/stock/delivery-sort": dateKey,
     "./purchase-notify.server": purchaseNotice,
   }))
     s = s
@@ -84,6 +90,8 @@ function fixture() {
     records: [],
     recordsById: {},
     byTable: {},
+    rowsByTable: {},
+    wallet: [],
     today: "",
     calls: [],
     purchaseNotices: [],
@@ -238,12 +246,17 @@ test("merchant customer recharges never use the main shop mailbox or references"
 test("customer reports cannot forge another client or privileged reply", async () => {
   const s = fixture();
   s.today = "2026-12-03";
+  s.context.client.data.replacementPolicy = "Manual";
+  const orderId = crypto.randomUUID(), stockId = crypto.randomUUID();
+  s.rowsByTable.ma2_customer_orders = [{ id: orderId, title: "Fixture", stock_id: stockId, expires_on: "2026-12-05" }];
+  s.stock = [{ id: stockId, status: "assigned", related_order_id: orderId, expires_on: "2026-12-05", delivered_on: "2026-12-01" }];
   await api.customerSubmit({
     data: {
       slug: "ma2",
       module: "reports",
       title: "Fixture",
       message: "Fixture",
+      orderId,
       evidence: "data:image/jpeg;base64,/9j/2Q==",
       failure: { date: "2026-12-03", incident: "other", version: "customer-report-v1",
         confirmations: { readGuide: true, checkedService: true, understandsWarranty: true } },
@@ -251,8 +264,9 @@ test("customer reports cannot forge another client or privileged reply", async (
       reply: "forged",
     },
   });
-  assert.equal(s.calls[0].data.clientId, s.context.client.id);
-  assert.equal(s.calls[0].data.reply, undefined);
+  const saved = s.calls.find(call => call.module === "reports");
+  assert.equal(saved.data.clientId, s.context.client.id);
+  assert.equal(saved.data.reply, undefined);
 });
 test("business management endpoints authorize before reading accounts or posting funds", async () => {
   const s = fixture(),
@@ -429,8 +443,7 @@ test("main storefront blocks reports that fail the configured intake rules befor
   state.reportSettings.requireEvidence = true;
   await assert.rejects(api.customerSubmit({ data }), /Adjunta una captura/);
   state.reportSettings.requireEvidence = false;
-  state.reportSettings.allowManual = false;
-  await assert.rejects(api.customerSubmit({ data }), /Selecciona la compra/);
+  await assert.rejects(api.customerSubmit({ data }), /servicio asignado y vigente/);
   assert.equal(state.calls.length, 0);
   await api.customerSubmit({ data: { ...data, module: "questions" } });
   assert.ok(state.calls.some((call) => call.module === "questions"));
@@ -439,11 +452,16 @@ test("main storefront blocks reports that fail the configured intake rules befor
 test("reports link paid web purchases to the verified customer and reject missing payment", async () => {
   const state = fixture(), orderId = crypto.randomUUID();
   const data = { slug: "ma2", module: "reports", title: "No abre", message: "Necesito ayuda", orderId };
-  state.byTable = { orders: { service_name: "Canva por invitación · 1 mes", status: "atendido" } };
-  await assert.rejects(api.customerSubmit({data}), /compra de tu cuenta/);
-  state.byTable.ma2_wallet_entries = { note: "Pedido web por encargo · Canva" };
-  state.calls.length = 0;
   state.today = "2026-12-03";
+  await assert.rejects(api.customerSubmit({data}), /ya no está asignado o vigente/);
+  state.wallet = [{ request_id: orderId, client_id: state.context.client.id, kind: "purchase", note: "Pedido web por encargo · Canva" }];
+  await assert.rejects(api.customerSubmit({data}), /ya no está asignado o vigente/);
+  const delivery = { notification_order_id: orderId, service_name: "Canva por invitación · 1 mes",
+    created_at: "2026-12-01", expires_on: "2026-12-02" };
+  state.rowsByTable.cyberdocs_orders = [delivery];
+  await assert.rejects(api.customerSubmit({data}), /ya no está asignado o vigente/);
+  delivery.expires_on = "2026-12-04";
+  state.calls.length = 0;
   const report = { ...data, evidence: "data:image/jpeg;base64,/9j/2Q==", failure: {
     date: "2026-12-03", incident: "inviteMissing", version: "customer-report-v1",
     confirmations: { readGuide: true, checkedService: true, understandsWarranty: true },
