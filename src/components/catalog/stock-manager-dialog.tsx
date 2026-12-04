@@ -131,9 +131,11 @@ const adminPlatformOptions: typeof platformOptions = [
 ];
 function selectedPlatform(form: Pick<StockItem,"platform"|"stockKind"|"durationMonths">,options:PlatformOption[]) {
   const key = stockPlatform(form.platform).key;
-  return options.find(option=>stockPlatform(option.platform).key===key
-    && (!option.kind||option.kind===form.stockKind)
-    && (!option.months||option.months===(form.durationMonths||1)))?.id || "manual";
+  const matches = options.filter(option => stockPlatform(option.platform).key === key
+    && (!option.kind || option.kind === form.stockKind));
+  return (matches.find(option => option.months === (form.durationMonths || 1))
+    ?? matches.find(option => option.platform === form.platform)
+    ?? matches.find(option => !option.months))?.id ?? "manual";
 }
 
 const blank = (): StockItem => ({
@@ -431,6 +433,9 @@ export function StockManagerDialog({
   const calculatedProviderExpiry = !form.id && !form.parentStockId
     ? newStockPurchaseDates(form.acquiredOn, null, form.durationMonths || 1).providerExpiresOn
     : null;
+  const providerExpiry = form.providerExpiresOn || calculatedProviderExpiry;
+  const providerEndsBeforeCustomer = Boolean(providerExpiry && form.expiresOn
+    && form.status !== "available" && providerExpiry < form.expiresOn);
 
   async function save() {
     if (!form.platform.trim()) return toast.error("Escribe la plataforma");
@@ -838,7 +843,7 @@ export function StockManagerDialog({
             {form.renewalStatus === "Reposición de proveedor" && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Actualiza los datos de la cuenta que te dio el proveedor. Se conserva la fecha de vencimiento del cliente. Registra la vigencia nueva del proveedor abajo.</p>}
             {form.parentStockId?<div ref={formRef} className="grid gap-3 sm:grid-cols-2"><p className="sm:col-span-2 text-xs text-muted-foreground">El correo, contraseña, proveedor y panel se editan desde la cuenta principal.</p><div><Label>Nombre del perfil</Label><Input value={form.profileName||""} onChange={e=>setForm({...form,profileName:e.target.value})}/></div><div><Label>PIN del perfil</Label><Input value={form.profilePin} onChange={e=>setForm({...form,profilePin:e.target.value})}/></div><div><Label>Vigencia del perfil</Label><Input type="date" value={form.expiresOn||""} onChange={e=>setForm({...form,expiresOn:e.target.value||null})}/></div><div><Label>Precio de venta</Label><Input type="number" min={0} step="0.01" value={form.salePrice||""} onChange={e=>setForm({...form,salePrice:Number(e.target.value)||0})}/></div>{form.clientName&&<p className="sm:col-span-2 text-sm">Cliente: {form.clientName}</p>}</div>:<div ref={formRef} className="grid min-w-0 grid-cols-2 gap-2.5">
               <div>
-                <Label>Plataforma y plan</Label>
+                <Label htmlFor="stock-platform-plan">Plataforma y plan</Label>
                 <Select value={selectedPlatform(form,options)} onValueChange={value=>setForm(current=>{
                   const option = options.find(item=>item.id===value);
                   if (!option) return {...current,platform:""};
@@ -846,7 +851,7 @@ export function StockManagerDialog({
                   return {...current,platform:option.platform,durationMonths:option.months||current.durationMonths,
                     stockKind,accountType: stockKind===current.stockKind ? current.accountType : stockKind==="profile"?"Perfil":"Completa"};
                 })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="stock-platform-plan"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {availablePlatformOptions.map(group=><SelectGroup key={group.label}>
                       <SelectLabel>{group.label}</SelectLabel>
@@ -903,9 +908,12 @@ export function StockManagerDialog({
               </fieldset>
               <div className="ma2-stock-provider col-span-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg px-2.5 py-2 text-xs">
                 <span className="flex items-center gap-1.5 font-semibold"><CalendarDays className="size-3.5" aria-hidden="true" /> Vencimiento del proveedor</span>
-                <span className="font-semibold">{deliveryDateLabel(form.providerExpiresOn || calculatedProviderExpiry) || "Sin fecha"}</span>
-                {form.providerExpiresOn ? <span>Manual</span> : calculatedProviderExpiry && <span>Automático</span>}
+                <span className="font-semibold">{deliveryDateLabel(providerExpiry) || "Sin fecha"}</span>
+                {providerExpiry && <span>{form.id ? "Registrado" : form.providerExpiresOn ? "Manual" : "Automático"}</span>}
               </div>
+              {providerEndsBeforeCustomer && <p role="status" className="col-span-2 flex gap-1.5 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+                <AlertTriangle className="size-4 shrink-0" aria-hidden="true" /> El proveedor vence antes que la vigencia del cliente.
+              </p>}
               <details className="seller-disclosure col-span-2 min-w-0" open={form.renewalStatus === "Reposición de proveedor" ? true : undefined}>
                 <summary className="ma2-stock-band"><Settings2 className="size-4 text-primary" aria-hidden="true" /> Ajustar fechas <span className="text-xs text-muted-foreground">Opcional</span></summary>
                 <div className="seller-disclosure-body grid grid-cols-2 gap-2">

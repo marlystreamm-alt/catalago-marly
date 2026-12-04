@@ -16,6 +16,29 @@ Este protocolo se aplica al iniciar y al cerrar cada sesión de desarrollo de Ma
 
 ## Continuidad entre cuentas de Work
 
+### Cambios de MA² en revisión
+
+Los cambios de este bloque están en vistas previas de GitHub y Netlify. Producción sigue en el despliegue `6b1215ac1214f00d021d1eff` de #121. Falta comparar las fichas en Safari de iPhone con sesión de MA² y capturar el resultado real. Revisar solo lectura, sin guardar inventario, registrar cobros, enviar reportes reales ni ejecutar reemplazos.
+
+| PR y commit | Comprobación |
+| --- | --- |
+| #119 `4084fd5` | Inventario → Stock → Agregar stock. |
+| #122 `fcb64bf` | Inventario → Stock → Disponible → Opciones → Asignar a cliente. Nueve pruebas dirigidas aprobadas. |
+| #123 `998c85f` | Soporte → Reportes de inventario → Cliente → Reemplazar. Tres pruebas dirigidas del proveedor aprobadas. |
+| #124 `a47d855` | Inventario → Entregas y vigencias y portal → Mis compras → Ver acceso y guía. Cinco pruebas dirigidas aprobadas. |
+| #125 `9122a7b` | Portal → Reportes / Mis reportes y Soporte → Reportes de inventario. 32 pruebas dirigidas aprobadas. |
+| #126 `b104096` | Proveedores → Garantías y saldo a favor y portal → Mis compras → Ver acceso y guía → Guía para entrar a Netflix. |
+
+Se comprobó la compilación JSX de los componentes integrados en local y la coexistencia de las ramas. Permanecen pendientes el cierre visual y la publicación, la captura de la forma de pago en el flujo de venta y las guías individuales de las demás plataformas. El registro y la conciliación existentes se conservan. Reanudar la comprobación en https://deploy-preview-119--martgor.netlify.app/?panel=1 con el acceso de administración de MA².
+
+Revisión de Agregar Stock (#119) con la referencia de Marla: se conserva la plataforma seleccionada al cambiar la duración, se identifica el vencimiento guardado sin atribuirle un origen manual y se muestra el aviso cuando el proveedor vence antes de la fecha del cliente registrada. Los cambios son de presentación y no modifican fechas, costos ni mecanismos de guardado. Pasaron 13 pruebas dirigidas de Stock, entregas y lotes, y la compilación JSX del componente. La captura de la ficha y la verificación en Safari autenticado siguen pendientes.
+
+### Prioridad activa: MA²
+
+A solicitud explícita de Marla, quedan temporalmente suspendidos hasta nueva autorización: ampliación de las 19 pestañas y 139 permisos, configuración, carga y simulaciones de Martgor Piloto, reorganización adicional de Contrataciones y desarrollo exclusivo para otras tiendas. Preservar PR #119, #120, #121 y el resto del historial publicado. La contratación pública queda en «Próximamente».
+
+Orden activo de MA²: Agregar Stock (#119), Entrega por venta, Entrega por reemplazo, Tarjeta administrativa de entrega, Ficha del cliente, Formulario de reportes, Soporte, Garantías y reemplazos, Proveedores y saldos a favor, Seguimiento del cliente, Guía de Netflix y guías de las demás plataformas. Reutilizar los flujos existentes. Una tarjeta se considera terminada solo con verificación funcional y visual. Pruebas sin mutar registros reales. Si falta acceso autenticado para una tarjeta, registrar la ruta y continuar con tareas independientes de MA².
+
 ### Permisos de Finanzas y primeras protecciones de la piloto comercial
 
 - Publicación: PR #121, commit `87f49e930e1b7ae1edafa08d4e10ce6b318e03cb`, despliegue activo de Netlify `6b1215ac1214f00d021d1eff` a las 19:22 del 3 de diciembre de 2026 (Monterrey). Vista previa aprobada, 221 pruebas locales en el conjunto completo y tres pruebas dirigidas en la revisión final. No apareció ejecución de GitHub Actions en la cabeza final de la rama. Las protecciones también ocultan el contacto por artículo en catálogos públicos de la piloto. El acceso de propietaria y el registro previo de Stock se confirmaron por metadatos. La contratación pública sigue deshabilitada. Falta revisión autenticada en iPhone.
