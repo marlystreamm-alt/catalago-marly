@@ -402,6 +402,8 @@ export function SellerWorkspace() {
   const [tab, setTab] = useState("main");
   const [inventoryView,setInventoryView]=useState<"stock"|"deliveries"|"vigencias"|"combos"|"closed">("stock");
   const [selectedSupportId,setSelectedSupportId]=useState("");
+  const [supportReplacementId, setSupportReplacementId] = useState("");
+  const [selectingReplacement, setSelectingReplacement] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [stockPlatformFilter, setStockPlatformFilter] = useState<{ key: string; platform: string } | null>(null);
   const [assignClient, setAssignClient] = useState<OpsRecord | null>(null);
@@ -452,6 +454,8 @@ export function SellerWorkspace() {
     setAddStock(false);setAddStockInLots(false);
     setAssignClient(null);
     setStockPlatformFilter(null);
+    setSelectingReplacement(false);
+    setSupportReplacementId("");
     window.scrollTo({ top: 0, behavior: "instant" });
   };
   const changeInventoryView=(view:typeof inventoryView)=>{
@@ -516,7 +520,7 @@ export function SellerWorkspace() {
       : orderPanel;
   else if (section === "inventory") content = <div className="space-y-3"><div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Inventario">{([['stock','Stock'],['deliveries','Entregas y vigencias']] as const).map(([key,label])=>{const Icon={stock:Boxes,deliveries:PackageCheck}[key];const active=inventoryView===key||(key==="stock"&&inventoryView==="combos");return <Button type="button" key={key} variant={active?"default":"outline"} className="h-auto min-h-14 min-w-0 flex-col gap-1 rounded-xl px-1 py-2 text-xs font-semibold sm:flex-row sm:text-sm" aria-pressed={active} onClick={()=>changeInventoryView(key)}><Icon className="size-4 shrink-0" aria-hidden="true"/>{label}</Button>;})}</div>
       {inventoryView==="stock"&&<>
-      <StockManagerDialog key={assignClient?.id || stockPlatformFilter?.key || String(addStock)} embedded compact initialPlatform={stockPlatformFilter} autoAdd={addStock} startInLots={addStockInLots} onCombos={()=>changeInventoryView("combos")} initialTab="available" onShowClosed={()=>changeInventoryView("closed")} onReplacement={()=>{setSelectedSupportId("");navigate("reports");}} onDelivered={()=>{changeInventoryView("deliveries");void load();}} onValidityChanged={()=>void load()} initialClient={assignClient ? {id:assignClient.id,name:assignClient.title,whatsapp:assignClient.data.whatsapp || "",email:assignClient.data.email||"",clientReference:assignClient.clientReference} : undefined} />
+      <StockManagerDialog key={assignClient?.id || stockPlatformFilter?.key || String(addStock)} embedded compact initialPlatform={stockPlatformFilter} autoAdd={addStock} startInLots={addStockInLots} onCombos={()=>changeInventoryView("combos")} initialTab="available" onShowClosed={()=>changeInventoryView("closed")} onReplacement={()=>{setSelectedSupportId("");navigate("reports");setSelectingReplacement(true);}} onDelivered={()=>{changeInventoryView("deliveries");void load();}} onValidityChanged={()=>void load()} initialClient={assignClient ? {id:assignClient.id,name:assignClient.title,whatsapp:assignClient.data.whatsapp || "",email:assignClient.data.email||"",clientReference:assignClient.clientReference} : undefined} />
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="sm" onClick={()=>changeInventoryView("combos")}><Layers className="mr-1 size-4"/>Combos</Button>
         <Button variant="outline" size="sm" onClick={()=>navigate("shop")}>Productos y precios</Button>
@@ -573,7 +577,9 @@ export function SellerWorkspace() {
           <button type="button" className={tab === "settings" ? "active" : ""} aria-pressed={tab === "settings"}
             onClick={() => setTab("settings")}>Ajustes</button>
         </div>
-        {tab === "settings" ? <div className="space-y-3"><ReportSettingsPanel /><ReportVisualHelpEditor /></div> : tab === "customer" ? resource("reports",records.filter(r=>!r.supportStockId)) : <SupportPanel records={records} initialId={selectedSupportId} reload={load}/>}
+        {tab === "settings" ? <div className="space-y-3"><ReportSettingsPanel /><ReportVisualHelpEditor /></div> : tab === "customer" ? resource("reports",records.filter(r=>!r.supportStockId)) : <SupportPanel records={records} initialId={selectedSupportId} reload={load} replacementId={supportReplacementId}
+          selectingReplacement={selectingReplacement} closeReplacementPicker={() => setSelectingReplacement(false)}
+          onPickReplacement={id => { setSelectingReplacement(false); setSelectedSupportId(id); setSupportReplacementId(id); }}/>}
       </div>
     );
   else if (section === "questions")
@@ -654,7 +660,9 @@ export function SellerWorkspace() {
     );
   else content = resource(section as Module);
   return (
-    <ReportAccountProvider onReported={id=>{setSelectedSupportId(id);navigate("reports");void load();}}>
+    <ReportAccountProvider onReported={(id, replacement) => {
+      navigate("reports"); setSelectedSupportId(id); if (replacement) setSupportReplacementId(id); void load();
+    }}>
     <SellerLayout
       section={section}
       appearance={savedDesign}

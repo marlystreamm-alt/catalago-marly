@@ -9,6 +9,23 @@ const comboUnit = z.object({
   price: z.number().finite().min(0).max(1000000),
   gift: z.boolean().default(false),
 }).refine(unit => !unit.gift || unit.price === 0, "El obsequio debe tener importe de $0");
+type ComboInventoryRow = {
+  id: string;
+  platform: string;
+  stock_kind: "profile" | "complete";
+  account_type: string;
+  parent_stock_id: string | null;
+  duration_months: number;
+  sale_price: number | null;
+  expires_on: string | null;
+  provider_expires_on: string | null;
+  status: string;
+  updated_at: string;
+  username: string;
+  password_cipher: string;
+  support_case_id: string | null;
+  renewal_status: string | null;
+};
 async function gate(code:string){await (await import("@/lib/notify/notify.server")).requireAdminCode(code);}
 export const comboStockLoad=createServerFn({method:"POST"}).validator((v:unknown)=>auth.extend({kind}).parse(v)).handler(async({data})=>{
  await gate(data.code);
@@ -17,14 +34,14 @@ export const comboStockLoad=createServerFn({method:"POST"}).validator((v:unknown
    .select("id,platform,stock_kind,account_type,parent_stock_id,duration_months,sale_price,expires_on,provider_expires_on,status,updated_at,username,password_cipher,support_case_id,renewal_status")
    .is("business_id", null).order("platform");
  if (error) throw new Error("No se pudo consultar el stock");
- const inventory = rows || [];
+ const inventory = (rows ?? []) as ComboInventoryRow[];
  const parents = new Set(inventory.map(row => row.parent_stock_id));
  const byId = new Map(inventory.map(row => [row.id, row]));
  const today = (await import("./duration")).businessToday();
  const prices = new Map((await (await import("@/lib/customer/pricing.server")).savedPrices()).map(row => [row.product_key, row]));
  const { pricingKey } = await import("@/lib/customer/pricing");
  return inventory.filter(row => {
-   const providerDate = row.provider_expires_on || byId.get(row.parent_stock_id)?.provider_expires_on;
+   const providerDate = row.provider_expires_on || (row.parent_stock_id && byId.get(row.parent_stock_id)?.provider_expires_on);
    return row.status === "available" && row.username && row.password_cipher && !row.support_case_id &&
      row.renewal_status !== "Pendiente de recuperación" &&
      (data.kind === "mixed" || row.stock_kind === data.kind) &&

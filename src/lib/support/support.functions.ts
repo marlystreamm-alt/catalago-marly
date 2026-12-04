@@ -32,6 +32,7 @@ export const supportTargets = createServerFn({ method: "POST" })
         clientId: z.string().uuid().optional(),
         provider: z.string().max(160).optional(),
         stockId: z.string().uuid().optional(),
+        replacement: z.boolean().optional(),
       })
       .parse(v),
   )
@@ -78,6 +79,7 @@ export const supportTargets = createServerFn({ method: "POST" })
         .order("id")
         .range(from, from + 499);
       if (data.stockId) query = query.eq("id", data.stockId);
+      if (data.replacement) query = query.not("delivered_on", "is", null);
       const result = await query;
       if (result.error) throw new Error("No se pudo consultar el inventario.");
       for (const item of result.data || []) {
@@ -421,6 +423,7 @@ export const supportPrepareReplacement = createServerFn({ method: "POST" })
         z.discriminatedUnion("source", [
           z.object({
             source: z.literal("credentials"),
+            fromProvider: z.boolean().optional(),
             username: z.string().trim().min(1).max(250),
             password: z.string().min(1).max(1000),
             pin: z.string().trim().max(60),
@@ -531,12 +534,19 @@ export const supportPrepareReplacement = createServerFn({ method: "POST" })
     const previous: { at: string; text: string; note?: string }[] = JSON.parse(
       report.data.supportEvents || "[]",
     );
+    const fromProvider = data.source === "credentials" && data.fromProvider;
+    if (fromProvider && !report.data.provider) throw new Error("El reporte no tiene proveedor registrado.");
     const payload = {
       ...report.data,
+      ...(fromProvider ? { providerOutcome: actions.provider_replace } : {}),
       replacementDocumentId: id,
       ...(data.source === "stock" ? { replacementStockId: data.stockId } : {}),
       clientOutcome: "Reposición preparada",
-      supportEvents: JSON.stringify([...previous, { at: now, text: "Reposición preparada" }]),
+      supportEvents: JSON.stringify([
+        ...previous,
+        ...(fromProvider ? [{ at: now, text: actions.provider_replace }] : []),
+        { at: now, text: "Reposición preparada" },
+      ]),
     };
     const result = await db.rpc(
       data.source === "stock" ? "ma2_support_use_stock" : "ma2_support_add_replacement",
