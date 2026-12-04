@@ -5,10 +5,9 @@ import { toast } from "sonner";
 import { defaultNoticeTemplates, noticeKinds, noticeTemplateKey, readNoticeTemplates, renderNoticeTemplate, type NoticeKind } from "@/lib/workspace/notice-templates";
 import { noticeTemplatesLoad, noticeTemplateSave } from "@/lib/workspace/notice-templates.functions";
 import { getSavedCode } from "@/lib/notify/client";
-import { CalendarDays, KeyRound, Pencil } from "lucide-react";
+import { KeyRound, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { money, phoneNumber, validWhatsApp } from "@/lib/workspace/model";
 
@@ -132,7 +131,7 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
   edit?: () => void;
   credentials?: () => void;
   onMark?: () => void;
-  validity?: { date: string; dateLabel?: string; releaseAfter?: string; setDate: (date: string) => void; busy: boolean;
+  validity?: { providerDate?: string; releaseBlocked?: string; busy: boolean;
     renew?: () => void; release?: () => void; close?: () => void };
   footer?: ReactNode;
 }) {
@@ -142,7 +141,7 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
       <span className="delivery-reference-main">
         <strong className="delivery-reference-title" title={service}>{service}</strong>
         <span className="delivery-reference-client">{client || "Sin cliente"}</span>
-        <span>{expiry ? `Vence: ${deliveryDateLabel(expiry)}` : "Sin fecha de vencimiento"}</span>
+        <span className={deliveredOn ? "delivery-summary-expiry" : undefined}>{expiry ? `Vence: ${deliveryDateLabel(expiry)}` : "Sin fecha de vencimiento"}</span>
       </span>
       <span className="delivery-reference-meta">
         {amount != null && <strong>{money(amount)}</strong>}
@@ -157,19 +156,13 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
       </div>
       {deliveredOn && <DeliveryDates deliveredOn={deliveredOn} expiresOn={expiry} />}
       {validity && <>
-        <label className="delivery-reference-date">
-          <span>{validity.dateLabel || "Vigencia verificada"}</span>
-          <span className="relative block">
-            {!validity.date && <span aria-hidden="true" className="delivery-date-placeholder">Seleccionar fecha <CalendarDays /></span>}
-            <Input type="date" value={validity.date} data-empty={!validity.date}
-              onChange={event => validity.setDate(event.target.value)} />
-          </span>
-        </label>
-        <div className="delivery-reference-actions">
-          <Button size="sm" className="delivery-renew" disabled={validity.busy || !validity.renew} onClick={validity.renew}>Renovó</Button>
-          <Button size="sm" className="delivery-release" disabled={validity.busy || !validity.release || !validity.date || Boolean(validity.releaseAfter && validity.date <= validity.releaseAfter)} onClick={validity.release}>Liberar</Button>
-          <Button size="sm" className="delivery-unsubscribe" disabled={validity.busy || !validity.close} onClick={validity.close}>Sin suscripción</Button>
+        {validity.providerDate !== undefined && <p className="text-sm">Vigencia del proveedor <strong className="block">{deliveryDateLabel(validity.providerDate) || "Sin fecha registrada"}</strong></p>}
+        <div className={validity.providerDate !== undefined ? "delivery-reference-actions" : "flex gap-2"}>
+          {validity.renew && <Button size="sm" className="delivery-renew" disabled={validity.busy} onClick={validity.renew}>Renovó</Button>}
+          {(validity.release || validity.releaseBlocked) && <Button size="sm" className="delivery-release" disabled={validity.busy || !validity.release} onClick={validity.release}>Liberar</Button>}
+          {validity.close && <Button size="sm" className="delivery-unsubscribe" disabled={validity.busy} onClick={validity.close}>Sin suscripción</Button>}
         </div>
+        {validity.releaseBlocked && <p className="text-xs text-muted-foreground">{validity.releaseBlocked}</p>}
       </>}
       {footer}
     </div>

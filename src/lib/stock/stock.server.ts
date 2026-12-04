@@ -41,7 +41,16 @@ export async function confirmStockRenewal(id: string, businessId: string | null,
   return { ok: true as const };
 }
 
-export async function updateMainRenewal(id: string, version: string, expiresOn?: string) {
+export async function updateMainRenewal(id: string, version: string, expiresOn?: string, moveId?: string) {
+  if (moveId) {
+    if (!expiresOn) throw new Error("Indica la nueva vigencia para vincular el pago.");
+    const { opsDB } = await import("@/lib/workspace/operations.server");
+    const { error } = await opsDB().rpc("ma2_renew_stock_with_payment", {
+      p_id: id, p_version: version, p_expiry: expiresOn, p_move: moveId,
+    });
+    if (error) throw new Error(error.message);
+    return { ok: true as const };
+  }
   if (expiresOn !== undefined) return confirmStockRenewal(id, null, version, expiresOn);
   const db = await admin();
   const now = new Date().toISOString();

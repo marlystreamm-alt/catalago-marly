@@ -3,6 +3,8 @@ import { isStockFreeOrder } from "@/lib/customer/order-flow";
 import { deliveryDateLabel } from "@/lib/stock/delivery-sort";
 import { DeliveryDates } from "@/components/workspace/delivery-dates";
 import { WhatsAppNotice } from "@/components/workspace/delivery-card";
+import { ReleaseStockForm, RenewStockForm } from "@/components/workspace/stock-validity-form";
+import { providerValidity, releaseBlock } from "@/lib/stock/validity";
 import { isMicrosoftInvitation } from "@/lib/stock/delivery-panel";
 import { fileToAttachment } from "@/lib/deliveries/read-attachment";
 import { opsLoad } from "@/lib/workspace/operations.functions";
@@ -200,6 +202,7 @@ export function StockManagerDialog({
   initialClient,
   compact = false,
   onDelivered,
+  onValidityChanged,
   onReplacement,
   onShowClosed,
   ownerToken,
@@ -218,6 +221,7 @@ export function StockManagerDialog({
   initialClient?: {id:string;name:string;whatsapp:string;email?:string;clientReference?:string};
   compact?: boolean;
   onDelivered?: () => void;
+  onValidityChanged?: () => void;
   onReplacement?: () => void;
   onShowClosed?: () => void;
   ownerToken?: string;
@@ -258,6 +262,7 @@ export function StockManagerDialog({
   const formRef = useRef<HTMLDivElement | null>(null);
 
   const [toolsItem, setToolsItem] = useState<StockItem | null>(null);
+  const [validityAction, setValidityAction] = useState<{ item: StockItem; kind: "renew" | "release" } | null>(null);
   const [historyItem, setHistoryItem] = useState<StockItem | null>(null);
   const [history, setHistory] = useState<HistoryRow[]>([]);
 
@@ -674,21 +679,34 @@ export function StockManagerDialog({
     }
   }
 
-  async function renew(x: StockItem) {
-    const expiresOn = window.prompt("Nueva fecha de vencimiento (AAAA-MM-DD):", x.expiresOn || "");
-    if (!expiresOn || busy) return;
+  async function saveRenewal(item: StockItem, expiresOn: string, moveId?: string) {
+    if (busy) return false;
     setBusy(true);
     try {
-      const data = { id: x.id, version: x.updatedAt, expiresOn };
+      const data = { id: item.id, version: item.updatedAt, expiresOn };
       if (ownerToken) await stockOwnerRenewal({ data: { ...data, token: ownerToken } });
-      else await stockAdminRenewal({ data: { ...data, code: getSavedCode() } });
+      else await stockAdminRenewal({ data: { ...data, code: getSavedCode(), moveId } });
       await load();
       setToolsItem(null);
+      setValidityAction(null);
       setStockTab("sold");
+      if (!ownerToken) onValidityChanged?.();
       toast.success("Renovación guardada para el mismo cliente");
+      return true;
     } catch (e) {
       toast.error(err(e));
+      return false;
     } finally { setBusy(false); }
+  }
+
+  function renew(item: StockItem) {
+    if (!ownerToken) {
+      setToolsItem(null);
+      setValidityAction({ item, kind: "renew" });
+      return;
+    }
+    const expiresOn = window.prompt("Nueva fecha de vencimiento (AAAA-MM-DD):", item.expiresOn || "");
+    if (expiresOn) void saveRenewal(item, expiresOn);
   }
 
   async function earlyCancel(x: StockItem) {
@@ -723,15 +741,22 @@ export function StockManagerDialog({
     } catch(e) { toast.error(err(e)); } finally { setBusy(false); }
   }
 
-  async function resolveReview(x: StockItem, action: "nonrenewal" | "release" | "expire") {
-    if (busy || !can("stock_edit")) return;
-    let expiresOn: string | undefined;
-    if (action === "release") {
-      if (!confirm("¿Confirmas que la cuenta funciona y que retiraste el acceso del cliente anterior en la plataforma?")) return;
+  function openRelease(item: StockItem) {
+    if (ownerToken) return void resolveReview(item, "release");
+    const blocked = releaseBlock(item, businessToday());
+    if (blocked) return toast.error(blocked);
+    setToolsItem(null);
+    setValidityAction({ item, kind: "release" });
+  }
+
+  async function resolveReview(x: StockItem, action: "nonrenewal" | "release" | "expire", expiresOn?: string) {
+    if (busy || !can("stock_edit")) return false;
+    if (action === "release" && ownerToken) {
+      if (!confirm("¿Confirmas que la cuenta funciona y que retiraste el acceso del cliente anterior en la plataforma?")) return false;
       expiresOn = window.prompt("Fecha real de vigencia de la cuenta (AAAA-MM-DD):", x.expiresOn || "") || undefined;
-      if (!expiresOn) return;
+      if (!expiresOn) return false;
     }
-    if (action === "expire" && !confirm("¿Confirmas que la cuenta ya no tiene suscripción? Pasará a Vencidas.")) return;
+    if (action === "expire" && !confirm("¿Confirmas que la cuenta ya no tiene suscripción? Pasará a Vencidas.")) return false;
     setBusy(true);
     try {
       const payload = { id: x.id, version: x.updatedAt, action, expiresOn };
@@ -741,10 +766,14 @@ export function StockManagerDialog({
         : ownerToken ? await stockOwnerVerifyUnit({ data: { token: ownerToken, ...decision } }) : await stockAdminVerifyUnit({ data: { code: getSavedCode(), ...decision } });
       await load();
       setToolsItem(null);
+      setValidityAction(null);
+      if (!ownerToken) onValidityChanged?.();
       setStockTab(result.status === "available" ? "available" : result.status === "review" ? "review" : "expired");
       toast.success(result.status === "available" ? "Cuenta disponible para volver a vender" : result.status === "review" ? "Cuenta enviada a Validar cuenta" : "Cuenta enviada a Vencidas");
+      return true;
     } catch (e) {
       toast.error(err(e));
+      return false;
     } finally { setBusy(false); }
   }
 
@@ -1120,7 +1149,7 @@ export function StockManagerDialog({
                     <div className="seller-disclosure-body flex flex-wrap gap-2">
                       {x.status === "available" && availableIds.has(x.id) && can("stock_assign") && <Button size="sm" disabled={busy} onClick={()=>openManualDelivery(x)}>Asignar</Button>}
                       {x.status === "review" && can("stock_edit") && <>
-                        <Button size="sm" disabled={busy} onClick={() => void resolveReview(x,"release")}>Liberar</Button>
+                        <Button size="sm" disabled={busy} onClick={() => openRelease(x)}>Liberar</Button>
                         <Button size="sm" variant="outline" disabled={busy} onClick={() => void resolveReview(x,"expire")}>Sin suscripción</Button>
                       </>}
                       {can("stock_edit") && <Button size="sm" variant="outline" onClick={() => {
@@ -1185,6 +1214,21 @@ export function StockManagerDialog({
 
         {editor}
 
+        {validityAction && <Dialog open onOpenChange={open => { if (!open) setValidityAction(null); }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{validityAction.kind === "release" ? "Liberar cuenta" : "Confirmar renovación"}</DialogTitle>
+              <DialogDescription>{validityAction.item.platform}</DialogDescription>
+            </DialogHeader>
+            {validityAction.kind === "release" ? <ReleaseStockForm
+              date={providerValidity(validityAction.item, items.find(item => item.id === validityAction.item.parentStockId))}
+              onConfirm={date => resolveReview(validityAction.item, "release", date)} />
+            : <RenewStockForm expiresOn={validityAction.item.expiresOn}
+              providerExpiresOn={providerValidity(validityAction.item, items.find(item => item.id === validityAction.item.parentStockId))}
+              durationMonths={validityAction.item.durationMonths || 1}
+              onConfirm={(date, moveId) => saveRenewal(validityAction.item, date, moveId)} />}
+          </DialogContent>
+        </Dialog>}
         <Dialog open={Boolean(toolsItem)} onOpenChange={(value) => !value && setToolsItem(null)}>
           <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
             {toolsItem ? <>
@@ -1231,7 +1275,7 @@ export function StockManagerDialog({
                     daysLeft={daysUntil(toolsItem.expiresOn)} onMark={() => void setRenewalStatus(toolsItem, "Avisado")} />
                 ) : <Button size="sm" onClick={() => void informClient(toolsItem)}><BellRing className="mr-1 size-3.5" />Informar al cliente</Button>)}
                 {!["Sin suscripción", "Baja anticipada"].includes(toolsItem.renewalStatus) && <Button size="sm" variant="outline" onClick={() => void setRenewalStatus(toolsItem, "Quiere renovar")}>Quiere renovar</Button>}<Button size="sm" variant="outline" disabled={busy || ["Sin suscripción", "Baja anticipada"].includes(toolsItem.renewalStatus)} onClick={() => void renew(toolsItem)}>Renovó</Button>
-                {(toolsItem.status === "review" || isExpired(toolsItem)) && <Button size="sm" variant="outline" onClick={() => void resolveReview(toolsItem,"release")}>Liberar</Button>}
+                {(toolsItem.status === "review" || isExpired(toolsItem)) && <Button size="sm" variant="outline" onClick={() => openRelease(toolsItem)}>Liberar</Button>}
                 {toolsItem.renewalStatus !== "Sin suscripción" && <Button size="sm" variant="destructive" onClick={() => void resolveReview(toolsItem,"expire")}>Sin suscripción</Button>}</> : null}
                 {admin && can("stock_edit") && isContainer(toolsItem) && items.some(item=>item.parentStockId===toolsItem.id&&item.status!=="expired") ? <Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={()=>void cancelFamily(toolsItem)}>Dar de baja cuenta y perfiles</Button> : null}
 

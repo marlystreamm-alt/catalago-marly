@@ -566,30 +566,8 @@ body.ma2-appearance-active [role="dialog"],body.ma2-appearance-active [role="lis
   color: #18181b;
   border-color: #dedee3;
 }
-.delivery-reference-tools svg, .delivery-date-placeholder svg { width: 14px; height: 14px; flex: none; }
-.delivery-reference-date { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: 100%; gap: 5px; font-size: 13px; color: #55555e; }
-.delivery-reference-date > span { min-width: 0; max-width: 100%; }
-.delivery-reference-date input {
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  height: 36px;
-  box-sizing: border-box;
-  background: white;
-  color: #18181b;
-  border-color: #dedee3;
-}
-@supports (-webkit-touch-callout: none) {
-  .delivery-reference-date input[type="date"] {
-    -webkit-appearance: none;
-    display: block;
-  }
-}
-.delivery-reference-date input::-webkit-date-and-time-value { min-width: 0; text-align: left; }
-.delivery-reference-date input[data-empty="true"]:not(:focus) { color: transparent; }
-.delivery-reference-date input[data-empty="true"]:not(:focus)::-webkit-calendar-picker-indicator { opacity: 0; }
-.delivery-date-placeholder { position: absolute; inset: 0 12px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
-.delivery-reference-date:focus-within .delivery-date-placeholder { display: none; }
+.delivery-reference-tools svg { width: 14px; height: 14px; flex: none; }
+.delivery-reference-card[open] > summary .delivery-summary-expiry { display: none; }
 .delivery-reference-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
 .delivery-reference-actions > button { min-width: 0; padding-inline: 3px; font-size: 12px; }
 .delivery-reference-card .delivery-whatsapp { width: 32px; height: 32px; flex: none; }
