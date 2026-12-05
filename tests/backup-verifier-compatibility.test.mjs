@@ -14,7 +14,7 @@ test("recovery verifier accepts current and prior backups and rejects incomplete
   const key = randomBytes(32);
   async function check(names) {
     const payload = { kind: "martgor-business-data", schemaVersion: 1,
-      tables: Object.fromEntries(names.map(name => [name, []])) };
+      tables: Object.fromEntries(names.map(name => [name, [{ fixture: name }]])) };
     const { manifest, parts } = packBackup(payload);
     manifest.files = parts.map((part, index) => ({ index, id: "fixture-" + index, name: `MARTGOR_part_${index}.enc.json` }));
     for (let i = 0; i < parts.length; i++) {
@@ -29,7 +29,9 @@ test("recovery verifier accepts current and prior backups and rejects incomplete
   try {
     const previous = BACKUP_TABLES.filter(name => !name.startsWith("ma2_pos_") && name !== "martgor_shop_expiry_notices");
     const legacy = previous.filter(name => !name.startsWith("martgor_finance_") && !name.startsWith("martgor_shop_finance_"));
-    assert.equal((await check(BACKUP_TABLES)).status, 0);
+    const current = await check(BACKUP_TABLES);
+    assert.equal(current.status, 0);
+    assert.equal(JSON.parse(current.stdout).restoredRecords, BACKUP_TABLES.length);
     assert.equal((await check(previous)).status, 0);
     assert.equal((await check(legacy)).status, 0);
     assert.notEqual((await check(legacy.slice(1))).status, 0);

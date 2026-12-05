@@ -45,7 +45,7 @@ export function recoverBackup(manifest, parts) {
   return JSON.parse(raw.toString('utf8'));
 }
 
-export async function sendMultipartBackup(payload,config,send=sendBackup) {
+export async function sendMultipartBackup(payload,config,send=sendBackup, includeEvidence=false) {
   const {parts,manifest} = packBackup(payload);
   if (!isDeepStrictEqual(recoverBackup(manifest,parts),payload)) throw new Error('Local recovery failed');
   const files = [];
@@ -55,7 +55,10 @@ export async function sendMultipartBackup(payload,config,send=sendBackup) {
   }
   if (new Set(files.map(f=>f.id)).size !== files.length) throw new Error('Duplicate file receipt');
   // Manifest is the last file. A partial upload has no completion manifest.
-  return send({...manifest,files},config);
+  const complete = await send({...manifest,files},config);
+  if (!includeEvidence) return complete;
+  const manifestHash = sha(Buffer.from(JSON.stringify({ ...manifest, files, receipt: complete })));
+  return { ...complete, parts: files, manifestHash };
 }
 
 export function recoverEncryptedBackup(manifestEnvelope, partEnvelopes, key) {

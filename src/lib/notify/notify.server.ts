@@ -499,7 +499,7 @@ export function orderBody(order: CloudOrder) {
 
 /* ---------------------------------- Push ----------------------------------- */
 
-export async function ensureVapidConfig() {
+export async function ensureVapidConfig(createIfMissing = true) {
   setWebCrypto(globalThis.crypto);
   const db = await admin();
   const { data, error } = await db
@@ -521,6 +521,7 @@ export async function ensureVapidConfig() {
   const looksValidPrivate =
     privateKey.length >= 40 && privateKey !== "undefined" && privateKey !== "null";
   if (looksValidPublic && looksValidPrivate) return { publicKey, privateKey, subject };
+  if (!createIfMissing) throw new Error("Las llaves push existentes no están disponibles.");
 
   // Generar el par con la misma librería que lo usa al enviar evita pares
   // VAPID incompatibles o llaves pegadas con formato incorrecto.
@@ -554,28 +555,32 @@ async function sendPush(order: CloudOrder, repeat: boolean) {
 }
 
 /** A backup alert uses the configured destinations without creating an order. */
-export async function notifyBackupFailure() {
+export async function notifyBackupFailure({ urgent = false } = {}) {
   const settings = await loadSettings();
-  if (!settings.enabled) return "Avisos desactivados";
-  const body = "Revisa el estado del respaldo automático en el panel de administración.";
-  await notifyAlexaEvent("backup_failure", "Falló el respaldo de Martgor. " + body)
-    .catch(() => console.warn("No se pudo enviar el aviso de respaldo a Alexa."));
-  if (!settings.channelPush) return "Avisos al teléfono desactivados";
-  return sendPushPayload({
-    title: "Martgor · Falló el respaldo",
-    body,
-    url: "/?panel=1",
-    tag: "martgor-backup-failure",
-  });
+  if (!settings.enabled) return false;
+  const body = "Los intentos de respaldo de Martgor terminaron sin una copia verificada. Revisa el semáforo en MA².";
+  const [alexa, push] = await Promise.allSettled([
+    notifyAlexaEvent("backup_failure", body, urgent),
+    settings.channelPush ? sendPushPayload({
+      title: "Urgente · Respaldo de Martgor",
+      body,
+      url: "/?panel=1",
+      tag: "martgor-backup-failure",
+    }, false) : Promise.resolve(""),
+  ]);
+  const alexaSent = alexa.status === "fulfilled" && alexa.value.ok && !alexa.value.skipped;
+  const phoneSent = push.status === "fulfilled" && push.value.startsWith("Push enviado a ");
+  console.info("martgor_backup_final_notice", { phoneSent, alexaSent });
+  return phoneSent && alexaSent;
 }
 
-async function sendPushPayload(message: { title: string; body: string; url: string; tag: string }) {
+async function sendPushPayload(message: { title: string; body: string; url: string; tag: string }, createKeys = true) {
   const db = await admin();
   const { data, error } = await db.from("push_subscriptions").select("*").eq("active", true);
   if (error) throw new Error("No se pudieron consultar los dispositivos registrados.");
   const subs = (data ?? []) as Row[];
   if (!subs.length) return "Sin dispositivos registrados";
-  const { publicKey, privateKey, subject } = await ensureVapidConfig();
+  const { publicKey, privateKey, subject } = await ensureVapidConfig(createKeys);
   const keys = await ApplicationServerKeys.fromJSON({ publicKey, privateKey });
   const payload = JSON.stringify(message);
 
@@ -897,12 +902,15 @@ export async function testCyberDocsAlexa() {
 }
 
 /** Aviso de Alexa para eventos que no son pedidos (directorio, pago, suspensión, etc.). */
-export async function notifyAlexaEvent(event: AlexaEventKey, text: string) {
+export async function notifyAlexaEvent(event: AlexaEventKey, text: string, urgent = false) {
   const settings = await loadSettings();
-  const routes = alexaRouting(settings, event);
+  const urgentBackup = urgent && event === "backup_failure";
+  const routes = urgentBackup
+    ? { echo: settings.channelAlexa, app: settings.channelAlexaApp, any: settings.channelAlexa || settings.channelAlexaApp }
+    : alexaRouting(settings, event);
   if (!settings.enabled || !routes.any)
     return { ok: true, skipped: true, message: "Alexa omitida por configuración" };
-  if (!withinSchedule(settings))
+  if (!urgentBackup && !withinSchedule(settings))
     return { ok: true, skipped: true, message: "Alexa omitida por horario" };
   const result = routes.echo
     ? await sendAlexaText(text, alexaConfigFromSettings(settings, event))
@@ -930,7 +938,10 @@ export async function notifyAlexaEvent(event: AlexaEventKey, text: string) {
       attempt: 1,
       detail: `${event}: ${appResult.message}`,
     });
-  return { ok: result.ok && (!routes.app || appResult.ok), skipped: false, app: appResult, message: result.message };
+  return {
+    ok: urgentBackup ? (routes.echo && result.ok) || (appEnabled && appResult.ok) : result.ok && (!routes.app || appResult.ok),
+    skipped: false, app: appResult, message: result.message,
+  };
 }
 
 function renderAlexaOrderMessage(template: string, order: CloudOrder, repeat: boolean) {
