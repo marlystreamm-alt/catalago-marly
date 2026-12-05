@@ -695,3 +695,9 @@ Marla confirmó el funcionamiento de Combos del PR #135 en Safari de iPhone. La 
 ### Perfiles, selección de clientes y entregas MA²
 
 Las cinco referencias y los requisitos están en [Inventario, clientes y apariencia de MA²](MA2_CORRECCIONES_APROBADAS.md#inventario-clientes-y-apariencia-de-ma²). La verificación de avisos con pedidos reales de combos queda aplazada. La consulta de producción en solo lectura encontró 126 bajas con estado de inventario vencido y una con reemplazo de proveedor. El listado usa la condición de cierre registrada para mostrarlas en Historial de bajas y conservar su estado e historial en origen.
+
+### Selección estable de clientes en pantallas táctiles de MA²
+
+Safari podía cerrar las coincidencias al perder el foco antes de que el toque seleccionara el resultado. La selección ahora conserva la ficha al tocar una coincidencia, incluso si hubo un desenfoque previo, y muestra nombre y WhatsApp. El identificador pasa al formulario y se conserva al editar otros campos o recargar la lista. El alta rápida usa la misma selección. La sugerencia inicial de un pedido de combo no restaura una selección que se cambió o retiró manualmente.
+
+En WebKit 26 con emulación de iPhone 13 se reprodujo la secuencia anterior y se comprobó la corrección con datos ficticios en los seis contextos del selector compartido. En el planificador de combos se comprobó, además, la recarga de clientes después de cambiar o retirar la selección. La validación de avisos con pedidos reales sigue aplazada.
