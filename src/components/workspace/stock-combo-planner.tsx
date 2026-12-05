@@ -33,6 +33,7 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
   const [title, setTitle] = useState(pendingOrder?.title.slice(0,140) || "");
   const [protect, setProtect] = useState(true);
   const [result, setResult] = useState<{ text: string; url: string } | null>(null);
+  const decidedOrderClient = useRef<string | undefined>(undefined);
   const request = useRef<{ key: string; id: string } | null>(null);
 
   async function load() {
@@ -65,11 +66,15 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
     (!row.data.shopId || row.data.shopId === "main"));
 
   useEffect(() => {
-    if (!pendingOrder?.whatsapp) return;
+    if (!pendingOrder?.whatsapp || decidedOrderClient.current === pendingOrder.id) return;
     const matches = records.filter(record => record.module === "clients" && record.status === "active" &&
       (!record.data.shopId || record.data.shopId === "main") &&
       phoneNumber(record.data.whatsapp || "") === phoneNumber(pendingOrder.whatsapp));
-    if (matches.length === 1) setClient(matches[0].id);
+    if (matches.length === 1) {
+      decidedOrderClient.current = pendingOrder.id;
+      setClient(matches[0].id);
+      setChosenClientEmail(matches[0].data.email || "");
+    }
   }, [pendingOrder, records]);
 
   function toggle(row: Row, include: boolean) {
@@ -189,7 +194,11 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
           <Input value={title} onChange={event => setTitle(event.target.value)}
             minLength={2} maxLength={140} required disabled={busy} />
         </label>
-        <ClientPicker clients={clients.map(opsClient)} value={client} disabled={busy} onChange={selected => { setClient(selected?.id || ""); setChosenClientEmail(selected?.email || (selected ? "" : undefined)); }} />
+        <ClientPicker clients={clients.map(opsClient)} value={client} disabled={busy} onChange={selected => {
+          decidedOrderClient.current = pendingOrder?.id;
+          setClient(selected?.id || "");
+          setChosenClientEmail(selected?.email || (selected ? "" : undefined));
+        }} />
         {chosenClientEmail === "" && <p className="text-xs text-muted-foreground">Para entregar este combo, completa el correo del cliente en su ficha de Clientes.</p>}
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={protect} disabled={busy} onChange={event => setProtect(event.target.checked)} />

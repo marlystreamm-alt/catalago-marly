@@ -1563,8 +1563,8 @@ export function StockManagerDialog({
                     </p>}
                   </div>
                 )}
-                <div><Label>Nombre (opcional)</Label><Input value={deliverClient} onChange={(e) => { setDeliverClient(e.target.value); }} /></div>
-                <div><Label>WhatsApp (obligatorio)</Label><ContactPhoneInput value={deliverWhatsapp} disabled={clientsLoading} onChange={value=>{
+                <div><Label>Nombre (opcional)</Label><Input value={deliverClient} readOnly={admin && clientChoice !== "manual"} onChange={(e) => { setDeliverClient(e.target.value); }} /></div>
+                <div><Label>WhatsApp (obligatorio)</Label><ContactPhoneInput value={deliverWhatsapp} disabled={clientsLoading || (admin && clientChoice !== "manual")} onChange={value=>{
                   setDeliverWhatsapp(value);
                   const matches = validWhatsApp(value)
                     ? registeredClients.filter(c => phoneNumber(c.whatsapp) === phoneNumber(value))
