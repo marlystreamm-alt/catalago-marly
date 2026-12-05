@@ -143,17 +143,23 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
     group.push(row);
     groupedRows.set(id, group);
   }
-  const closedComboIds = new Set<string>();
+  const closedUnitsByCombo = new Map<string, Set<string>>();
   const presentComboIds = new Set<string>();
   for (const row of trackingItems) {
     const combo = comboById.get(row.relatedOrderId) || priorCombo(row);
     if (!combo) continue;
-    (isClosed(row) ? closedComboIds : presentComboIds).add(combo.id);
+    if (isClosed(row)) {
+      const closed = closedUnitsByCombo.get(combo.id) || new Set<string>();
+      closed.add(row.id);
+      closedUnitsByCombo.set(combo.id, closed);
+    } else {
+      presentComboIds.add(combo.id);
+    }
   }
   if (scope === "deliveries" && !platform && kind === "all" && days === "all") {
     for (const combo of comboRecords) {
       const client = clientById.get(combo.data.clientId);
-      if ((!closedComboIds.has(combo.id) || presentComboIds.has(combo.id)) && !groupedRows.has(combo.id) && `${combo.title} ${client?.title || ""} ${combo.data.message || ""}`.toLowerCase().includes(query.trim().toLowerCase()))
+      if ((!closedUnitsByCombo.has(combo.id) || presentComboIds.has(combo.id)) && !groupedRows.has(combo.id) && `${combo.title} ${client?.title || ""} ${combo.data.message || ""}`.toLowerCase().includes(query.trim().toLowerCase()))
         groupedRows.set(combo.id, []);
     }
   }
@@ -546,7 +552,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
           });
           if (!combo) return units.length > 1 ? <section key={id} className="grid gap-2">{units}</section> : units[0];
           const client = clientById.get(combo.data.clientId);
-          const metadata = comboServices(combo);
+          const metadata = comboServices(combo).filter(service => !closedUnitsByCombo.get(combo.id)?.has(service.id));
           const live = new Map<string, { unit: StockItem; details?: ReactNode }>(group.map((unit, index) => [unit.id, { unit, details: units[index] }]));
           for (const unit of releasedSales) if (unit.originalStockId && !live.has(unit.originalStockId) &&
             (unit.relatedOrderId === combo.id || priorCombo(unit)?.id === combo.id)) live.set(unit.originalStockId, { unit });
