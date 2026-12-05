@@ -1,3 +1,4 @@
+import { ClientPicker, type ClientChoice } from "./client-picker";
 import { reportStage, reportStages } from "@/lib/support/report-stage";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import {
@@ -94,9 +95,11 @@ export function SupportCaseLink({ id }: { id: string }) {
 
 export function ReportAccountProvider({
   children,
+  clients,
   onReported,
 }: {
   children: ReactNode;
+  clients?: ClientChoice[];
   onReported: (id: string, replacement?: boolean) => void;
 }) {
   const [target, setTarget] = useState<Target | null>(null);
@@ -106,6 +109,7 @@ export function ReportAccountProvider({
       {target && (
         <ReportDialog
           target={target}
+          clients={clients}
           close={() => setTarget(null)}
           onReported={(id) => {
             setTarget(null);
@@ -119,13 +123,16 @@ export function ReportAccountProvider({
 
 function ReportDialog({
   target,
+  clients,
   close,
   onReported,
 }: {
   target: Target;
+  clients?: ClientChoice[];
   close: () => void;
   onReported: (id: string) => void;
 }) {
+  const [clientId, setClientId] = useState(target.clientId || "");
   const [options, setOptions] = useState<Awaited<ReturnType<typeof supportTargets>>>([]);
   const [selected, setSelected] = useState("");
   const [busy, setBusy] = useState(false);
@@ -133,7 +140,7 @@ function ReportDialog({
   const [error, setError] = useState("");
   useEffect(() => {
     let live = true;
-    void supportTargets({ data: { code: code(), ...target } })
+    void supportTargets({ data: { code: code(), ...target, clientId: clientId || undefined } })
       .then((rows) => {
         if (!live) return;
         setOptions(rows);
@@ -148,7 +155,7 @@ function ReportDialog({
     return () => {
       live = false;
     };
-  }, [target]);
+  }, [target, clientId]);
   return (
     <Dialog
       open
@@ -168,6 +175,16 @@ function ReportDialog({
           <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
+        )}
+        {target.replacement && !target.stockId && !target.clientId && clients && (
+          <ClientPicker clients={clients} value={clientId} disabled={busy} onChange={client => {
+            if ((client?.id || "") === clientId) return;
+            setSelected("");
+            setOptions([]);
+            setError("");
+            setLoading(true);
+            setClientId(client?.id || "");
+          }} />
         )}
         {loading ? (
           <p role="status" className="text-sm">

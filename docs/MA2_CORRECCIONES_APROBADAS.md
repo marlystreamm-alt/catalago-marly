@@ -52,3 +52,22 @@ Validar cada bloque visual y funcionalmente con datos ficticios. En Safari de iP
 - Combos ofrece Entregar combo y Registrar paquete ya entregado. En el registro histórico se captura el nombre, se selecciona o se agrega el cliente sin perder datos, se coloca el precio total y se confirma la fecha de entrega automática y editable. Cada ficha desplegable permite reutilizar la cuenta existente o capturar los datos faltantes en dos columnas. Perfiles, completas y obsequios conservan sus propias vigencias.
 - En Entregas se muestra una sola ficha, con cliente, servicios, precio, fecha, estado y un desplegable por plataforma. Los obsequios llevan 🎁. Copiar ficha, WhatsApp, Editar e Historial comparten un renglón. En Vigencias y Mis compras cada plataforma sigue siendo independiente.
 - Vincular ventas previas, conservar costos y cobros originales, descontar solo stock disponible utilizado y no contar obsequios como ventas. Los pedidos de combos del catálogo quedan pendientes hasta su atención y usan el canal de notificación existente.
+
+## Inventario, clientes y apariencia de MA²
+
+| Pantalla | Referencia autorizada |
+| --- | --- |
+| Ficha cerrada de perfiles | [Indicador de ocupación](referencias-ma2/perfiles-ocupacion.jpeg) |
+| Estilo de las fichas desplegadas | [Ficha Disney+ Estándar, original de acceso privado](https://chatgpt.com/library?file_id=libfile_82605afaa0f48191ad3e5732450587f7&account_id=personal) |
+| Selección de cliente | [Buscar o seleccionar y agregar en una fila](referencias-ma2/selector-cliente.jpeg) |
+| Registro rápido | [Distribución del formulario](referencias-ma2/alta-rapida-cliente.jpeg) |
+| Entregas y vigencias | [Listado y navegación, original de acceso privado](https://chatgpt.com/library?file_id=libfile_fc00d2a8e794819194093540d50e51d5&account_id=personal) |
+
+Las dos referencias privadas contienen datos de cuentas o clientes. El acceso al original se conserva desde esta tabla.
+
+- Perfiles usa la miniatura del catálogo, la etiqueta lavanda Perfil, el contador asignados/capacidad y un icono por perfil. Morado identifica los asignados, aqua los disponibles y un icono distinto para los pendientes de recuperación y un candado para los demás bloqueos. Los datos y acciones siguen en el desplegable.
+- Entregar combo desde Stock permite elegir el correo y, cuando corresponde, el perfil concreto. Solo se pueden elegir unidades disponibles. La ocupación se actualiza al elegir la cuenta. Completa se identifica con Disponible. Registrar paquete ya entregado conserva su flujo.
+- El selector administrativo de clientes busca por nombre completo, parte del nombre o WhatsApp mientras se escribe. Agregar cliente comparte la fila. El registro rápido contiene Nombre, WhatsApp y Guardar cliente, comprueba duplicidad, selecciona el alta y conserva la captura de la operación. El correo sigue en la ficha completa. Las validaciones particulares de cada operación continúan vigentes.
+- Stock, Entregas y vigencias y Combos quedan en una fila. Entregas y vigencias usa un listado único, ordenado de reciente a antiguo, con buscador, filtros, engrane, combos agrupados y acciones individuales. Sin suscripción se consulta en Historial de bajas, conservando datos y vínculos. Un vencimiento por sí solo requiere revisión. Renovó conserva la asignación y Liberar devuelve una unidad reutilizable a Stock.
+- En MA², usar superficies sólidas aqua y blancas, botones suaves lavanda, iconos morados, texto oscuro y cuatro acciones por renglón donde corresponda. Costo aqua, precio lavanda y ganancia verde pastel. Mostrar los correos enteros cuando el ancho lo permita y permitir el ajuste de línea en pantallas angostas. Usar los colores de Apariencia y las miniaturas originales.
+- Conservar los PR #135 y #136. La comprobación de notificaciones con pedidos reales de combos sigue aplazada. Las pruebas usan datos ficticios. Martgor Piloto, tiendas contratadas y ampliación de permisos siguen suspendidos.

@@ -1,5 +1,6 @@
 import {createServerFn} from "@tanstack/react-start";
 import {z} from "zod";
+import {isStockClosure,profileSlot} from "@/lib/stock/profile-occupancy";
 import type {ProtectedDeliveryPrivate} from "@/lib/deliveries/types";
 const auth=z.object({code:z.string().min(4).max(1000)});
 const kind = z.enum(["profile", "complete", "mixed"]);
@@ -22,6 +23,7 @@ type ComboInventoryRow = {
   status: string;
   updated_at: string;
   username: string;
+  profile_name: string | null;
   password_cipher: string;
   support_case_id: string | null;
   renewal_status: string | null;
@@ -30,26 +32,43 @@ async function gate(code:string){await (await import("@/lib/notify/notify.server
 export const comboStockLoad=createServerFn({method:"POST"}).validator((v:unknown)=>auth.extend({kind}).parse(v)).handler(async({data})=>{
  await gate(data.code);
  const db=(await import("@/lib/workspace/operations.server")).opsDB();
- const { data: rows, error } = await db.from("stock_items")
-   .select("id,platform,stock_kind,account_type,parent_stock_id,duration_months,sale_price,expires_on,provider_expires_on,status,updated_at,username,password_cipher,support_case_id,renewal_status")
-   .is("business_id", null).order("platform");
- if (error) throw new Error("No se pudo consultar el stock");
- const inventory = (rows ?? []) as ComboInventoryRow[];
- const parents = new Set(inventory.map(row => row.parent_stock_id));
+ const inventory: ComboInventoryRow[] = [];
+ for (let from = 0; ; from += 500) {
+   const { data: rows, error } = await db.from("stock_items")
+     .select("id,platform,stock_kind,account_type,parent_stock_id,duration_months,sale_price,expires_on,provider_expires_on,status,updated_at,username,profile_name,password_cipher,support_case_id,renewal_status")
+     .is("business_id", null).order("id").range(from, from + 499);
+   if (error) throw new Error("No se pudo consultar el stock");
+   inventory.push(...(rows ?? []));
+   if ((rows?.length ?? 0) < 500) break;
+ }
+ const families = new Map<string, ComboInventoryRow[]>();
+ for (const row of inventory) if (row.parent_stock_id) {
+   const children = families.get(row.parent_stock_id) || [];
+   children.push(row);
+   families.set(row.parent_stock_id, children);
+ }
  const byId = new Map(inventory.map(row => [row.id, row]));
  const today = (await import("./duration")).businessToday();
  const prices = new Map((await (await import("@/lib/customer/pricing.server")).savedPrices()).map(row => [row.product_key, row]));
  const { pricingKey } = await import("@/lib/customer/pricing");
- return inventory.filter(row => {
-   const providerDate = row.provider_expires_on || (row.parent_stock_id && byId.get(row.parent_stock_id)?.provider_expires_on);
-   return row.status === "available" && row.username && row.password_cipher && !row.support_case_id &&
-     row.renewal_status !== "Pendiente de recuperación" &&
-     (data.kind === "mixed" || row.stock_kind === data.kind) &&
-     row.account_type !== "split_parent" && !parents.has(row.id) &&
+ const eligible = (row: ComboInventoryRow) => {
+   const parent = row.parent_stock_id ? byId.get(row.parent_stock_id) : undefined;
+   const providerDate = row.provider_expires_on || parent?.provider_expires_on;
+   const closed = (item?: ComboInventoryRow) => Boolean(item && (item.support_case_id ||
+     item.renewal_status === "Pendiente de recuperación" || isStockClosure(item.renewal_status)));
+   return row.status === "available" && row.username && row.password_cipher && !closed(row) && !closed(parent) &&
+     row.account_type !== "split_parent" && !families.has(row.id) &&
      (!row.expires_on || row.expires_on >= today) && (!providerDate || providerDate >= today);
- }).map(row => ({
+ };
+ const occupancy = (row: ComboInventoryRow) => (families.get(row.parent_stock_id || "") || [row]).map(unit =>
+   profileSlot({ status: unit.status, renewalStatus: unit.renewal_status, supportCaseId: unit.support_case_id }, Boolean(eligible(unit))));
+ return inventory.filter(row => eligible(row) && (data.kind === "mixed" || row.stock_kind === data.kind))
+ .sort((a, b) => a.platform.localeCompare(b.platform, "es") || a.id.localeCompare(b.id)).map(row => ({
    id: String(row.id), platform: String(row.platform), type: String(row.account_type),
    stockKind: row.stock_kind === "profile" ? "profile" as const : "complete" as const,
+   email: (row.parent_stock_id ? byId.get(row.parent_stock_id)?.username : null) || row.username,
+   profileName: row.profile_name || "",
+   occupancy: row.stock_kind === "profile" ? occupancy(row) : [],
    months: Number(row.duration_months), expires: row.expires_on as string | null,
    version: String(row.updated_at), price: Number(row.sale_price) > 0 ? Number(row.sale_price)
      : Number(prices.get(pricingKey(row.platform, row.stock_kind, row.duration_months))?.retail_cents || 0) / 100,
@@ -79,7 +98,7 @@ export const comboAssign=createServerFn({method:"POST"}).validator((v:unknown)=>
  const { deliveryDateLabel } = await import("./delivery-sort");
  const today = businessToday();
  if (stock.some(unit => unit.status !== "available" || (data.kind !== "mixed" && unit.stockKind !== data.kind) ||
-     !unit.username || !unit.password || unit.updatedAt !== items.get(unit.id)?.version ||
+     isStockClosure(unit.renewalStatus) || !unit.username || !unit.password || unit.updatedAt !== items.get(unit.id)?.version ||
      Boolean(unit.expiresOn && unit.expiresOn < today))) {
    throw new Error("Una cuenta ya no está disponible. Actualiza el inventario.");
  }
