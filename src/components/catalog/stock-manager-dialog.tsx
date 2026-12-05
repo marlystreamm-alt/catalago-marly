@@ -19,6 +19,9 @@ import { Switch } from '@/components/ui/switch';
 import { customerExpiryAtDelivery, businessToday, newStockPurchaseDates, providerCoverageEndsEarly } from '@/lib/stock/duration';
 import { daysRemaining } from '@/lib/stock/traffic-light';
 import { ToolFrame } from '@/components/workspace/tool-frame';
+import { ClientPicker } from "@/components/workspace/client-picker";
+import { ProfileOccupancy } from "@/components/workspace/profile-occupancy";
+import { isStockClosure, profileSlot } from "@/lib/stock/profile-occupancy";
 import { StockPlatformMark } from "@/components/workspace/stock-platform-mark";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -279,7 +282,6 @@ export function StockManagerDialog({
   const [deliveryResult, setDeliveryResult] = useState<{link:string; text:string; phone:string; item:StockItem; password:string; ficha:string} | null>(null);
   const [deliverClient, setDeliverClient] = useState("");
   const [registeredClients, setRegisteredClients] = useState<{id:string; name:string; whatsapp:string;email?:string;clientReference?:string;priceTier?:"retail"|"reseller"}[]>([]);
-  const [clientSearch,setClientSearch]=useState("");
   const [prices,setPrices]=useState<PriceRow[]>([]);
   const [stockProviderNames, setStockProviderNames] = useState<string[]>([]);
   const [providerCredits, setProviderCredits] = useState<Record<string, number>>({});
@@ -332,22 +334,6 @@ export function StockManagerDialog({
     setForm(current=>({...current,salePrice:formPrice.retailCents!=null?formPrice.retailCents/100:current.salePrice,provider:formPrice.provider||current.provider}));
   },[formOpen,form.id,formPrice]);
   const selectedClient=registeredClients.find(c=>c.id===clientChoice);
-  const clientQuery = clientSearch.trim().toLowerCase();
-  const phoneQuery = validWhatsApp(clientQuery) ? phoneNumber(clientQuery)
-    : /^[+()\d\s-]+$/.test(clientQuery) ? clientQuery.replace(/\D/g, "") : "";
-  const matchingClients = registeredClients.filter(client =>
-    !clientQuery ||
-    `${client.name} ${client.clientReference || ""}`.toLowerCase().includes(clientQuery) ||
-    Boolean(phoneQuery && phoneNumber(client.whatsapp).includes(phoneQuery)),
-  );
-
-  function chooseDeliveryClient(id: string) {
-    setClientChoice(id);
-    const client = registeredClients.find(candidate => candidate.id === id);
-    setDeliverClient(client?.name || "");
-    setDeliverWhatsapp(client?.whatsapp || "");
-  }
-
   const deliveryPrice=deliver && prices.find(row=>row.key===pricingKey(deliver.platform,deliver.stockKind,deliver.durationMonths || 1));
   useEffect(()=>{
     if(!deliver || !deliveryPrice)return;
@@ -388,12 +374,12 @@ export function StockManagerDialog({
   }, [open, load, admin, whatsappTemplate, initialEdit]);
 
   const daysUntil = (value: string | null) => daysRemaining(value,businessToday());
-  const availableIds=useMemo(()=>{const parents=new Set(items.map(x=>x.parentStockId));return new Set(items.filter(x=>x.status==="available"&&x.accountType!=="split_parent"&&!parents.has(x.id)&&(!x.expiresOn||x.expiresOn>=businessToday())&&(Boolean(x.username&&x.password)||isMicrosoftInvitation(x))).map(x=>x.id));},[items]);
+  const availableIds=useMemo(()=>{const parents=new Set(items.map(x=>x.parentStockId));return new Set(items.filter(x=>x.status==="available"&&(!admin || (!isStockClosure(x.renewalStatus)&&x.renewalStatus!=="Pendiente de recuperación"&&!x.supportCaseId))&&x.accountType!=="split_parent"&&!parents.has(x.id)&&(!x.expiresOn||x.expiresOn>=businessToday())&&(Boolean(x.username&&x.password)||isMicrosoftInvitation(x))).map(x=>x.id));},[items,admin]);
 
   // Converted parents use expired as a non-sellable sentinel, not a validity date.
   const parentIds = useMemo(() => new Set(items.map(x => x.parentStockId).filter(Boolean)), [items]);
   const isContainer = (x: StockItem) => parentIds.has(x.id) || x.accountType === "split_parent";
-  const isExpired = (x: StockItem) => (!isContainer(x) && x.status === "expired") || Boolean(x.expiresOn && x.expiresOn < businessToday());
+  const isExpired = (x: StockItem) => (admin && isStockClosure(x.renewalStatus)) || (!isContainer(x) && x.status === "expired") || Boolean(x.expiresOn && x.expiresOn < businessToday());
   const availableUnits=items.filter(x=>x.status==="available"&&!isContainer(x)&&!isExpired(x));
   const providers=Array.from(new Set(items.map(x=>x.provider?.trim()).filter(Boolean))).sort((a,b)=>a.localeCompare(b,"es"));
   const dataGapCounts = {
@@ -417,7 +403,7 @@ export function StockManagerDialog({
     if (stockTab === "sold") base = base.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x));
     if (stockTab === "review") base = base.filter(needsReview);
     if (stockTab === "expiring")
-      base = base.filter((x) => ["assigned", "expiring"].includes(x.status) && x.expiresOn && (daysUntil(x.expiresOn) ?? 999) <= 7 && (daysUntil(x.expiresOn) ?? -1) >= 0);
+      base = base.filter((x) => (!admin || !isStockClosure(x.renewalStatus)) && ["assigned", "expiring"].includes(x.status) && x.expiresOn && (daysUntil(x.expiresOn) ?? 999) <= 7 && (daysUntil(x.expiresOn) ?? -1) >= 0);
     if (stockTab === "expired")
       base = base.filter(isExpired);
     const needle = q.trim().toLowerCase();
@@ -828,7 +814,6 @@ export function StockManagerDialog({
     setDeliverWhatsapp(initialClient?.whatsapp || "");
     setClientChoice(initialClient?.id || "manual");
     setRegisteredClients(initialClient ? [initialClient] : []);
-    setClientSearch("");
     setClientLoadError(false);
     setClientsLoading(admin);
     setDeliverStockExpires("");
@@ -1233,6 +1218,17 @@ export function StockManagerDialog({
                 const root=linkGroup?undefined:items.find(x=>x.id===rootId);
                 const children=items.filter(x=>linkGroup?groupKey(x)===rootId:x.parentStockId===rootId).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
                 const matched=tabItems.filter(x=>groupKey(x)===rootId);
+                const profileHeader = (account: StockItem, profiles: StockItem[]) => <>
+                  <StockPlatformMark name={account.platform} kind="profile" months={account.durationMonths} />
+                  <span className="grid min-w-0 flex-1 gap-1">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <strong className="text-sm">{stockPlatform(account.platform).label}</strong>
+                      <span className="ma2-profile-badge">Perfil</span>
+                    </span>
+                    <ProfileOccupancy slots={profiles.map(unit => profileSlot(unit, availableIds.has(unit.id)))} />
+                  </span>
+                </>;
+
                 const units=children.length&&!linkGroup?matched.filter(x=>x.id!==rootId):matched;
                 const renderUnit=(x:StockItem)=>{
                 const d = daysUntil(x.expiresOn);
@@ -1254,7 +1250,7 @@ export function StockManagerDialog({
                 }
                 return (
                   <details key={x.id} className="seller-disclosure !rounded-none !border-x-0 !border-t-0 last:!border-b-0">
-                    <summary>{platform}{status}</summary>
+                    <summary>{admin && x.stockKind === "profile" && !x.parentStockId ? profileHeader(x, [x]) : <>{platform}{status}</>}</summary>
                     <div className="seller-disclosure-body flex flex-wrap gap-2">
                       {x.status === "available" && availableIds.has(x.id) && can("stock_assign") && <Button size="sm" disabled={busy} onClick={()=>openManualDelivery(x)}>Asignar</Button>}
                       {x.status === "review" && can("stock_edit") && <>
@@ -1295,21 +1291,17 @@ export function StockManagerDialog({
                     return <details key={rootId} className="seller-disclosure !rounded-none !border-x-0 !border-t-0"><summary><span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-primary"><Link2 className="size-4"/></span><span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-1.5"><strong className="text-sm">Microsoft 365{(children[0]?.durationMonths ?? 1)>1?` · ${children[0].durationMonths} meses`:""}</strong><span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-950 dark:text-sky-200">Links</span></span><span className="mt-1 block text-xs"><span className="font-semibold text-emerald-700 dark:text-emerald-300">{available} disponibles</span> · <span className="text-sky-700 dark:text-sky-300">{assigned} asignados</span>{expired>0?` · ${expired} bajas/vencidos`:""}{other>0?` · ${other} por revisar`:""}</span></span></summary><div className="seller-disclosure-body space-y-1">{children.map(x=>simpleRow(x,true))}</div></details>;
                   }
                   if(!root||!children.length){
-                    if(matched.every(x=>x.stockKind==="profile"))return matched.map(x=><div key={x.id} className="border-b bg-background px-2 last:border-b-0"><span className="ml-6 mt-2 inline-flex rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-800 dark:bg-sky-950 dark:text-sky-200">Perfiles</span>{simpleRow(x,false)}</div>);
-                  }else{
-                    const available=children.filter(x=>availableIds.has(x.id)).length;
-                    const assigned=children.filter(x=>!isExpired(x)&&["assigned","expiring"].includes(x.status)).length;
-                    const expired=children.filter(isExpired).length;
-                    const other=children.length-available-assigned-expired;
-                    return <details key={rootId} className="seller-disclosure !rounded-none !border-x-0 !border-t-0">
-                      <summary><StockPlatformMark name={stockPlatform(root.platform).label}/><span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-1.5"><strong className="text-sm">{stockPlatform(root.platform).label}</strong><span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-950 dark:text-sky-200">Perfiles</span></span><span className="mt-1 block text-xs"><span className="font-semibold text-emerald-700 dark:text-emerald-300">{available} disponibles</span> · <span className="text-sky-700 dark:text-sky-300">{assigned} asignados</span>{expired>0?` · ${expired} bajas/vencidos`:""}{other>0?` · ${other} por revisar`:""}</span></span></summary>
+                    if (matched.every(x => x.stockKind === "profile")) return matched.map(renderUnit);
+                  } else {
+                    return <details key={rootId} className="seller-disclosure ma2-profile-card !rounded-none !border-x-0 !border-t-0">
+                      <summary>{profileHeader(root, children)}</summary>
                       <div className="seller-disclosure-body space-y-1"><div className="flex items-center gap-2 border-b px-2 pb-2"><Button size="sm" variant="outline" className="w-full justify-center" onClick={()=>setToolsItem(root)}><Settings className="size-4"/>Información de la cuenta</Button></div>{children.map(x=>simpleRow(x,true))}</div>
                     </details>;
                   }
                 }
                 if(linkGroup||!root||!children.length)return matched.map(renderUnit);
                 return <details key={rootId} className="seller-disclosure !rounded-none !border-x-0 !border-t-0">
-                  <summary><StockPlatformMark name={stockPlatform(root.platform).label}/><span className="min-w-0 flex-1"><strong className="block text-sm">{stockPlatform(root.platform).label}</strong><span className="inline-flex rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-950 dark:text-sky-200">Perfiles</span><span className="block truncate text-xs text-muted-foreground">{root.username}</span><span className="block text-xs">{children.filter(x=>availableIds.has(x.id)).length} de {children.length} perfiles disponibles</span></span></summary>
+                  <summary>{admin ? profileHeader(root, children) : <><StockPlatformMark name={stockPlatform(root.platform).label}/><span className="min-w-0 flex-1"><strong className="block text-sm">{stockPlatform(root.platform).label}</strong><span className="inline-flex rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-950 dark:text-sky-200">Perfiles</span><span className="block truncate text-xs text-muted-foreground">{root.username}</span><span className="block text-xs">{children.filter(x=>availableIds.has(x.id)).length} de {children.length} perfiles disponibles</span></span></>}</summary>
                   <div className="seller-disclosure-body space-y-2"><p className="text-xs text-muted-foreground">{root.provider} · Proveedor: {root.providerExpiresOn||"Sin fecha registrada"} · Vigencia base: {root.expiresOn||"Sin fecha"}</p><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={()=>setToolsItem(root)}>Datos de la cuenta</Button>{!initialClient&&admin&&can("stock_edit")&&children.some(child=>child.status!=="expired")&&<Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={()=>void cancelFamily(root)}>Dar de baja toda la cuenta</Button>}</div>{units.length?units.map(renderUnit):<p className="text-xs text-muted-foreground">Ningún perfil coincide con los filtros.</p>}{!initialClient&&stockTab==="available"&&children.some(child=>!units.some(unit=>unit.id===child.id))&&<details className="rounded-lg border p-2"><summary className="cursor-pointer text-xs font-medium">Otros perfiles de esta cuenta ({children.filter(child=>!units.some(unit=>unit.id===child.id)).length})</summary>{children.filter(child=>!units.some(unit=>unit.id===child.id)).map(renderUnit)}</details>}</div>
                 </details>;
               })}
@@ -1401,7 +1393,7 @@ export function StockManagerDialog({
               </DialogHeader>
               {admin ? <>
                 <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)] gap-1.5 text-center">
-                  <div className="ma2-stock-summary"><span>{isMicrosoftInvitation(toolsItem) ? "Link de invitación" : "Usuario / Correo"}</span><strong className="break-all">{toolsItem.username || "Sin registrar"}</strong></div>
+                  <div className="ma2-stock-summary"><span>{isMicrosoftInvitation(toolsItem) ? "Link de invitación" : "Usuario / Correo"}</span><strong className="ma2-account-address">{toolsItem.username || "Sin registrar"}</strong></div>
                   <div className="ma2-stock-summary"><span>Vigencia del proveedor</span><strong>{deliveryDateLabel(providerValidity(toolsItem, items.find(item => item.id === toolsItem.parentStockId))) || "Sin fecha"}</strong></div>
                   <div className="ma2-stock-summary"><span>Vigencia del cliente</span><strong>{toolsItem.status === "available" && !isContainer(toolsItem) ? "Al entregar" : deliveryDateLabel(toolsItem.expiresOn) || "Sin fecha"}</strong></div>
                 </div>
@@ -1559,30 +1551,16 @@ export function StockManagerDialog({
               <div className="grid min-w-0 gap-2.5 sm:grid-cols-2">
                 {admin && (
                   <div className="space-y-2 sm:col-span-2">
-                    <Label htmlFor="delivery-client-search">Buscar cliente registrado</Label>
-                    <Input id="delivery-client-search" placeholder="Nombre, WhatsApp o referencia"
-                      value={clientSearch} onChange={e => setClientSearch(e.target.value)} />
-                    <Select value={clientChoice} onValueChange={chooseDeliveryClient}>
-                      <SelectTrigger aria-label="Cliente de la asignación"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="manual">Registrar cliente manualmente</SelectItem>
-                        {selectedClient && !matchingClients.includes(selectedClient) && (
-                          <SelectItem value={selectedClient.id}>{selectedClient.name} · {selectedClient.whatsapp || "Sin WhatsApp"}</SelectItem>
-                        )}
-                        {matchingClients.map(client => (
-                          <SelectItem key={client.id} value={client.id}>
-                            {client.name} · {client.whatsapp || "Sin WhatsApp"}{client.clientReference ? ` · ${client.clientReference}` : ""}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <p role="status" className="text-xs text-muted-foreground">
-                      {clientsLoading ? "Cargando clientes…" : clientLoadError
-                        ? "No se pudo cargar el registro. Puedes capturar los datos manualmente."
-                        : clientQuery && !matchingClients.length
-                          ? "No se encontraron clientes. Puedes registrar al cliente manualmente."
-                          : clientChoice === "manual" ? "Si es un cliente nuevo, escribe su nombre y WhatsApp." : ""}
-                    </p>
+                    <ClientPicker clients={registeredClients} value={clientChoice === "manual" ? "" : clientChoice}
+                      onChange={client => {
+                        if (client) setRegisteredClients(previous => [...previous.filter(row => row.id !== client.id), client]);
+                        setClientChoice(client?.id || "manual");
+                        setDeliverClient(client?.name || "");
+                        setDeliverWhatsapp(client?.whatsapp || "");
+                      }} />
+                    {(clientsLoading || clientLoadError) && <p role="status" className="text-xs text-muted-foreground">
+                      {clientsLoading ? "Cargando clientes…" : "No se pudo cargar el registro. Puedes capturar los datos manualmente."}
+                    </p>}
                   </div>
                 )}
                 <div><Label>Nombre (opcional)</Label><Input value={deliverClient} onChange={(e) => { setDeliverClient(e.target.value); }} /></div>

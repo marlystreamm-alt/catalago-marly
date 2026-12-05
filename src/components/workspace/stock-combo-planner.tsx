@@ -7,6 +7,9 @@ import { copyText } from "@/lib/browser/clipboard";
 import type { PendingCombo } from "@/components/customer/web-orders";
 import { money, phoneNumber, type OpsRecord } from "@/lib/workspace/model";
 import { toast } from "sonner";
+import { ClientPicker, opsClient } from "./client-picker";
+import { ProfileOccupancy } from "./profile-occupancy";
+import { StockPlatformMark } from "./stock-platform-mark";
 import { HistoricalStockPackage } from "./historical-stock-package";
 
 type Row = Awaited<ReturnType<typeof comboStockLoad>>[number];
@@ -20,11 +23,13 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
   const [mode, setMode] = useState<"deliver" | "historical">("deliver");
   const [filter, setFilter] = useState<"mixed" | "profile" | "complete">("mixed");
   const [rows, setRows] = useState<Row[]>([]);
+  const [accountChoices, setAccountChoices] = useState<Record<string, string>>({});
   const [selection, setSelection] = useState<Record<string, Selection>>({});
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [client, setClient] = useState("");
+  const [chosenClientEmail, setChosenClientEmail] = useState<string | undefined>();
   const [title, setTitle] = useState(pendingOrder?.title.slice(0,140) || "");
   const [protect, setProtect] = useState(true);
   const [result, setResult] = useState<{ text: string; url: string } | null>(null);
@@ -48,6 +53,13 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
   useEffect(() => { void load(); }, []);
   const chosen = rows.filter(row => Object.hasOwn(selection, row.id));
   const visible = rows.filter(row => filter === "mixed" || filter === row.stockKind || Object.hasOwn(selection, row.id));
+  const groups = new Map<string, Row[]>();
+  for (const row of visible) {
+    const key = JSON.stringify([row.platform, row.stockKind, row.months]);
+    const group = groups.get(key) || [];
+    group.push(row);
+    groups.set(key, group);
+  }
   const total = chosen.reduce((sum, row) => sum + Math.round(selection[row.id].price * 100), 0) / 100;
   const clients = records.filter(row => row.module === "clients" && row.status === "active" &&
     (!row.data.shopId || row.data.shopId === "main"));
@@ -119,17 +131,37 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
       <Button type="button" variant="outline" onClick={() => void load()} disabled={loading || busy}>Actualizar stock</Button>
       {pendingOrder && <p className="text-sm">Pedido de catálogo · {money(pendingOrder.total)}</p>}
       {error && <p role="alert" className="text-destructive">{error}</p>}
-      {loading ? <p>Consultando inventario…</p> : visible.length ? visible.map(row => (
-        <div key={row.id} className="space-y-2 rounded-xl border p-2.5">
-          <label className="flex items-center gap-2">
-            <input type="checkbox" disabled={busy} checked={Object.hasOwn(selection, row.id)}
-              onChange={event => toggle(row, event.target.checked)} />
-            <span className="min-w-0">
-              <strong className="break-words">{row.platform}</strong>
-              <small className="block text-muted-foreground">{row.type} · {row.months} {row.months === 1 ? "mes" : "meses"} · #{row.id.slice(-6)}</small>
-            </span>
-          </label>
-          {Object.hasOwn(selection, row.id) && (
+      {loading ? <p>Consultando inventario…</p> : groups.size ? [...groups].map(([key, group]) => {
+        const first = group[0];
+        const profile = first.stockKind === "profile";
+        const preview = group.find(row => row.id === accountChoices[key]);
+        const included = group.filter(row => Object.hasOwn(selection, row.id));
+        return <div key={key} className="grid gap-2 rounded-xl border bg-card p-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <StockPlatformMark name={first.platform} kind={first.stockKind} months={first.months} />
+            <strong className="min-w-0 break-words">{first.platform}</strong>
+            <span className="ma2-profile-tag">{profile ? "Perfil" : "Completa"}</span>
+            {!profile && <span className="text-xs text-emerald-700 dark:text-emerald-300">Disponible</span>}
+          </div>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
+            <label className="grid min-w-0 gap-1 text-xs">Correo o usuario de la cuenta
+              <select className="ma2-inline-select" value={preview?.id || ""} disabled={busy}
+                onChange={event => setAccountChoices(previous => ({ ...previous, [key]: event.target.value }))}>
+                <option value="">Seleccionar cuenta</option>
+                {group.map(row => <option key={row.id} value={row.id}>
+                  {[row.email, profile ? row.profileName || "Perfil #" + row.id.slice(-6) : "#" + row.id.slice(-6)].join(" · ")}
+                </option>)}
+              </select>
+            </label>
+            <Button size="sm" type="button" disabled={busy || !preview || Boolean(preview && selection[preview.id]) || chosen.length >= 20}
+              onClick={() => { if (preview) toggle(preview, true); }}>Incluir</Button>
+          </div>
+          {profile && preview && <ProfileOccupancy slots={preview.occupancy} />}
+          {included.map(row => <div key={row.id} className="grid gap-2 rounded-lg bg-secondary p-2">
+            <div className="flex min-w-0 items-center justify-between gap-2">
+              <span className="ma2-account-address text-xs">{row.email}{row.profileName && " · " + row.profileName}</span>
+              <Button size="sm" variant="ghost" type="button" disabled={busy} onClick={() => toggle(row, false)}>Quitar</Button>
+            </div>
             <div className="flex flex-wrap items-end justify-between gap-2">
               <label className="seller-field w-32">
                 <span>Precio en MXN</span>
@@ -147,9 +179,9 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
                 Obsequio
               </label>
             </div>
-          )}
-        </div>
-      )) : <p>No hay cuentas disponibles de esta modalidad.</p>}
+          </div>)}
+        </div>;
+      }) : <p>No hay cuentas disponibles de esta modalidad.</p>}
       <form className="space-y-3" onSubmit={event => { event.preventDefault(); void assign(); }}>
         <div className="rounded-xl bg-muted p-3"><strong>{chosen.length} cuentas · {money(total)}</strong></div>
         <label className="seller-field">
@@ -157,13 +189,8 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
           <Input value={title} onChange={event => setTitle(event.target.value)}
             minLength={2} maxLength={140} required disabled={busy} />
         </label>
-        <label className="seller-field">
-          <span>Cliente</span>
-          <select value={client} onChange={event => setClient(event.target.value)} required disabled={busy}>
-            <option value="">Seleccionar cliente</option>
-            {clients.map(record => <option key={record.id} value={record.id}>{record.title}</option>)}
-          </select>
-        </label>
+        <ClientPicker clients={clients.map(opsClient)} value={client} disabled={busy} onChange={selected => { setClient(selected?.id || ""); setChosenClientEmail(selected?.email || (selected ? "" : undefined)); }} />
+        {chosenClientEmail === "" && <p className="text-xs text-muted-foreground">Para entregar este combo, completa el correo del cliente en su ficha de Clientes.</p>}
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={protect} disabled={busy} onChange={event => setProtect(event.target.checked)} />
           Entrega con documento protegido

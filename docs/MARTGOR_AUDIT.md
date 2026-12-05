@@ -691,3 +691,7 @@ La consulta de producción en solo lectura no encontró pedidos históricos iden
 ### Captura directa en paquetes ya entregados
 
 Marla confirmó el funcionamiento de Combos del PR #135 en Safari de iPhone. La corrección de seguimiento se limita a Inventario → Combos → Registrar paquete ya entregado. Cada plataforma abre con sus campos manuales disponibles en dos columnas. Reutilizar cuenta existente despliega la selección cuando se necesita. La altura y el relleno de los selectores y las fechas se ajustan en este formulario para que «Perfil» y «Completa» se lean completos.
+
+### Perfiles, selección de clientes y entregas MA²
+
+Las cinco referencias y los requisitos están en [Inventario, clientes y apariencia de MA²](MA2_CORRECCIONES_APROBADAS.md#inventario-clientes-y-apariencia-de-ma²). La verificación de avisos con pedidos reales de combos queda aplazada. La consulta de producción en solo lectura encontró 126 bajas con estado de inventario vencido y una con reemplazo de proveedor. El listado usa la condición de cierre registrada para mostrarlas en Historial de bajas y conservar su estado e historial en origen.

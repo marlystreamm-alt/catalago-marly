@@ -1,3 +1,4 @@
+import { opsClient } from "./client-picker";
 import { MainStockPlatformImages } from "./stock-platform-mark";
 import { ReportAccountProvider, SupportPanel } from "./support-panel";
 import { UnifiedClients } from "./unified-clients";
@@ -402,7 +403,7 @@ export function SellerWorkspace() {
   const [error, setError] = useState("");
   const [tab, setTab] = useState("main");
   const [pendingCombo,setPendingCombo]=useState<import("@/components/customer/web-orders").PendingCombo>();
-  const [inventoryView,setInventoryView]=useState<"stock"|"deliveries"|"vigencias"|"combos"|"closed">("stock");
+  const [inventoryView,setInventoryView]=useState<"stock"|"deliveries"|"combos"|"closed">("stock");
   const [selectedSupportId,setSelectedSupportId]=useState("");
   const [supportReplacementId, setSupportReplacementId] = useState("");
   const [selectingReplacement, setSelectingReplacement] = useState(false);
@@ -433,14 +434,14 @@ export function SellerWorkspace() {
     setBusy(false);
   }, []);
   useEffect(() => {
-    document.body.classList.add("seller-mode");
+    document.body.classList.add("seller-mode", "ma2-admin-surfaces");
     void load();
     const focus = () => {
       void load();
     };
     window.addEventListener("focus", focus);
     return () => {
-      document.body.classList.remove("seller-mode");
+      document.body.classList.remove("seller-mode", "ma2-admin-surfaces");
       window.removeEventListener("focus", focus);
     };
   }, [load]);
@@ -489,7 +490,7 @@ export function SellerWorkspace() {
   const orderTabs = <div className="ma2-order-tabs gap-1.5" role="group" aria-label="Estado de pedidos">{([["main","Pendientes",ClipboardList],["delivered","Entregados",PackageCheck],["closed","Cancelados",ArchiveX]] as const).map(([key,label,Icon])=><Button key={key} type="button" className="h-auto min-h-14 min-w-0 flex-col gap-1 rounded-xl px-1 py-2 text-xs font-semibold" variant={tab===key?"default":"outline"} aria-pressed={tab===key} onClick={()=>{setSelectedOrderId(null);setTab(key);}}><Icon className="size-4"/>{label}</Button>)}</div>;
   const orderPanel = <ResourcePanel module="requests" records={records.filter(r=>r.module!=="requests"||(!r.data.comboStockIds&&(tab==="delivered"?r.status==="completed":tab==="closed"?r.status==="cancelled":["pending","in_progress"].includes(r.status))))} entries={entries} reload={load} renderRows={(manualRows,addManual)=>{
     const unifiedOrders=(webRows:import("@/components/customer/web-orders").WebOrderRow[]=[],refreshWeb?:()=>Promise<void>,webError="")=><CyberDocsOrdersDialog key={tab+":"+(selectedOrderId||"all")} embedded initialSelectedId={selectedOrderId} stage={tab==="delivered"?"deliveries":tab==="closed"?"closed":"orders"} navigation={orderTabs} webRows={webRows} manualRows={manualRows} onAddManual={tab==="main"?addManual:undefined} onOpenStock={()=>navigate("inventory")} refreshWeb={async()=>{await Promise.all([load(),refreshWeb?.()]);}} webError={webError} onStageChange={(id,stage)=>{setSelectedOrderId(id);setTab(stage==="deliveries"?"delivered":stage==="closed"?"closed":"main");void load();}}/>;
-    return (tab==="main"||tab==="delivered")?<WebOrders key={tab} stage={tab==="delivered"?"deliveries":"orders"} renderRows={unifiedOrders} onOpenCombo={order=>{navigate("combos");setPendingCombo(order);}} onOpenOrder={(id,delivered)=>{setSelectedOrderId(id);setTab(delivered?"delivered":"main");}}/>:unifiedOrders();
+    return (tab==="main"||tab==="delivered")?<WebOrders key={tab} clients={records.filter(row => row.module === "clients" && row.status === "active" && (!row.data.shopId || row.data.shopId === "main"))} stage={tab==="delivered"?"deliveries":"orders"} renderRows={unifiedOrders} onOpenCombo={order=>{navigate("combos");setPendingCombo(order);}} onOpenOrder={(id,delivered)=>{setSelectedOrderId(id);setTab(delivered?"delivered":"main");}}/>:unifiedOrders();
   }}/>;
   const renewalConfig=records.find(r=>r.module==="config"&&r.status==="active")?.data;
   const inventoryHistory = (scope: "deliveries" | "vigencias" | "closed", webRows?: import("@/components/customer/web-orders").WebOrderRow[]) => (
@@ -520,23 +521,13 @@ export function SellerWorkspace() {
     content = tab === "delivered"
       ? <div className="space-y-3">{orderTabs}{deliveryHistory}</div>
       : orderPanel;
-  else if (section === "inventory") content = <div className="space-y-3"><div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Inventario">{([['stock','Stock'],['deliveries','Entregas y vigencias'],['combos','Combos']] as const).map(([key,label])=>{const Icon={stock:Boxes,deliveries:PackageCheck,combos:Gift}[key];const active=inventoryView===key||(key==="stock"&&inventoryView==="closed")||(key==="deliveries"&&inventoryView==="vigencias");return <Button type="button" key={key} variant={active?"default":"outline"} className="h-auto min-h-[4.5rem] min-w-0 flex-col justify-center gap-1 rounded-xl px-1.5 py-2 text-center text-xs leading-tight whitespace-normal break-normal sm:text-sm" aria-pressed={active} onClick={()=>changeInventoryView(key)}><Icon className="size-4 shrink-0" aria-hidden="true"/>{label}</Button>;})}</div>
+  else if (section === "inventory") content = <div className="space-y-3"><div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Inventario">{([['stock','Stock'],['deliveries','Entregas y vigencias'],['combos','Combos']] as const).map(([key,label])=>{const Icon={stock:Boxes,deliveries:PackageCheck,combos:Gift}[key];const active=inventoryView===key||(key==="stock"&&inventoryView==="closed");return <Button type="button" key={key} variant={active?"default":"outline"} className="h-auto min-h-[4.5rem] min-w-0 flex-col justify-center gap-1 rounded-xl px-1.5 py-2 text-center text-xs leading-tight whitespace-normal break-normal sm:text-sm" aria-pressed={active} onClick={()=>changeInventoryView(key)}><Icon className="size-4 shrink-0" aria-hidden="true"/>{label}</Button>;})}</div>
       {inventoryView==="stock"&&<>
       <StockManagerDialog key={assignClient?.id || stockPlatformFilter?.key || String(addStock)} embedded compact initialPlatform={stockPlatformFilter} autoAdd={addStock} initialTab="available" onShowClosed={()=>changeInventoryView("closed")} onReplacement={()=>{setSelectedSupportId("");navigate("reports");setSelectingReplacement(true);}} onDelivered={()=>{changeInventoryView("deliveries");void load();}} onValidityChanged={()=>void load()} initialClient={assignClient ? {id:assignClient.id,name:assignClient.title,whatsapp:assignClient.data.whatsapp || "",email:assignClient.data.email||"",clientReference:assignClient.clientReference} : undefined} />
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="sm" onClick={()=>navigate("shop")}>Productos y precios</Button>
       </div>
       </>}
-      {(inventoryView === "deliveries" || inventoryView === "vigencias") && (
-        <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Entregas y vigencias">
-          {([["deliveries", "Entregas"], ["vigencias", "Vigencias"]] as const).map(([view, label]) => (
-            <Button key={view} size="sm" type="button" aria-pressed={inventoryView === view}
-              variant={inventoryView === view ? "default" : "secondary"} onClick={() => changeInventoryView(view)}>
-              {label}
-            </Button>
-          ))}
-        </div>
-      )}
       {inventoryView==="combos"?<StockComboPlanner records={records} pendingOrder={pendingCombo} onDelivered={()=>{setPendingCombo(undefined);changeInventoryView("deliveries");void load();}}/>:inventoryView==="deliveries"?deliveryHistory:inventoryView!=="stock"&&inventoryHistory(inventoryView)}
     </div>;
   else if (section === "pos") content = <Suspense fallback={<p role="status">Cargando Caja…</p>}><PosPanel /></Suspense>;
@@ -664,7 +655,7 @@ export function SellerWorkspace() {
   else content = resource(section as Module);
   return (
     <MainStockPlatformImages>
-    <ReportAccountProvider onReported={(id, replacement) => {
+    <ReportAccountProvider clients={records.filter(row => row.module === "clients" && row.status === "active" && (!row.data.shopId || row.data.shopId === "main")).map(opsClient)} onReported={(id, replacement) => {
       navigate("reports"); setSelectedSupportId(id); if (replacement) setSupportReplacementId(id); void load();
     }}>
     <SellerLayout

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ChevronDown, Package, Plus, UserPlus, X } from "lucide-react";
+import { ChevronDown, Package, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getSavedCode } from "@/lib/notify/client";
 import { businessToday, expiresAfterMonths } from "@/lib/stock/duration";
 import { historicalComboChoices, registerHistoricalStockPackage } from "@/lib/stock/combo.functions";
-import { opsSave } from "@/lib/workspace/operations.functions";
-import { phoneNumber, type OpsRecord } from "@/lib/workspace/model";
+import { ClientPicker, opsClient } from "./client-picker";
+import { type OpsRecord } from "@/lib/workspace/model";
 
 const newService = () => ({ key: crypto.randomUUID(), stockId: "", platform: "", kind: "complete" as "profile" | "complete",
   months: 1, expires: "", username: "", password: "", profileName: "", pin: "", gift: false });
@@ -18,13 +18,11 @@ export function HistoricalStockPackage({ clients, onDelivered }: { clients: OpsR
   const [sale, setSale] = useState("");
   const [delivered, setDelivered] = useState(businessToday);
   const [clientId, setClient] = useState("");
-  const [added, setAdded] = useState<OpsRecord[]>([]);
   const [addingClient, setAddingClient] = useState(false);
   const [services, setServices] = useState(() => [newService()]);
   const [choices, setChoices] = useState<Awaited<ReturnType<typeof historicalComboChoices>>>([]);
   const [choiceError, setChoiceError] = useState("");
   const request = useRef<{ key: string; id: string } | null>(null);
-  const allClients = [...new Map([...clients, ...added].map(client => [client.id, client])).values()];
   useEffect(() => {
     let current = true;
     setChoiceError("");
@@ -33,24 +31,6 @@ export function HistoricalStockPackage({ clients, onDelivered }: { clients: OpsR
       .catch(() => { if (current) setChoiceError("No se pudieron cargar las cuentas existentes."); });
     return () => { current = false; };
   }, [clientId]);
-
-  async function saveClient(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy) return;
-    const fields = new FormData(event.currentTarget);
-    setBusy(true);
-    setMessage("");
-    try {
-      const client = await opsSave({ data: {
-        code: getSavedCode(), module: "clients", status: "active", title: String(fields.get("name") || ""),
-        payload: { whatsapp: String(fields.get("phone") || ""), email: String(fields.get("email") || "") },
-      } });
-      setAdded(previous => [...previous, client]);
-      selectClient(client.id);
-      setAddingClient(false);
-    } catch (error) { setMessage(error instanceof Error ? error.message : "No se pudo guardar el cliente."); }
-    finally { setBusy(false); }
-  }
 
   function selectClient(id: string) {
     setClient(id);
@@ -67,7 +47,7 @@ export function HistoricalStockPackage({ clients, onDelivered }: { clients: OpsR
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || addingClient || services.length < 2) return;
+    if (busy || addingClient || !clientId || services.length < 2) return;
     const items = services.map(({ key: _key, stockId, expires, ...service }) => ({
       ...service, stockId: stockId || undefined,
       expires: expires || expiresAfterMonths(delivered, service.months),
@@ -90,21 +70,8 @@ export function HistoricalStockPackage({ clients, onDelivered }: { clients: OpsR
     <h3 className="text-base font-bold">Registrar paquete ya entregado</h3>
     <form id="historical-package" className="grid gap-2.5" autoComplete="off" onSubmit={submit}>
       <Input className="rounded-full" aria-label="Nombre del paquete" placeholder="Nombre del paquete" required minLength={2} maxLength={140} value={name} onChange={event => setName(event.target.value)} />
-      <div className="grid grid-cols-[minmax(0,7fr)_minmax(0,3fr)] items-center gap-2">
-        <select className="rounded-full" required aria-label="Seleccionar cliente" value={clientId} onChange={event => selectClient(event.target.value)}>
-          <option value="">Seleccionar cliente</option>
-          {allClients.map(client => <option key={client.id} value={client.id}>{client.title} · {phoneNumber(client.data.whatsapp || "").slice(-10)}</option>)}
-        </select>
-        <Button className="h-auto min-h-11 flex-col gap-0.5 whitespace-normal px-1.5 py-1 text-center text-xs leading-tight" type="button" variant="secondary" aria-expanded={addingClient} onClick={() => setAddingClient(value => !value)}>
-          <UserPlus className="size-4 text-primary" />Agregar cliente
-        </Button>
-      </div>
-      {addingClient && <div className="grid grid-cols-2 gap-2 rounded-xl bg-secondary p-2">
-        <Input form="historical-client" name="name" aria-label="Nombre completo" placeholder="Nombre completo" required maxLength={160} />
-        <Input form="historical-client" name="phone" aria-label="WhatsApp" placeholder="WhatsApp" required type="tel" maxLength={25} />
-        <Input form="historical-client" name="email" aria-label="Correo electrónico" placeholder="Correo electrónico" type="email" />
-        <Button form="historical-client" disabled={busy}>Guardar cliente</Button>
-      </div>}
+      <ClientPicker clients={clients.map(opsClient)} value={clientId} disabled={busy} onQuickOpen={setAddingClient}
+        onChange={client => selectClient(client?.id || "")} />
       <div className="grid grid-cols-2 gap-2 border-b pb-2">
         <label className="grid min-w-0 gap-1 text-xs">Precio total<Input className="min-w-0 rounded-full" type="number" min="0" max="1000000" step="0.01" placeholder="$0.00" required value={sale} onChange={event => setSale(event.target.value)} /></label>
         <label className="grid min-w-0 gap-1 text-xs">Fecha de entrega<Input className="min-w-0 rounded-full px-2" type="date" required max={businessToday()} value={delivered} onChange={event => setDelivered(event.target.value)} /></label>
@@ -153,9 +120,8 @@ export function HistoricalStockPackage({ clients, onDelivered }: { clients: OpsR
         </details>;
       })}
       <Button variant="secondary" type="button" disabled={services.length >= 20 || busy} onClick={() => setServices(previous => [...previous, newService()])}><Plus className="size-4 text-primary" />Agregar plataforma</Button>
-      <Button disabled={busy || addingClient || services.length < 2}>{busy && !addingClient ? "Registrando…" : "Registrar paquete"}</Button>
+      <Button disabled={busy || addingClient || !clientId || services.length < 2}>{busy ? "Registrando…" : "Registrar paquete"}</Button>
     </form>
-    {addingClient && <form id="historical-client" onSubmit={saveClient} />}
     {message && <p role="status" className="text-sm">{message}</p>}
   </section>;
 }

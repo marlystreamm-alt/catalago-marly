@@ -33,6 +33,29 @@ export const opsGet = createServerFn({ method: "POST" })
     const { portalHash, ...safe } = r.data;
     return { ...r, data: safe };
   });
+export const opsQuickClient = createServerFn({ method: "POST" })
+  .validator((value: unknown) => auth.extend({
+    name: z.string().trim().min(2).max(160), whatsapp: z.string().trim().min(1).max(25),
+  }).parse(value))
+  .handler(async ({ data }) => {
+    const operations = await gate(data.code);
+    const { normalizedClientPhone, rememberOrderClient } = await import("@/lib/customer/remember-client.server");
+    const phone = normalizedClientPhone(data.whatsapp);
+    if (!phone) throw new Error("Escribe un WhatsApp válido con lada.");
+    if (!validFullName(data.name)) throw new Error("Escribe nombre completo y apellido.");
+    const match = (await operations.readRecords("clients")).filter(record =>
+      (!record.data.shopId || record.data.shopId === "main") && normalizedClientPhone(record.data.whatsapp || "") === phone);
+    if (match.length > 1 || match[0]?.status === "inactive") {
+      throw new Error("Este WhatsApp ya está registrado. Revisa la ficha en Clientes.");
+    }
+    if (match[0]) return match[0];
+    const id = await rememberOrderClient(data.name, phone);
+    if (!id) throw new Error("No se pudo guardar el cliente.");
+    const record = await operations.readRecord(id);
+    if (record.status !== "active") throw new Error("El cliente no está activo.");
+    return record;
+  });
+
 export const opsSave = createServerFn({ method: "POST" })
   .validator((v: unknown) =>
     auth

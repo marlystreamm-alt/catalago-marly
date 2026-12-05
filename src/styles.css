@@ -782,3 +782,66 @@ body.ma2-appearance-active[style*="--ma2-solid-bg"] :is([role="dialog"], [role="
   --card: var(--ma2-solid-card, #ffffff);
   --foreground: var(--ma2-solid-text, #242237);
 }
+
+/* Superficies MA²: la paleta de Apariencia conserva el control de los colores. */
+.seller-app.ma2-admin-panel {
+  --ma2-control-lavender: color-mix(in srgb, var(--ma2-wash-two, #ece1fa) 52%, var(--card));
+  --ma2-slot-aqua: color-mix(in srgb, var(--ma2-wash-one, #cbf3f7) 75%, var(--card));
+  --ma2-icon-violet: color-mix(in srgb, var(--ma2-wash-two, #ece1fa) 38%, #591aa0);
+  background: var(--ma2-solid-bg, var(--ma2-wash-one, #cbf3f7));
+}
+.dark .seller-app.ma2-admin-panel {
+  --ma2-icon-violet: color-mix(in srgb, var(--ma2-wash-two, #ece1fa) 82%, white);
+  background: color-mix(in srgb, var(--ma2-solid-bg, var(--ma2-wash-one, #cbf3f7)) 18%, var(--background));
+}
+.seller-app.ma2-admin-panel :is(.seller-card, .seller-metric) { background: var(--card); }
+.seller-app.ma2-admin-panel :is(.seller-card, .seller-metric)::before { content: none; }
+.seller-app.ma2-admin-panel .seller-disclosure { background-color: var(--card); }
+.seller-app.ma2-admin-panel button[data-variant="outline"],
+.seller-app.ma2-admin-panel button[data-variant="secondary"],
+body.ma2-admin-surfaces [role="dialog"] button[data-variant="outline"],
+body.ma2-admin-surfaces [role="dialog"] button[data-variant="secondary"] {
+  background-color: color-mix(in srgb, var(--ma2-wash-two, #ece1fa) 52%, var(--card));
+}
+.seller-app.ma2-admin-panel :is(button[data-variant="outline"], button[data-variant="secondary"]) svg,
+body.ma2-admin-surfaces [role="dialog"] :is(button[data-variant="outline"], button[data-variant="secondary"]) svg,
+body.ma2-admin-surfaces [role="dialog"] .ma2-stock-action-grid svg {
+  color: var(--ma2-icon-violet, color-mix(in srgb, var(--ma2-wash-two, #ece1fa) 38%, #591aa0));
+}
+body.ma2-admin-surfaces [role="dialog"] .ma2-stock-actions {
+  background: color-mix(in srgb, var(--ma2-wash-one, #cbf3f7) 58%, var(--card));
+}
+body.ma2-admin-surfaces [role="dialog"] .ma2-stock-cost {
+  background: color-mix(in srgb, var(--ma2-wash-one, #cbf3f7) 74%, var(--card));
+}
+body.ma2-admin-surfaces [role="dialog"] .ma2-stock-price {
+  background: color-mix(in srgb, var(--ma2-wash-two, #ece1fa) 74%, var(--card));
+}
+.ma2-account-address { min-width: 0; overflow-wrap: anywhere; word-break: normal; }
+.ma2-profile-tag {
+  border-radius: .5rem;
+  background: color-mix(in srgb, var(--ma2-wash-two, #ece1fa) 72%, var(--card));
+  color: var(--foreground);
+  padding: .15rem .45rem;
+  font-size: .75rem;
+  font-weight: 600;
+}
+.ma2-profile-slot {
+  display: inline-grid;
+  width: 1.45rem;
+  height: 1.45rem;
+  place-items: center;
+  border-radius: .4rem;
+}
+.ma2-profile-slot-assigned {
+  background: color-mix(in srgb, var(--ma2-wash-two, #ece1fa) 70%, #a274d6);
+  color: #54278b;
+}
+.ma2-profile-slot-available { background: var(--ma2-slot-aqua, #cbf3f7); color: #135b66; }
+.ma2-profile-slot-recovery { background: #fff0cd; color: #794a00; }
+.ma2-profile-slot-blocked { background: var(--muted); color: var(--muted-foreground); }
+.ma2-client-quick-add {
+  background: color-mix(in srgb, var(--ma2-wash-one, #cbf3f7) 48%, var(--card));
+}
+.ma2-client-picker .ma2-client-picker-input { height: 2.5rem; padding-block: 0; line-height: 1.25; }
+.seller-app select.ma2-inline-select { height: 2.5rem; padding: 0 .5rem; line-height: 1.25; font-size: 1rem; }

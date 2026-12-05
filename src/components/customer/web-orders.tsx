@@ -1,3 +1,5 @@
+import { ClientPicker, opsClient } from "@/components/workspace/client-picker";
+import type { OpsRecord } from "@/lib/workspace/model";
 import { RequestAttachments } from "./request-attachments";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -17,10 +19,11 @@ const err = (e: unknown) => e instanceof Error ? e.message : "Ocurrió un error"
 
 export type WebOrderRow = { flow?:"request"|"manual"|"stock"; id:string; createdAt:string; platform?:string; client:string; whatsapp:string; amount:number; expiresOn?:string|null; credentials?: ReactNode; search:string; content:ReactNode };
 export type PendingCombo = { id: string; title: string; total: number; whatsapp: string };
-export function WebOrders({ onOpenOrder, onOpenCombo, onRequestOnly=false,stage="all", renderRows }: { onOpenOrder: (id: string, delivered?: boolean, processing?: boolean) => void; onOpenCombo?: (order: PendingCombo) => void; onRequestOnly?:boolean;stage?:"all"|"orders"|"deliveries"; renderRows?:(rows:WebOrderRow[],refresh:()=>Promise<void>,error:string)=>ReactNode }) {
+export function WebOrders({ onOpenOrder, onOpenCombo, clients, onRequestOnly=false,stage="all", renderRows }: { onOpenOrder: (id: string, delivered?: boolean, processing?: boolean) => void; onOpenCombo?: (order: PendingCombo) => void; clients?: OpsRecord[]; onRequestOnly?:boolean;stage?:"all"|"orders"|"deliveries"; renderRows?:(rows:WebOrderRow[],refresh:()=>Promise<void>,error:string)=>ReactNode }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof webOrderList>> | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [tab, setTab] = useState<"paid" | "requests">(stage==="orders"||onRequestOnly?"requests":"paid");
+  const [selectedClient, setSelectedClient] = useState("");
   const [editing, setEditing] = useState(""), [name, setName] = useState(""), [phone, setPhone] = useState("");
   const code = getSavedCode();
   const requests=data?.requests.filter(r=>stage==="orders"?r.status==="nuevo"&&!r.linkedId:stage==="deliveries"?false:isOnRequestOrder(r)===onRequestOnly) || [];
@@ -61,7 +64,11 @@ export function WebOrders({ onOpenOrder, onOpenCombo, onRequestOnly=false,stage=
         <p className="text-xs text-muted-foreground">Tienda web · {o.catalogName} · {format(o.createdAt)} · {money(o.total)}</p><p className="text-xs whitespace-pre-wrap break-words">{o.message}</p>
         {o.catalogId === "store-ma2" && <RequestAttachments key={o.id} id={o.id}/>}
         {o.linkedId ? <Button size="sm" onClick={() => onOpenOrder(o.linkedId!)}>Abrir entrega</Button> : o.status === "nuevo" && grouped && onOpenCombo ? <Button size="sm" variant="outline" onClick={() => onOpenCombo({ id: o.id, title: o.serviceName, total: o.total, whatsapp })}>Preparar combo</Button> : o.status === "nuevo" ? <>
-          {editing === o.id ? <div className="space-y-2"><label className="text-xs font-semibold">Comprador</label><Input value={name} onChange={e => setName(e.target.value)} placeholder="Nombre del comprador"/><Input value={phone} onChange={e => setPhone(e.target.value)} placeholder="WhatsApp del comprador" inputMode="tel"/><Button size="sm" disabled={busy || !name.trim() || (!isOnRequestOrder(o) && !phone.trim())} onClick={() => { if (!o.paidWithBalance && !confirm(`¿Confirmas que verificaste el pago de ${money(o.total)}? ${isOnRequestOrder(o) ? "Se preparará el encargo sin tomar del inventario." : "Se asignará una cuenta si hay una coincidencia segura."}`)) return; void run(async () => { const r = await webPrepareCatalog({ data: { code, id: o.id, name, whatsapp: phone, confirmedPayment: true, protected: true } }); toast.success(r.delivered ? "Pedido entregado" : r.automatic ? "Entrega preparada" : r.onRequest ? "Encargo guardado; registra la entrega cuando esté lista" : "Pedido guardado; selecciona la cuenta adecuada"); onOpenOrder(r.id, r.delivered, r.automatic); }); }}>{o.paidWithBalance ? "Preparar entrega" : "Confirmar pago y preparar entrega"}</Button><Button size="sm" variant="ghost" onClick={() => setEditing("")}>Cancelar</Button></div> : <Button size="sm" variant="outline" onClick={() => { setEditing(o.id); setName(client); setPhone(whatsapp); }}>Preparar entrega</Button>}
+          {editing === o.id ? <div className="space-y-2"><label className="text-xs font-semibold">Comprador</label>{clients && <ClientPicker clients={clients.map(opsClient)} value={selectedClient} disabled={busy || o.paidWithBalance} onChange={client => {
+            setSelectedClient(client?.id || "");
+            setName(client?.name || "");
+            setPhone(client?.whatsapp || "");
+          }} />}<Input value={name} onChange={e => setName(e.target.value)} placeholder="Nombre del comprador"/><Input value={phone} onChange={e => setPhone(e.target.value)} placeholder="WhatsApp del comprador" inputMode="tel"/><Button size="sm" disabled={busy || !name.trim() || (!isOnRequestOrder(o) && !phone.trim())} onClick={() => { if (!o.paidWithBalance && !confirm(`¿Confirmas que verificaste el pago de ${money(o.total)}? ${isOnRequestOrder(o) ? "Se preparará el encargo sin tomar del inventario." : "Se asignará una cuenta si hay una coincidencia segura."}`)) return; void run(async () => { const r = await webPrepareCatalog({ data: { code, id: o.id, name, whatsapp: phone, confirmedPayment: true, protected: true } }); toast.success(r.delivered ? "Pedido entregado" : r.automatic ? "Entrega preparada" : r.onRequest ? "Encargo guardado; registra la entrega cuando esté lista" : "Pedido guardado; selecciona la cuenta adecuada"); onOpenOrder(r.id, r.delivered, r.automatic); }); }}>{o.paidWithBalance ? "Preparar entrega" : "Confirmar pago y preparar entrega"}</Button><Button size="sm" variant="ghost" onClick={() => setEditing("")}>Cancelar</Button></div> : <Button size="sm" variant="outline" onClick={() => { setEditing(o.id); setSelectedClient(""); setName(client); setPhone(whatsapp); }}>Preparar entrega</Button>}
         </> : null}
       </article>};
   });
