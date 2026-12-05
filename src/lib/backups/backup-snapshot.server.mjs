@@ -61,8 +61,9 @@ export const BACKUP_TABLES = Object.freeze([
   "subscription_renewals",
   "system_activity",
 ]);
-export async function readSnapshot(db) {
-  const { data, error } = await db.rpc("ma2_backup_snapshot_v3");
+export async function readSnapshot(db, alternate = false) {
+  const rpc = alternate ? "ma2_backup_snapshot_alternate_v1" : "ma2_backup_snapshot_v3";
+  const { data, error } = await db.rpc(rpc);
   if (error || !data || typeof data !== "object" || Array.isArray(data))
     throw new Error("Snapshot unavailable");
   const keys = Object.keys(data).sort();

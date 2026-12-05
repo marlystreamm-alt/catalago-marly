@@ -1,10 +1,17 @@
+import { scheduledBackup } from "../../src/lib/backups/backup-cycle.server.mjs";
 import { recordBackupOutcome } from "../../src/lib/backups/backup-health.server.mjs";
 import { backupConfig } from "../../src/lib/backups/backup-transport.server.mjs";
 import { sendMultipartBackup } from "../../src/lib/backups/backup-multipart.server.mjs";
 import { readSnapshot } from "../../src/lib/backups/backup-snapshot.server.mjs";
 import { supabaseAdmin } from "../../src/integrations/supabase/client.server.ts";
 
-export default async function (_request, context) {
+export default async function (request, context) {
+  const now = new Date();
+  if (request && process.env.MA2_BACKUP_MODE === "live" && now.getUTCHours() === 9 &&
+      now.getUTCMinutes() < 15) {
+    return scheduledBackup("principal", context, supabaseAdmin);
+  }
+  // The Netlify Run now control remains available outside the daily window.
   // Production only; absent mode disables all operations.
   const mode = process.env.MA2_BACKUP_MODE;
   const isProduction = context?.deploy?.context === "production";
@@ -61,13 +68,6 @@ export default async function (_request, context) {
       await recordBackupOutcome(supabaseAdmin, "failed", JSON.stringify({ stage, code }));
     } catch {
       console.warn("martgor_backup_status_unavailable");
-    }
-    try {
-      const { notifyBackupFailure } = await import("../../src/lib/notify/notify.server.ts");
-      const result = await notifyBackupFailure();
-      console.info("martgor_backup_phone_notice", result);
-    } catch {
-      console.warn("martgor_backup_phone_notice_unavailable");
     }
     return Response.json({ ok: false, error: "Backup failed", stage, code }, { status: 500 });
   }

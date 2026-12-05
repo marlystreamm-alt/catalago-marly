@@ -36,7 +36,8 @@ export const adminDashboard = createServerFn({ method: 'POST' })
     const backupResult = await db.from('notification_log').select('created_at,status')
       .eq('channel','martgor_backup').eq('kind','daily_backup').order('created_at',{ascending:false}).limit(1).maybeSingle();
     const backup = backupResult.error ? { status: 'unavailable' as const, lastAttempt: null } :
-      backupResult.data ? { status: backupResult.data.status === 'completed' ? 'completed' as const : 'failed' as const,
+      backupResult.data ? { status: backupResult.data.status === 'completed' ? 'completed' as const :
+          backupResult.data.status === 'recovering' ? 'recovering' as const : 'failed' as const,
         lastAttempt: String(backupResult.data.created_at) } : { status: 'unknown' as const, lastAttempt: null };
     return { ...stock, pending: orders.count ?? 0, backup, updatedAt: new Date().toISOString() };
   });

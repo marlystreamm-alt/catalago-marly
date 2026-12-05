@@ -28,7 +28,8 @@ export function SellerHome({
   const backup = backupStatus?.status === "failed" ? { label: "Falló", dot: "bg-red-500" }
     : backupStatus?.status === "completed" && fresh ? { label: "Completo", dot: "bg-emerald-500" }
       : { label: backupStatus?.status === "unavailable" ? "Sin conexión" :
-          backupStatus?.status === "completed" ? "Sin confirmación reciente" : "Por confirmar", dot: "bg-amber-500" };
+          backupStatus?.status === "completed" ? "Sin confirmación reciente" :
+          backupStatus?.status === "recovering" ? "Recuperación en curso" : "Por confirmar", dot: "bg-amber-500" };
   const indicators = ([
     ["orders", "Pedidos pendientes", pending],
     ["expiry", "Renovaciones hoy", stock?.renewToday],
