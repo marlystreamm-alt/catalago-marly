@@ -252,36 +252,17 @@ const baseSeeds = (): Seed[] => [
   ),
 ];
 
-const ratio: Record<CatalogId, number> = {
-  clientes: 1,
-  cyberdoc: 0.8,
-  revendedores: 1,
-};
-
-function catalogPrice(id: CatalogId, seed: Seed): number {
-  if (id !== "revendedores") return roundPrice(seed.price * (ratio[id] ?? 1));
-  if (seed.categoryId === "streaming") return Math.max(0, seed.price - 20);
-  if (seed.categoryId === "ia") {
-    if (seed.name.startsWith("Gemini")) return 90;
-    const canva: Record<number, number> = { 45: 22, 100: 77, 180: 157, 250: 227, 390: 367 };
-    return canva[seed.price] ?? seed.price;
-  }
-  return seed.price;
-}
-
 const meta: Record<CatalogId, { name: string; subtitle: string }> = {
   clientes: { name: "Mis Clientes", subtitle: "Catálogo de servicios" },
   cyberdoc: { name: "Cyberdoc", subtitle: "Catálogo de proveedor" },
   revendedores: { name: "Revendedores", subtitle: "Precios para revendedores" },
 };
 
-const roundPrice = (n: number) => Math.max(5, Math.round(n / 5) * 5);
-
 function buildCatalog(id: CatalogId): Catalog {
-  const services: Service[] = baseSeeds().map((seed, i) => ({
+  const services: Service[] = (id === "clientes" ? baseSeeds() : []).map((seed, i) => ({
     ...seed,
     id: `${id}-${i + 1}`,
-    price: catalogPrice(id, seed),
+    price: Math.max(5, Math.round(seed.price / 5) * 5),
     sectionId: seed.categoryId === "streaming" ? (seed.subsectionId ?? "perfiles") : seed.categoryId === "ia" ? "ia-creatividad" : "tramites",
     active: true,
     favorite: false,
