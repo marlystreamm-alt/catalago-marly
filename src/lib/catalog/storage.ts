@@ -53,7 +53,7 @@ export function normalizeState(raw: unknown): AppState {
     // Los catálogos base se conservan aunque vengan vacíos; los creados por el
     // administrador se aceptan aunque todavía no tengan servicios.
     if (!c) continue;
-    if (base && (!Array.isArray(c.services) || c.services.length === 0)) continue;
+    if (base && !Array.isArray(c.services)) continue;
     result.catalogs[id] = {
       id,
       name: typeof c.name === "string" && c.name.trim() ? c.name : (base?.name ?? id),

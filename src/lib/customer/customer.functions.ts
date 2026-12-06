@@ -170,7 +170,10 @@ async function readCustomerDashboard(ctx: Awaited<ReturnType<typeof import("./cu
     priceTier: !ctx.shop.id && ctx.account.price_tier === "reseller" ? "reseller" as const : "retail" as const,
     mustChange: Boolean(ctx.account.must_change),
     ...s.totals(entries),
-    entries: entries.slice(0, 100),
+    entries: entries.slice(0, 100).map(({ id, amount_cents, kind, created_at }) => ({
+      id, amount_cents, kind, created_at,
+      note: ({ purchase: "Compra", recharge: "Recarga", credit: "Crédito", repayment: "Abono", payment: "Pago", refund: "Reembolso" } as Record<string, string>)[kind] || "Movimiento de saldo",
+    })),
     webOrders,
     orders: orders.data as {
       id: string;
@@ -335,16 +338,19 @@ export const customerDelivery = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const ctx = await (await server()).customerContext(data.slug),
       s = await ops();
-    const { data: o, error } = await s
-      .opsDB()
-      .from("ma2_customer_orders")
-      .select("id,title,detail,expires_on,created_at")
-      .eq("id", data.orderId)
-      .eq("client_id", ctx.client.id)
-      .maybeSingle();
+    if (ctx.account.must_change) throw new Error("Entrega no disponible");
+    const db = s.opsDB();
+    const order = db.from("ma2_customer_orders").select("id,title,detail,expires_on,created_at")
+      .eq("id", data.orderId).eq("client_id", ctx.client.id);
+    const { data: o, error } = await (ctx.shop.id ? order.eq("business_id", ctx.shop.id) : order.is("business_id", null)).maybeSingle();
     if (error || !o) throw new Error("Entrega no disponible");
-    if (o.expires_on && o.expires_on < (await import("@/lib/stock/duration")).businessToday())
-      throw new Error("La entrega venció. Contacta a soporte para renovar");
+    const today = (await import("@/lib/stock/duration")).businessToday();
+    if (o.expires_on && o.expires_on < today) throw new Error("La entrega venció. Contacta a soporte para renovar");
+    const active = db.from("stock_items").select("id,expires_on")
+      .eq("related_order_id", o.id).in("status", ["assigned", "expiring"]).gte("expires_on", today);
+    const assigned = await (ctx.shop.id ? active.eq("business_id", ctx.shop.id) : active.is("business_id", null)).maybeSingle();
+    if (assigned.error || !assigned.data)
+      throw new Error("La entrega ya no está asignada o vigente.");
     const cryptoLib = await import("@/lib/deliveries/deliveries.server"),
       secret = await cryptoLib.decryptPayload<{ password: string }>(o.detail.password_cipher);
     const guides: { title: string; image: string }[] = [];
@@ -406,6 +412,7 @@ export const customerDocument = createServerFn({ method: "POST" })
       s = await ops(),
       r = await s.readRecord(data.documentId);
     if (
+      ctx.account.must_change ||
       r.module !== "documents" ||
       r.status !== "active" ||
       r.data.clientId !== ctx.client.id ||

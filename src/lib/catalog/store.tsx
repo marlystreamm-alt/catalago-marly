@@ -33,8 +33,9 @@ import {
 } from "./client-access";
 import { DEFAULT_PREFS, loadPrefs, savePrefs, type CatalogPrefs, type PrefsMap } from "./prefs";
 import { createEmptyCatalog, createSeedState } from "./seed";
-import { loadState, normalizeState, saveState } from "./storage";
+import { clearState, normalizeState } from "./storage";
 import { catalogSyncLoad, catalogSyncSave } from "./sync.functions";
+import { publicCatalogState } from "./public-state";
 import { clearCode, getSavedCode, saveCode } from "@/lib/notify/client";
 import { catalogPriceVariant } from "@/lib/customer/pricing";
 
@@ -188,7 +189,7 @@ interface StoreValue {
 const StoreContext = createContext<StoreValue | null>(null);
 
 export function CatalogProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<AppState>(() => createSeedState());
+  const [state, setState] = useState<AppState>(() => publicCatalogState(createSeedState(), "retail"));
   const [hydrated, setHydrated] = useState(false);
   const [catalogId, setCatalogIdRaw] = useState<CatalogId>("clientes");
   const [isAdmin, setIsAdmin] = useState(false);
@@ -202,42 +203,31 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    const local = loadState();
     setPrefsMap(loadPrefs());
     setClients(loadClients());
     const remembered = getRememberedAdminSession();
-    const accessReady = remembered
-      ? adminSessionValidate({ data: { token: remembered } })
-        .then((session) => {
-          if (cancelled) return;
-          if (!session.valid) {
-            rememberAdminSession("");
-            clearCode();
-            return;
-          }
+    void (async () => {
+      try {
+        const session = remembered
+          ? await adminSessionValidate({ data: { token: remembered } }).catch(() => null)
+          : null;
+        const token = session?.valid && !session.mustChangePassword ? remembered : undefined;
+        if (remembered && session && !session.valid) {
+          rememberAdminSession("");
+          clearCode();
+        }
+        const remote = await catalogSyncLoad({ data: { token } });
+        if (cancelled) return;
+        clearState();
+        setState(remote.state);
+        if (session?.valid) {
           setAdminToken(remembered);
           setIsAdmin(true);
           setMustChangePassword(session.mustChangePassword);
-        })
-        .catch(() => {
-          if (cancelled) return;
-          toast.error("No se pudo comprobar tu sesión. Recarga cuando vuelva la conexión.");
-        })
-      : Promise.resolve();
-    void (async () => {
-      try {
-        const remote = await catalogSyncLoad();
-        if (cancelled) return;
-        // Supabase manda cuando ya existe un estado compartido. Si todavía no existe,
-        // se conserva el estado local del administrador para subirlo sin perder cambios.
-        setState(remote.state ? normalizeState(remote.state) : local);
-      } catch (error) {
-        console.error("No se pudo cargar el catálogo compartido:", error);
-        if (!cancelled) setState(local);
+        }
+      } catch {
+        if (!cancelled) toast.error("No se pudo cargar el catálogo compartido.");
       } finally {
-        // A fast catalogue request must not render the customer login while the
-        // remembered administrator session is still being verified.
-        await accessReady;
         if (!cancelled) setHydrated(true);
       }
     })();
@@ -252,15 +242,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   }, [prefsMap, hydrated]);
 
   useEffect(() => {
-    if (!hydrated) return;
-    const result = saveState(state);
-    if (!result.ok && result.error) {
-      toast.error("No se pudo guardar en este dispositivo");
-    }
-  }, [state, hydrated]);
-
-  useEffect(() => {
-    if (!hydrated || !isAdmin) return;
+    if (!hydrated || !isAdmin || mustChangePassword) return;
     const timer = window.setTimeout(() => {
       const code = getSavedCode();
       syncQueue.current = syncQueue.current
@@ -280,7 +262,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
         });
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [state, hydrated, isAdmin]);
+  }, [state, hydrated, isAdmin, mustChangePassword]);
 
   const allCatalogIds = useMemo(() => Object.keys(state.catalogs), [state]);
 
@@ -537,6 +519,8 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
           const result = await adminSessionLogin({
             data: { code: password, actorName: "Marla" },
           });
+          const remote = result.mustChangePassword ? null : await catalogSyncLoad({ data: { token: result.token } });
+          if (remote) setState(remote.state);
           clearFailedAttempts();
           saveCode(password);
           setAdminToken(result.token);
@@ -567,6 +551,8 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
           await adminSessionChangePassword({
             data: { token, currentCode: current, newCode: next },
           });
+          const remote = await catalogSyncLoad({ data: { token } });
+          setState(remote.state);
           saveCode(next);
           setMustChangePassword(false);
           mutate(
@@ -591,6 +577,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
         setIsAdmin(false);
         setMustChangePassword(false);
         rememberAdminSession("");
+        setState(publicCatalogState(createSeedState(), "retail"));
         toast.success("Contraseña restablecida, inicia sesión de nuevo");
         return result;
       },
@@ -609,6 +596,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
         setIsAdmin(false);
         setMustChangePassword(false);
         rememberAdminSession("");
+        setState(publicCatalogState(createSeedState(), "retail"));
         toast.success("Contraseña restablecida. Inicia sesión con la nueva contraseña.");
         return result;
       },
@@ -619,6 +607,8 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
         setMustChangePassword(false);
         rememberAdminSession("");
         clearCode();
+        setState(publicCatalogState(createSeedState(), "retail"));
+        void catalogSyncLoad({ data: {} }).then(remote => setState(remote.state)).catch(() => undefined);
         if (token) void adminSessionLogout({ data: { token } }).catch(() => undefined);
         toast.success("Sesión cerrada. Las herramientas privadas quedaron ocultas.");
       },
