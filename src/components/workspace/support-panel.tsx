@@ -67,7 +67,7 @@ const code = () => getSavedCode();
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : "No se pudo completar la operación.";
 
-export function ReportAccountButton({ stockId, clientId, provider, compact }: Target & { compact?: boolean }) {
+export function ReportAccountButton({ stockId, clientId, provider, compact, replacement }: Target & { compact?: boolean }) {
   const control = useContext(ReportContext);
   if (!control || (!stockId && !clientId && !provider)) return null;
   return (
@@ -75,10 +75,10 @@ export function ReportAccountButton({ stockId, clientId, provider, compact }: Ta
       type="button"
       size="sm"
       variant="outline"
-      onClick={() => control.report({ stockId, clientId, provider })}
+      onClick={() => control.report({ stockId, clientId, provider, replacement })}
     >
-      <Flag className="size-4" />
-      {compact ? "Reportar" : "Reportar cuenta"}
+      {replacement ? <RotateCw className="size-4" /> : <Flag className="size-4" />}
+      {replacement ? "Reemplazar" : compact ? "Reportar" : "Reportar cuenta"}
     </Button>
   );
 }
@@ -167,7 +167,7 @@ function ReportDialog({
         <DialogHeader>
           <DialogTitle>{target.replacement ? "Registrar reemplazo" : "Reportar cuenta"}</DialogTitle>
           <DialogDescription>
-            {target.replacement ? "Selecciona la entrega original y guarda el motivo para continuar con el reemplazo."
+            {target.replacement ? "Indica el motivo para continuar con el reemplazo de esta entrega."
               : "La cuenta se bloqueará para nuevas ventas. El reporte y sus evidencias son internos."}
           </DialogDescription>
         </DialogHeader>
@@ -221,7 +221,7 @@ function ReportDialog({
               }
             }}
           >
-            <label className="seller-field">
+            <label className="seller-field" hidden={Boolean(target.stockId && options.length === 1)}>
               {target.replacement ? "Venta o entrega original" : "Cuenta"}
               <select
                 required
