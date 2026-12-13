@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { comboAssign, comboStockLoad } from "@/lib/stock/combo.functions";
+import { comboAssign, comboCopyCredentials, comboStockLoad } from "@/lib/stock/combo.functions";
 import { getSavedCode } from "@/lib/notify/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,10 +29,9 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [client, setClient] = useState("");
-  const [chosenClientEmail, setChosenClientEmail] = useState<string | undefined>();
   const [title, setTitle] = useState(pendingOrder?.title.slice(0,140) || "");
-  const [protect, setProtect] = useState(true);
-  const [result, setResult] = useState<{ text: string; url: string } | null>(null);
+  const [protect, setProtect] = useState(false);
+  const [result, setResult] = useState<{ id: string; text: string; url: string } | null>(null);
   const decidedOrderClient = useRef<string | undefined>(undefined);
   const request = useRef<{ key: string; id: string } | null>(null);
 
@@ -73,7 +72,6 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
     if (matches.length === 1) {
       decidedOrderClient.current = pendingOrder.id;
       setClient(matches[0].id);
-      setChosenClientEmail(matches[0].data.email || "");
     }
   }, [pendingOrder, records]);
 
@@ -92,7 +90,7 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
       setError("El total de las cuentas debe coincidir con el importe del pedido.");
       return;
     }
-    if (!confirm(`¿Asignar ${chosen.length} cuentas al cliente por ${money(total)}?`)) return;
+    if (!confirm(`¿Confirmar entrega de ${chosen.length} cuentas por ${money(total)}?`)) return;
     const items = chosen.map(row => ({ id: row.id, version: row.version, ...selection[row.id] }));
     const key = JSON.stringify([client, title, protect, items.map(({ id, price, gift }) => [id, price, gift])]);
     if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() };
@@ -197,21 +195,22 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
         <ClientPicker clients={clients.map(opsClient)} value={client} disabled={busy} onChange={selected => {
           decidedOrderClient.current = pendingOrder?.id;
           setClient(selected?.id || "");
-          setChosenClientEmail(selected?.email || (selected ? "" : undefined));
         }} />
-        {chosenClientEmail === "" && <p className="text-xs text-muted-foreground">Para entregar este combo, completa el correo del cliente en su ficha de Clientes.</p>}
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={protect} disabled={busy} onChange={event => setProtect(event.target.checked)} />
-          Entrega con documento protegido
-        </label>
+        <details className="text-sm"><summary className="cursor-pointer">Más opciones</summary><label className="flex items-center gap-2"><input type="checkbox" checked={protect} disabled={busy} onChange={event => setProtect(event.target.checked)} /> Entrega con documento protegido</label></details>
         <Button type="submit" disabled={busy || loading || chosen.length < 2 || chosen.length > 20 || !client || title.trim().length < 2}>
-          {busy ? "Asignando…" : "Asignar combo al cliente"}
+          {busy ? "Guardando…" : "Confirmar entrega"}
         </Button>
       </form>
       {result && <div className="space-y-2 rounded-xl border p-3">
         <strong>Entrega registrada</strong>
-        <p>El cliente podrá consultar el combo en sus compras.</p>
-        <Button onClick={() => void copyText(result.text)}>Copiar entrega</Button>
+        <Button type="button" onClick={async () => {
+          try {
+            const text = await comboCopyCredentials({data:{code:getSavedCode(),id:result.id}});
+            if (!text) throw new Error("No hay credenciales disponibles");
+            await copyText(text);
+            toast.success("Credenciales copiadas");
+          } catch (cause) { toast.error(cause instanceof Error ? cause.message : "No se pudieron copiar las credenciales"); }
+        }}>Copiar credenciales</Button>
         {onDelivered && <Button variant="outline" onClick={onDelivered}>Ir a Entregas</Button>}
       </div>}
       </div>
