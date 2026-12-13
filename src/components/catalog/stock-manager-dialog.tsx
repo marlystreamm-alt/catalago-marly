@@ -45,7 +45,6 @@ import {
   Loader2,
   MessageCircle,
   PackageCheck,
-  ShoppingCart,
   Pencil,
   Plus,
   RefreshCw,
@@ -209,7 +208,6 @@ export function StockManagerDialog({
   compact = false,
   onDelivered,
   onValidityChanged,
-  onReplacement,
   onShowClosed,
   ownerToken,
   ownerFeatures,
@@ -228,7 +226,6 @@ export function StockManagerDialog({
   compact?: boolean;
   onDelivered?: () => void;
   onValidityChanged?: () => void;
-  onReplacement?: () => void;
   onShowClosed?: () => void;
   ownerToken?: string;
   ownerFeatures?: FeatureMap;
@@ -663,11 +660,11 @@ export function StockManagerDialog({
 
   async function copyFullAccess(x: StockItem, whatsapp = false) {
     const body = [
-      `${x.platform}`,
-      x.username ? (isMicrosoftInvitation(x)?`🔗 Invitación: ${x.username}`:`✉️ Correo: ${x.username}`) : "",
-      x.password ? `🔑 Contraseña: ${x.password}` : "",
-      x.profileName ? `👤 Perfil: ${x.profileName}` : "",
-       x.profilePin ? `🔑 PIN: ${x.profilePin}` : "",
+      `📺 ${x.platform}`,
+      x.username ? (isMicrosoftInvitation(x)?`🔗: ${x.username}`:`✉️: ${x.username}`) : "",
+      x.password && !isMicrosoftInvitation(x) ? `🔑: ${x.password}` : "",
+      x.profileName ? `👤: ${x.profileName}` : "",
+      x.profilePin ? `🔢: ${x.profilePin}` : "",
     ].filter(Boolean).join("\n");
     const reference=whatsapp&&admin?await stockAdminClientReference({data:{code,id:x.id}}).catch(()=>""):"";
     await copyText(whatsapp ? `Hola ${x.clientName || ""}, aquí tienes tu acceso:\n\n${body}${x.expiresOn ? "\n📅 Vence: " + x.expiresOn : ""}`+transferReferenceMessage(reference) : body);
@@ -828,9 +825,7 @@ export function StockManagerDialog({
     if (!admin && protect && (accessPassword.length < 4 || accessPassword !== confirmPassword)) return toast.error("Revisa la contraseña de protección");
     const incomplete = !validFullName(deliverClient);
     if (incomplete && !confirm("Faltan datos del cliente (nombre completo). ¿Confirmas que deseas guardar la asignación con los datos disponibles?")) return;
-    if(admin){const price=Number(deliverSalePrice);if(!Number.isFinite(price)||price<0)return toast.error("Escribe un precio de venta válido.");if(!confirm(`¿Asignar esta cuenta por $${price.toFixed(2)}? El saldo de la tienda no se modificará.`))return;}
-    const whatsapp = admin ? window.open("", "_blank") : null;
-    if (whatsapp) whatsapp.opener = null;
+    if(admin){const price=Number(deliverSalePrice);if(!Number.isFinite(price)||price<0)return toast.error("Escribe un precio de venta válido.");if(!confirm(`¿Confirmar entrega por ${price.toFixed(2)}?`))return;}
     setBusy(true);
     try {
       const payload = {
@@ -843,25 +838,21 @@ export function StockManagerDialog({
         data: { code, ...payload, requestId: deliveryRequestId.current },
       });
       if ("completionError" in res && res.completionError) {
-        whatsapp?.close();
         toast.warning(String(res.completionError));
         return;
       }
       if (admin) {
         const text = [
           `📺 ${deliver.platform}`,
-          isMicrosoftInvitation(deliver) ? `🔗 ${deliver.username}` : `✉️ ${deliver.username}`,
-          isMicrosoftInvitation(deliver) ? "" : `🔑 ${deliver.password}`,
+          isMicrosoftInvitation(deliver) ? `🔗: ${deliver.username}` : `✉️: ${deliver.username}`,
+          isMicrosoftInvitation(deliver) ? "" : `🔑: ${deliver.password}`,
+          deliver.profileName && `👤: ${deliver.profileName}`,
+          deliver.profilePin && `🔢: ${deliver.profilePin}`,
         ].filter(Boolean).join("\n");
-        const url = `https://wa.me/${phoneNumber(res.whatsapp || deliverWhatsapp)}?text=${encodeURIComponent(text)}`;
-        if (whatsapp && !whatsapp.closed) whatsapp.location.replace(url);
-        else toast.info("Pedido guardado. Abre WhatsApp para preparar el mensaje.", {
-          action: { label: "Abrir WhatsApp", onClick: () => window.open(url, "_blank", "noopener,noreferrer") },
-        });
+        setDeliveryResult({link:"", text, phone:phoneNumber(res.whatsapp || deliverWhatsapp), item:deliver, password:"", ficha:""});
         setDeliver(null);
-        toast.success("Pedido guardado. Puedes crear el documento desde 📝.");
+        toast.success("Entrega registrada");
         await load();
-        onDelivered?.();
         return;
       }
       const link = `${window.location.origin}/e/${res.id}?t=${encodeURIComponent(res.token)}`;
@@ -875,7 +866,7 @@ export function StockManagerDialog({
       toast.success("Entrega registrada");
       setDeliver(null); setAccessPassword(""); setConfirmPassword(""); setDeliverSalePrice(""); setDeliveryAttachment(null); setProtect(true);
       await load();
-    } catch (e) { whatsapp?.close(); toast.error(err(e)); } finally { setBusy(false); }
+    } catch (e) { toast.error(err(e)); } finally { setBusy(false); }
   }
 
   const statusDot = (x: StockItem) => {
@@ -1499,16 +1490,6 @@ export function StockManagerDialog({
               <DialogHeader className={admin ? "pr-8 text-left" : undefined}>
                 <DialogTitle>Registrar entrega</DialogTitle><DialogDescription>Venta desde Stock</DialogDescription>
               </DialogHeader>
-              {admin && onReplacement && (
-                <div className="ma2-sale-band grid grid-cols-2 gap-1 rounded-xl p-1" role="group" aria-label="Tipo de entrega">
-                  <span className="flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-primary text-sm font-medium text-primary-foreground">
-                    <ShoppingCart className="size-4" aria-hidden="true" /> Venta
-                  </span>
-                  <Button type="button" size="sm" variant="ghost" onClick={() => { setDeliver(null); onReplacement(); }}>
-                    <RefreshCw className="size-4" aria-hidden="true" /> Reemplazo
-                  </Button>
-                </div>
-              )}
               <section className={admin ? "space-y-2 rounded-xl border p-2.5" : "seller-card space-y-2"}>
                 <div className="flex min-w-0 items-center gap-2">
                   <StockPlatformMark name={stockPlatform(deliver.platform).label} />
@@ -1619,11 +1600,11 @@ export function StockManagerDialog({
             {deliveryResult ? <div className="grid gap-2">
               {can("stock_view_password") ? <Button onClick={() => void copyFullAccess(deliveryResult.item)}><Copy className="mr-1 size-4" />Copiar credenciales</Button> : null}
               {can("stock_view_password") && deliveryResult.ficha ? <Button variant="outline" onClick={() => void copyValue("Ficha de entrega", deliveryResult.ficha)}>Copiar ficha de entrega</Button> : null}
-              <Button variant="outline" onClick={() => void copyValue("Mensaje con link", deliveryResult.text.includes(deliveryResult.link) ? deliveryResult.text : deliveryResult.text + "\n" + deliveryResult.link)}>Copiar mensaje con link</Button>
-              <Button variant="outline" onClick={() => void copyValue("Enlace de entrega", deliveryResult.link)}>🔗 Copiar enlace de entrega</Button>
+              {deliveryResult.link && <><Button variant="outline" onClick={() => void copyValue("Mensaje con link", deliveryResult.text.includes(deliveryResult.link) ? deliveryResult.text : deliveryResult.text + "\n" + deliveryResult.link)}>Copiar mensaje con link</Button>
+              <Button variant="outline" onClick={() => void copyValue("Enlace de entrega", deliveryResult.link)}>🔗 Copiar enlace de entrega</Button></>}
               {!demo && <Button variant="outline" onClick={() => window.open("https://wa.me/" + deliveryResult.phone + "?text=" + encodeURIComponent(deliveryResult.text), "_blank", "noopener,noreferrer")}><MessageCircle className="mr-1 size-4" />Compartir por WhatsApp</Button>}
               {!demo && deliveryResult.password ? <Button variant="outline" onClick={() => window.open("https://wa.me/" + deliveryResult.phone + "?text=" + encodeURIComponent("Contraseña del documento protegido: " + deliveryResult.password), "_blank", "noopener,noreferrer")}>Enviar contraseña del documento por WhatsApp</Button> : null}
-              <Button variant="ghost" onClick={() => setDeliveryResult(null)}>Cerrar</Button>
+              <Button variant="ghost" onClick={() => {setDeliveryResult(null);onDelivered?.();}}>Ir a Entregas</Button>
             </div> : null}
           </DialogContent>
         </Dialog>
