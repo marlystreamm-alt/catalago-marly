@@ -2,6 +2,11 @@ import {createServerFn} from "@tanstack/react-start";
 import {z} from "zod";
 import {isStockClosure,profileSlot} from "@/lib/stock/profile-occupancy";
 import type {ProtectedDeliveryPrivate} from "@/lib/deliveries/types";
+import { isMicrosoftInvitation } from "./delivery-panel";
+import type { StockItem } from "./types";
+function accessText(unit: StockItem) {
+ return [`📺 ${unit.platform}`, unit.username && (isMicrosoftInvitation(unit) ? `🔗: ${unit.username}` : `✉️: ${unit.username}`), !isMicrosoftInvitation(unit) && unit.password && `🔑: ${unit.password}`, unit.profileName && `👤: ${unit.profileName}`, unit.profilePin && `🔢: ${unit.profilePin}`].filter(Boolean).join("\n");
+}
 const auth=z.object({code:z.string().min(4).max(1000)});
 const kind = z.enum(["profile", "complete", "mixed"]);
 const comboUnit = z.object({
@@ -80,8 +85,8 @@ export const comboAssign=createServerFn({method:"POST"}).validator((v:unknown)=>
  const client=await ops.readRecord(data.clientId);
  if(client.module!=="clients"||client.status!=="active"||(client.data.shopId&&client.data.shopId!=="main"))throw new Error("Cliente no disponible");
  if(!(await import("@/lib/workspace/model")).validWhatsApp(client.data.whatsapp||""))throw new Error("Actualiza el WhatsApp del cliente antes de entregar el combo.");
- const {validFullName,validClientEmail,transferReferenceMessage}=await import("@/lib/workspace/model");
- if(!validFullName(client.title)||!validClientEmail(client.data.email||""))throw new Error("Completa el nombre y correo del cliente en Clientes antes de entregar el combo.");
+ const {transferReferenceMessage}=await import("@/lib/workspace/model");
+ if(!client.title.trim())throw new Error("Completa el nombre del cliente antes de entregar el combo.");
  const items = new Map(data.items.map(unit => [unit.id, unit]));
  const ids = [...items.keys()].sort();
  if (ids.length !== data.items.length) throw new Error("No repitas una cuenta");
@@ -143,11 +148,19 @@ export const comboCopyCredentials=createServerFn({method:"POST"}).validator((v:u
  await gate(data.code);
  const record=await (await import("@/lib/workspace/operations.server")).readRecord(data.id);
  if(record.module!=="requests"||record.status!=="completed"||!record.data.comboStockIds)throw new Error("Combo no disponible");
- if(!record.data.deliveryUrl)return record.data.reply||"";
- const ds=await import("@/lib/deliveries/deliveries.server"),row=await ds.getDeliveryRow(record.id);
- if(!row)throw new Error("Documento no disponible");
- const doc=await ds.decryptPayload<ProtectedDeliveryPrivate>(String(row.detail||""));
- return doc.notes;
+ const ops=await import("@/lib/workspace/operations.server");
+ const { phoneNumber }=await import("@/lib/workspace/model");
+ const client=await ops.readRecord(record.data.clientId);
+ const ids: string[]=JSON.parse(record.data.comboStockIds);
+ const services: {id:string;originalOrder?:string}[]=JSON.parse(record.data.comboServices||"[]");
+ const {data:rows,error}=await ops.opsDB().from("stock_items").select("*").in("id",ids).is("business_id",null);
+ if(error||!rows)throw new Error("No se pudieron consultar las credenciales.");
+ const {rowToStock}=await import("./stock.server");
+ const units=await Promise.all(rows.map(rowToStock));
+ const phone=phoneNumber(client.data.whatsapp||"");
+ const eligible=units.filter(unit=>phone&&phoneNumber(unit.clientWhatsapp)===phone&&unit.status!=="available"&&!isStockClosure(unit.renewalStatus)&&(unit.relatedOrderId===record.id||services.some(service=>service.id===unit.id&&service.originalOrder&&service.originalOrder===unit.relatedOrderId)));
+ if(!eligible.length)throw new Error("No hay accesos asignados a este cliente en el combo.");
+ return eligible.map(accessText).join("\n\n");
 });
 
 const historicalItem = z.object({
