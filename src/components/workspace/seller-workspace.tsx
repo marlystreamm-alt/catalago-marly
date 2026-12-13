@@ -655,7 +655,7 @@ export function SellerWorkspace() {
   else content = resource(section as Module);
   return (
     <MainStockPlatformImages>
-    <ReportAccountProvider clients={records.filter(row => row.module === "clients" && row.status === "active" && (!row.data.shopId || row.data.shopId === "main")).map(opsClient)} onReported={(id, replacement) => {
+    <ReportAccountProvider records={records} reload={load} clients={records.filter(row => row.module === "clients" && row.status === "active" && (!row.data.shopId || row.data.shopId === "main")).map(opsClient)} onReported={(id, replacement) => {
       navigate("reports"); setSelectedSupportId(id); if (replacement) setSupportReplacementId(id); void load();
     }}>
     <SellerLayout
