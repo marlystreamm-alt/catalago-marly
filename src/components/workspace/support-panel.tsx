@@ -43,6 +43,7 @@ import { supportProviderDraft } from "@/lib/support/provider-support.functions";
 import { deliveryDateLabel } from "@/lib/stock/delivery-sort";
 import { businessToday } from "@/lib/stock/duration";
 import { money, phoneNumber, validWhatsApp, type OpsRecord } from "@/lib/workspace/model";
+import { opsGet } from "@/lib/workspace/operations.functions";
 import {
   supportCreate,
   supportDetails,
@@ -67,7 +68,7 @@ const code = () => getSavedCode();
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : "No se pudo completar la operación.";
 
-export function ReportAccountButton({ stockId, clientId, provider, compact }: Target & { compact?: boolean }) {
+export function ReportAccountButton({ stockId, clientId, provider, compact, replacement }: Target & { compact?: boolean }) {
   const control = useContext(ReportContext);
   if (!control || (!stockId && !clientId && !provider)) return null;
   return (
@@ -75,10 +76,10 @@ export function ReportAccountButton({ stockId, clientId, provider, compact }: Ta
       type="button"
       size="sm"
       variant="outline"
-      onClick={() => control.report({ stockId, clientId, provider })}
+      onClick={() => control.report({ stockId, clientId, provider, replacement })}
     >
-      <Flag className="size-4" />
-      {compact ? "Reportar" : "Reportar cuenta"}
+      {replacement ? <RotateCw className="size-4" /> : <Flag className="size-4" />}
+      {replacement ? "Reemplazar" : compact ? "Reportar" : "Reportar cuenta"}
     </Button>
   );
 }
@@ -96,15 +97,47 @@ export function SupportCaseLink({ id }: { id: string }) {
 export function ReportAccountProvider({
   children,
   clients,
+  records = [],
+  reload,
   onReported,
 }: {
   children: ReactNode;
   clients?: ClientChoice[];
+  records?: OpsRecord[];
+  reload?: () => Promise<void>;
   onReported: (id: string, replacement?: boolean) => void;
 }) {
   const [target, setTarget] = useState<Target | null>(null);
+  const [replacementCaseId, setReplacementCaseId] = useState("");
+  const [loadedCase, setLoadedCase] = useState<OpsRecord | null>(null);
+  const [caseError, setCaseError] = useState("");
+  const replacementCase = records.find(record => record.id === replacementCaseId && record.supportStockId)
+    ?? (loadedCase?.id === replacementCaseId ? loadedCase : null);
+  useEffect(() => {
+    if (!replacementCaseId || replacementCase) return;
+    let live = true;
+    void opsGet({ data: { code: code(), id: replacementCaseId } }).then(record => {
+      if (!record.supportStockId || record.module !== "reports") throw new Error("Reporte no disponible.");
+      if (live) setLoadedCase(record);
+    }).catch(error => { if (live) setCaseError(errorText(error)); });
+    return () => { live = false; };
+  }, [replacementCaseId, replacementCase]);
+
+  function openCase(id: string) {
+    setCaseError("");
+    setLoadedCase(null);
+    setReplacementCaseId(id);
+  }
+
+  function openTarget(next: Target) {
+    if (next.replacement && next.stockId && reload) {
+      const existing = records.find(record => record.module === "reports" && record.supportStockId === next.stockId && record.status !== "resolved");
+      if (existing) { openCase(existing.id); return; }
+    }
+    setTarget(next);
+  }
   return (
-    <ReportContext.Provider value={{ report: setTarget, show: onReported }}>
+    <ReportContext.Provider value={{ report: openTarget, show: onReported }}>
       {children}
       {target && (
         <ReportDialog
@@ -113,10 +146,19 @@ export function ReportAccountProvider({
           close={() => setTarget(null)}
           onReported={(id) => {
             setTarget(null);
-            onReported(id, target.replacement);
+            if (target.replacement && target.stockId && reload) {
+              openCase(id);
+            } else onReported(id, target.replacement);
           }}
         />
       )}
+      {replacementCaseId && reload && (replacementCase
+        ? <SupportCard key={replacementCaseId} report={replacementCase} initialOpen openReplacementOnLoad replacementOnly reload={reload} onCloseReplacement={() => setReplacementCaseId("")}/>
+        : <Dialog open onOpenChange={open => { if (!open) setReplacementCaseId(""); }}><DialogContent>
+          <DialogHeader><DialogTitle>Registrar reemplazo</DialogTitle><DialogDescription>Consultando la entrega original…</DialogDescription></DialogHeader>
+          {caseError && <p role="alert" className="text-sm text-destructive">{caseError}</p>}
+          <Button variant="outline" onClick={() => setReplacementCaseId("")}>Cerrar</Button>
+        </DialogContent></Dialog>)}
     </ReportContext.Provider>
   );
 }
@@ -167,7 +209,7 @@ function ReportDialog({
         <DialogHeader>
           <DialogTitle>{target.replacement ? "Registrar reemplazo" : "Reportar cuenta"}</DialogTitle>
           <DialogDescription>
-            {target.replacement ? "Selecciona la entrega original y guarda el motivo para continuar con el reemplazo."
+            {target.replacement ? "Indica el motivo para continuar con el reemplazo de esta entrega."
               : "La cuenta se bloqueará para nuevas ventas. El reporte y sus evidencias son internos."}
           </DialogDescription>
         </DialogHeader>
@@ -221,7 +263,7 @@ function ReportDialog({
               }
             }}
           >
-            <label className="seller-field">
+            {!(target.stockId && options.length === 1) && <label className="seller-field">
               {target.replacement ? "Venta o entrega original" : "Cuenta"}
               <select
                 required
@@ -236,7 +278,7 @@ function ReportDialog({
                   </option>
                 ))}
               </select>
-            </label>
+            </label>}
             <label className="seller-field">
               Fecha de falla
               <Input
@@ -257,10 +299,7 @@ function ReportDialog({
                 placeholder="Ej. Sin suscripción"
               />
             </label>
-            <label className="seller-field">
-              Observaciones internas
-              <Textarea name="notes" maxLength={3000} rows={2} />
-            </label>
+            <details><summary className="cursor-pointer text-sm">Observaciones internas (opcional)</summary><Textarea name="notes" maxLength={3000} rows={2} /></details>
             <Button size="sm" disabled={busy || !selected}>
               {target.replacement ? "Continuar al reemplazo" : "Guardar reporte"}
             </Button>
@@ -369,8 +408,9 @@ export function SupportPanel({
 
 function replacementMessage(
   title: string,
-  result: { id: string; token: string; accessPassword?: string },
+  result: Awaited<ReturnType<typeof supportReplacementLink>>,
 ) {
+  if (result.credentials !== undefined) return result.credentials;
   return `Reposición · ${title}\n${location.origin}/e/${result.id}?t=${encodeURIComponent(result.token)}\nClave del documento: ${result.accessPassword}`;
 }
 
@@ -379,11 +419,15 @@ function SupportCard({
   initialOpen,
   reload,
   openReplacementOnLoad,
+  replacementOnly = false,
+  onCloseReplacement,
 }: {
   report: OpsRecord;
   initialOpen: boolean;
   reload: () => Promise<void>;
   openReplacementOnLoad?: boolean;
+  replacementOnly?: boolean;
+  onCloseReplacement?: () => void;
 }) {
   const [expanded, setExpanded] = useState(initialOpen);
   const [detail, setDetail] = useState<Awaited<ReturnType<typeof supportDetails>> | null>(null);
@@ -414,6 +458,7 @@ function SupportCard({
     }
   }
   const [replacementResult, setReplacementResult] = useState("");
+  const [protectReplacement, setProtectReplacement] = useState(false);
   const [creditOpen, setCreditOpen] = useState(false);
   const [draft, setDraft] = useState<Awaited<ReturnType<typeof supportProviderDraft>> | null>(null);
   const info = report.data;
@@ -458,6 +503,7 @@ function SupportCard({
     }
   }
   async function openReplacement() {
+              setProtectReplacement(false);
               setReplacementSource("credentials");
               setReplacementResult("");
               setOriginal(null);
@@ -472,6 +518,7 @@ function SupportCard({
                   );
                 } catch (e) {
                   toast.error(errorText(e));
+                  onCloseReplacement?.();
                   return;
                 }
               }
@@ -492,87 +539,11 @@ function SupportCard({
       void openReplacement();
     }
   }, [openReplacementOnLoad]);
-  const events: { at: string; text: string; note?: string }[] = JSON.parse(
-    info.supportEvents || "[]",
-  );
-  return (
-    <details
-      className="seller-disclosure"
-      open={expanded}
-      onToggle={(event) => setExpanded(event.currentTarget.open)}
-    >
-      <summary>
-        <StockPlatformMark name={info.platform || report.title} />
-        <span className="min-w-0 flex-1">
-          <strong className="block break-words text-sm">{report.title}</strong>
-          <span className="block break-words text-xs text-muted-foreground">
-            Reporte #{report.id.slice(-8)}{info.failure ? " · " + info.failure : ""}
-          </span>
-          <span className="block text-xs text-muted-foreground">
-            {[info.clientName, info.provider, deliveryDateLabel(info.failedOn)].filter(Boolean).join(" · ")}
-          </span>
-        </span>
-        <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${report.status === "resolved"
-          ? "bg-muted text-foreground" : report.status === "in_progress" ? "bg-secondary text-secondary-foreground"
-            : "bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-100"}`}>
-          <span
-            aria-hidden
-            className={`size-2 rounded-full ${open ? "bg-amber-500" : "bg-emerald-500"}`}
-          />
-          {state}
-        </span>
-      </summary>
-      <div className="seller-disclosure-body space-y-2">
-        <div className="overflow-x-auto" aria-label="Seguimiento del reporte">
-          <ol className="grid min-w-[21rem] grid-cols-7 gap-0.5 text-center text-[.55rem] font-medium sm:text-[.65rem]">
-            {reportStages.map((stage, index) => (
-              <li key={stage} aria-current={stage === state ? "step" : undefined} className="relative flex min-w-0 flex-col items-center gap-1">
-                {index > 0 && <span className="absolute right-1/2 top-[5px] h-px w-full bg-border" aria-hidden="true" />}
-                <span className={`relative size-3 rounded-full border ${stage === state ? "border-primary bg-primary" : "bg-background"}`} aria-hidden="true" />
-                <span className={stage === state ? "font-bold text-primary" : "text-muted-foreground"}>{stage}</span>
-              </li>
-            ))}
-          </ol>
-        </div>
-        <p className="rounded-lg bg-secondary px-2 py-1.5 text-xs font-semibold text-secondary-foreground">
-          Cliente{info.clientOutcome ? " · " + info.clientOutcome : ""}
-        </p>
-        <div className="grid grid-cols-2 gap-1.5">
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={
-              busy ||
-              (!info.replacementDocumentId &&
-                (!open || (!info.clientName && !info.supportClientPhone)))
-            }
-            onClick={() => void openReplacement()}
-          >
-            <RotateCw />
-            Reemplazar
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy || !open || Boolean(info.replacementDocumentId)}
-            onClick={() => {
-              if (
-                confirm(
-                  "¿Confirmas que la cuenta original funciona? Se cerrará el reporte y se restaurará su estado según la vigencia.",
-                )
-              )
-                void act("client_solve");
-            }}
-          >
-            <Check />
-            Solucionar
-          </Button>
-        </div>
-        {replacement && (
+  const replacementDialog = replacement && (
           <Dialog
             open
             onOpenChange={(value) => {
-              if (!value && !busy) setReplacement(false);
+              if (!value && !busy) { setReplacement(false); onCloseReplacement?.(); }
             }}
           >
             <DialogContent className="max-h-[92dvh] w-[calc(100%_-_1rem)] gap-2.5 overflow-x-hidden overflow-y-auto rounded-2xl bg-card p-3 max-sm:[&_input]:text-base max-sm:[&_select]:text-base sm:p-5">
@@ -590,8 +561,8 @@ function SupportCard({
                   <Button
                     size="sm"
                     onClick={async () => {
-                      await copyText(replacementResult);
-                      toast.success("Entrega copiada");
+                      try { await copyText(replacementResult); toast.success("Entrega copiada"); }
+                      catch (error) { toast.error(errorText(error)); }
                     }}
                   >
                     Copiar entrega
@@ -629,6 +600,7 @@ function SupportCard({
                           code: code(),
                           caseId: report.id,
                           ...choice,
+                          protect: protectReplacement,
                           note: String(values.get("note") || ""),
                         },
                       });
@@ -763,13 +735,14 @@ function SupportCard({
                   ) : (
                     <p className="text-xs text-muted-foreground" role="status">Consultando vigencia original…</p>
                   )}
-                  <p className="flex items-center justify-between gap-2 rounded-lg bg-secondary px-2.5 py-2 text-sm text-secondary-foreground">
-                    <span className="flex items-center gap-1.5"><Wallet className="size-4 text-primary" aria-hidden="true" /> Ingreso por reemplazo</span>
-                    <strong>{money(0)}</strong>
-                  </p>
                   <details className="seller-disclosure">
-                    <summary className="text-sm font-medium">Indicaciones al cliente</summary>
+                    <summary className="text-sm font-medium">Más opciones</summary>
                     <div className="seller-disclosure-body">
+                      <label className="flex items-center gap-2 text-sm">
+                        <input type="checkbox" checked={protectReplacement} disabled={busy}
+                          onChange={event => setProtectReplacement(event.target.checked)} />
+                        Entrega con documento protegido
+                      </label>
                       <Textarea name="note" aria-label="Indicaciones al cliente" maxLength={1000} rows={2} />
                     </div>
                   </details>
@@ -783,7 +756,85 @@ function SupportCard({
               )}
             </DialogContent>
           </Dialog>
-        )}
+        );
+  if (replacementOnly) return replacementDialog || null;
+  const events: { at: string; text: string; note?: string }[] = JSON.parse(
+    info.supportEvents || "[]",
+  );
+  return (
+    <details
+      className="seller-disclosure"
+      open={expanded}
+      onToggle={(event) => setExpanded(event.currentTarget.open)}
+    >
+      <summary>
+        <StockPlatformMark name={info.platform || report.title} />
+        <span className="min-w-0 flex-1">
+          <strong className="block break-words text-sm">{report.title}</strong>
+          <span className="block break-words text-xs text-muted-foreground">
+            Reporte #{report.id.slice(-8)}{info.failure ? " · " + info.failure : ""}
+          </span>
+          <span className="block text-xs text-muted-foreground">
+            {[info.clientName, info.provider, deliveryDateLabel(info.failedOn)].filter(Boolean).join(" · ")}
+          </span>
+        </span>
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${report.status === "resolved"
+          ? "bg-muted text-foreground" : report.status === "in_progress" ? "bg-secondary text-secondary-foreground"
+            : "bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-100"}`}>
+          <span
+            aria-hidden
+            className={`size-2 rounded-full ${open ? "bg-amber-500" : "bg-emerald-500"}`}
+          />
+          {state}
+        </span>
+      </summary>
+      <div className="seller-disclosure-body space-y-2">
+        <div className="overflow-x-auto" aria-label="Seguimiento del reporte">
+          <ol className="grid min-w-[21rem] grid-cols-7 gap-0.5 text-center text-[.55rem] font-medium sm:text-[.65rem]">
+            {reportStages.map((stage, index) => (
+              <li key={stage} aria-current={stage === state ? "step" : undefined} className="relative flex min-w-0 flex-col items-center gap-1">
+                {index > 0 && <span className="absolute right-1/2 top-[5px] h-px w-full bg-border" aria-hidden="true" />}
+                <span className={`relative size-3 rounded-full border ${stage === state ? "border-primary bg-primary" : "bg-background"}`} aria-hidden="true" />
+                <span className={stage === state ? "font-bold text-primary" : "text-muted-foreground"}>{stage}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <p className="rounded-lg bg-secondary px-2 py-1.5 text-xs font-semibold text-secondary-foreground">
+          Cliente{info.clientOutcome ? " · " + info.clientOutcome : ""}
+        </p>
+        <div className="grid grid-cols-2 gap-1.5">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={
+              busy ||
+              (!info.replacementDocumentId &&
+                (!open || (!info.clientName && !info.supportClientPhone)))
+            }
+            onClick={() => void openReplacement()}
+          >
+            <RotateCw />
+            Reemplazar
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy || !open || Boolean(info.replacementDocumentId)}
+            onClick={() => {
+              if (
+                confirm(
+                  "¿Confirmas que la cuenta original funciona? Se cerrará el reporte y se restaurará su estado según la vigencia.",
+                )
+              )
+                void act("client_solve");
+            }}
+          >
+            <Check />
+            Solucionar
+          </Button>
+        </div>
+        {replacementDialog}
         <p className="rounded-lg bg-secondary px-2 py-1.5 text-xs font-semibold text-secondary-foreground">
           Proveedor{info.providerOutcome ? " · " + info.providerOutcome : ""}
         </p>
@@ -1068,10 +1119,9 @@ function SupportCard({
                 <DropdownMenuItem
                   onSelect={async () => {
                     try {
-                      const result = await supportReplacementLink({
+                      await copyText(async () => replacementMessage(report.title, await supportReplacementLink({
                         data: { code: code(), caseId: report.id },
-                      });
-                      await copyText(replacementMessage(report.title, result));
+                      })));
                       toast.success("Entrega copiada");
                     } catch (e) {
                       toast.error(errorText(e));

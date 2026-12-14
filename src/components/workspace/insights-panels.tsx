@@ -1,4 +1,5 @@
 import { isStockClosure } from "@/lib/stock/profile-occupancy";
+import { stockCredentialsText } from "@/lib/stock/delivery-panel";
 import { ReportAccountButton } from "./support-panel";
 import { DeliveryCard } from "./delivery-card";
 import { ReleaseStockForm, RenewStockForm } from "./stock-validity-form";
@@ -34,7 +35,7 @@ import { EmptyState, errorText, exportRows, ResourcePanel } from "./resource-pan
 import { BusinessTools } from "@/components/catalog/business-tools";
 import { menusList } from "@/lib/menus/menus.functions";
 import type { MenuBusiness } from "@/lib/menus/types";
-export function StockInsights({ sales = false, showSummary = true, limits=DEFAULT_RENEWAL_LIMITS, onChanged, scope, comboRecords=[], manualRecords=[], clients=[], onShowClosed, webRows=[] }: { sales?: boolean; showSummary?:boolean; limits?:RenewalLimits; onChanged?:()=>void; scope?:"deliveries"|"review"|"closed"|"vigencias"; comboRecords?:OpsRecord[]; manualRecords?:OpsRecord[]; clients?:OpsRecord[]; onShowClosed?:()=>void; webRows?:WebOrderRow[] }) {
+export function StockInsights({ sales = false, showSummary = true, limits=DEFAULT_RENEWAL_LIMITS, onChanged, scope, comboRecords=[], manualRecords=[], clients=[], onShowClosed, webRows=[], refreshKey=0 }: { sales?: boolean; showSummary?:boolean; limits?:RenewalLimits; onChanged?:()=>void; scope?:"deliveries"|"review"|"closed"|"vigencias"; comboRecords?:OpsRecord[]; manualRecords?:OpsRecord[]; clients?:OpsRecord[]; onShowClosed?:()=>void; webRows?:WebOrderRow[]; refreshKey?:number }) {
   const [items, setItems] = useState<StockItem[]>([]);
   const [releasedSales, setReleasedSales] = useState<StockItem[]>([]);
   const [pendingOrderIds,setPendingOrderIds]=useState<Set<string>>(new Set());
@@ -79,7 +80,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
   };
   useEffect(() => {
     void load();
-  }, []);
+  }, [refreshKey]);
   const today = businessToday();
   const archivedByOrder = new Map(releasedSales.filter(row => row.relatedOrderId).map(row => [row.relatedOrderId, row]));
   const ordersByAlias = new Map<string,CyberDocsOrder>();
@@ -273,11 +274,11 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
     setDialog({ title: "Editar pedido", content:
       <CyberDocsOrdersDialog key={order.id} embedded initialSelectedId={order.id} stage="deliveries" /> });
   }
-  function openCredentials(copy: (() => Promise<string>) | undefined, documentId?: string) {
+  function openCredentials(copy: string | (() => Promise<string>) | undefined, documentId?: string) {
     if (!documentId && !copy) return;
     const copyCredentials = async () => {
       if (!copy) return;
-      try { await copyText(await copy()); toast.success("Credenciales copiadas"); }
+      try { await copyText(copy); toast.success("Credenciales copiadas"); }
       catch (cause) { toast.error(errorText(cause)); }
     };
     if (!documentId) { void copyCredentials(); return; }
@@ -434,23 +435,22 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               const linkedClient = linkedRequest?.data.clientId ? clientById.get(String(linkedRequest.data.clientId)) : undefined;
               const webOrder = webById.get(r.relatedOrderId);
               const phone = [clientWhatsapp, linkedClient?.data.whatsapp, webOrder?.whatsapp].find(value => value && validWhatsApp(value)) || "";
-              const copy = async () => {
-                const clientPhone = phoneNumber(phone);
-                const phoneMatches=clientPhone?clients.filter(candidate=>phoneNumber(candidate.data.whatsapp||"")===clientPhone):[];
-                const client = linkedClient || (phoneMatches.length===1 ? phoneMatches[0] : undefined);
-                const resellerComplete=client?.priceTier==="reseller"&&r.stockKind!=="profile"&&r.accountType!=="split_parent"&&!r.parentStockId;
-                return [r.platform, r.profileName && "Perfil: "+r.profileName, root?.username && "Correo o usuario: "+root.username,
-                  root?.password && "Contraseña: "+root.password, r.profilePin && "Perfil / PIN: "+r.profilePin,
-                  ...(resellerComplete ? [root?.panelUrl && "Link del panel: "+root.panelUrl, root?.panelUsername && "Usuario del panel: "+root.panelUsername,
-                    root?.panelPassword && "Contraseña del panel: "+root.panelPassword] : [])].filter(Boolean).join("\n");
-              };
+              const clientPhone = phoneNumber(phone);
+              const phoneMatches=clientPhone?clients.filter(candidate=>phoneNumber(candidate.data.whatsapp||"")===clientPhone):[];
+              const client = linkedClient || (phoneMatches.length===1 ? phoneMatches[0] : undefined);
+              const resellerComplete=client?.priceTier==="reseller"&&r.stockKind!=="profile"&&r.accountType!=="split_parent"&&!r.parentStockId;
+              const copy = [
+                stockCredentialsText({ ...r, username: root?.username || r.username, password: root?.password || r.password }),
+                ...(resellerComplete ? [root?.panelUrl && "Link del panel: "+root.panelUrl, root?.panelUsername && "Usuario del panel: "+root.panelUsername,
+                  root?.panelPassword && "Contraseña del panel: "+root.panelPassword] : []),
+              ].filter(Boolean).join("\n");
               const closed = isClosed(r) || withoutSubscription;
               const original = items.find(item => item.id === r.id) || r;
               const releaseBlocked = releaseBlock(original, today, linkedOrder?.expiresOn);
               const canRenew = !closed && Boolean(r.clientName || r.deliveredOn) && ["assigned","expired","expiring","review"].includes(r.status);
               const docId = r.protectedDeliveryId || linkedOrder?.protectedDeliveryId || (linkedRequest ? linkedRequest.id : undefined);
               return <DeliveryCard key={r.id} embedded={Boolean(combo)} deliveredOn={r.deliveredOn || date} platform={deliveryPlatformLabel(label)} serviceType={r.stockKind === "profile" ? "Perfil" : "Completa"}
-                footer={<ReportAccountButton stockId={r.id}/>}
+                footer={!closed && <div className="flex flex-wrap gap-2"><ReportAccountButton stockId={r.id} replacement/><ReportAccountButton stockId={r.id} compact/></div>}
                 administration={scope === "deliveries" ? {
                   copy: webOrder?.credentials ? undefined : () => openCredentials(copy),
                   document: docId ? () => openCredentials(undefined, docId) : undefined,
@@ -469,7 +469,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                 client={r.clientName || linkedClient?.title} phone={phone} expiry={r.expiresOn} amount={webOrder?.amount ?? r.salePrice}
                 countdown={closed ? "Sin suscripción" : countdownText(r.expiresOn)} daysLeft={delta} tone={TONE_CLASSES[closed ? "expired" : color]}
                 edit={() => linkedOrder ? openExternalOrder(linkedOrder) : linkedRequest ? setEditorOrder(linkedRequest) : setEditorStock(items.find(item => item.id === r.id) || r)}
-                credentials={closed ? undefined : () => webOrder?.credentials ? setDialog({ title: "Credenciales", content: <div className="flex flex-wrap gap-2">{webOrder.credentials}</div> }) : openCredentials(copy, docId)}
+                credentials={closed ? undefined : () => webOrder?.credentials ? setDialog({ title: "Credenciales", content: <div className="flex flex-wrap gap-2">{webOrder.credentials}</div> }) : openCredentials(copy)}
                 onMark={linkedOrder ? () => markExternalNotice(linkedOrder) : canRenew ? () => void saveRenewal(r) : undefined}
                 validity={{ providerDate: verifiedUntil, releaseBlocked, busy,
                   renew: canRenew ? () => setDialog({ title: "Confirmar renovación", content: <RenewStockForm
@@ -566,9 +566,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
           return <ComboDeliveryCard key={id} delivered={date} title={combo.title}
             client={group[0]?.clientName || client?.title || ""} phone={group[0]?.clientWhatsapp || client?.data.whatsapp || ""}
             price={Number(combo.data.amount || 0)} units={components}
-            onCopy={() => openCredentials(async () => await comboCopyCredentials({ data: { code: getSavedCode(), id: combo.id } }) ||
-              [combo.title, client?.title, "Entrega: " + deliveryDateLabel(date), money(Number(combo.data.amount || 0)),
-                ...components.map(service => [service.platform, service.gift && "🎁 Obsequio", deliveryDateLabel(service.expires)].filter(Boolean).join(" · "))].filter(Boolean).join("\n"))}
+            onCopy={() => openCredentials(async () => await comboCopyCredentials({ data: { code: getSavedCode(), id: combo.id } }))}
             onEdit={() => setDialog({ title: "Editar combo", content: <ComboTitleForm title={combo.title} onSave={async (title) => {
               await comboRename({ data: { code: getSavedCode(), id: combo.id, version: combo.version, title } });
               onChanged?.();

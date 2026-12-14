@@ -34,7 +34,7 @@ export function ComboDeliveryCard({ title, client, phone, price, delivered, unit
         <div className="p-2 pt-0">{unit.details || <p className="p-1 text-xs text-muted-foreground">Consulta el historial de entrega.</p>}</div>
       </details>)}
       <div className="grid grid-cols-4 gap-1" aria-label="Acciones del combo">
-        <Button type="button" variant="secondary" className={action} onClick={onCopy}><Copy className="size-4 text-primary" /><span>Copiar ficha</span></Button>
+        <Button type="button" variant="secondary" className={action} onClick={onCopy}><Copy className="size-4 text-primary" /><span>Copiar credenciales</span></Button>
         {phone ? <Button variant="secondary" className={action} asChild><a href={`https://wa.me/${phoneNumber(phone)}?text=${encodeURIComponent(summary)}`} target="_blank" rel="noopener noreferrer"><MessageCircle className="size-4 text-primary" />WhatsApp</a></Button> :
           <Button type="button" variant="secondary" className={action} disabled><MessageCircle className="size-4 text-primary" />WhatsApp</Button>}
         <Button type="button" variant="secondary" className={action} onClick={onEdit}><Pencil className="size-4 text-primary" />Editar</Button>

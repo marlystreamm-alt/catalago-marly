@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { comboAssign, comboStockLoad } from "@/lib/stock/combo.functions";
+import { comboAssign, comboCopyCredentials, comboStockLoad } from "@/lib/stock/combo.functions";
 import { getSavedCode } from "@/lib/notify/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,14 +25,14 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
   const [rows, setRows] = useState<Row[]>([]);
   const [accountChoices, setAccountChoices] = useState<Record<string, string>>({});
   const [selection, setSelection] = useState<Record<string, Selection>>({});
+  const [totalInput, setTotalInput] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [client, setClient] = useState("");
-  const [chosenClientEmail, setChosenClientEmail] = useState<string | undefined>();
   const [title, setTitle] = useState(pendingOrder?.title.slice(0,140) || "");
-  const [protect, setProtect] = useState(true);
-  const [result, setResult] = useState<{ text: string; url: string } | null>(null);
+  const [protect, setProtect] = useState(false);
+  const [result, setResult] = useState<{ id: string; text: string; url: string } | null>(null);
   const decidedOrderClient = useRef<string | undefined>(undefined);
   const request = useRef<{ key: string; id: string } | null>(null);
 
@@ -61,7 +61,10 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
     group.push(row);
     groups.set(key, group);
   }
-  const total = chosen.reduce((sum, row) => sum + Math.round(selection[row.id].price * 100), 0) / 100;
+  const suggestedTotal = chosen.reduce((sum, row) => sum + Math.round(selection[row.id].price * 100), 0) / 100;
+  const defaultTotal = pendingOrder?.total ?? suggestedTotal;
+  const total = totalInput === null ? defaultTotal : Number(totalInput);
+  const totalValid = (totalInput === null || totalInput.trim() !== "") && Number.isFinite(total) && total >= 0 && total <= 1000000 && Math.abs(total * 100 - Math.round(total * 100)) < 1e-6 && (total === 0 || chosen.some(row => !selection[row.id].gift));
   const clients = records.filter(row => row.module === "clients" && row.status === "active" &&
     (!row.data.shopId || row.data.shopId === "main"));
 
@@ -73,7 +76,6 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
     if (matches.length === 1) {
       decidedOrderClient.current = pendingOrder.id;
       setClient(matches[0].id);
-      setChosenClientEmail(matches[0].data.email || "");
     }
   }, [pendingOrder, records]);
 
@@ -87,13 +89,23 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
   }
 
   async function assign() {
-    if (busy || loading || chosen.length < 2 || chosen.length > 20) return;
+    if (busy || loading || chosen.length < 2 || chosen.length > 20 || !totalValid) return;
     if (pendingOrder && Math.round(total * 100) !== Math.round(pendingOrder.total * 100)) {
       setError("El total de las cuentas debe coincidir con el importe del pedido.");
       return;
     }
-    if (!confirm(`¿Asignar ${chosen.length} cuentas al cliente por ${money(total)}?`)) return;
-    const items = chosen.map(row => ({ id: row.id, version: row.version, ...selection[row.id] }));
+    if (!confirm(`¿Confirmar entrega de ${chosen.length} cuentas por ${money(total)}?`)) return;
+    const paid = chosen.filter(row => !selection[row.id].gift);
+    const cents = Math.round(total * 100);
+    const weight = paid.reduce((sum, row) => sum + Math.max(0, Math.round(selection[row.id].price * 100)), 0);
+    let allocated = 0;
+    const prices = new Map(paid.map((row, index) => {
+      const price = index === paid.length - 1 ? cents - allocated :
+        Math.floor(cents * (weight ? Math.max(0, Math.round(selection[row.id].price * 100)) / weight : 1 / paid.length));
+      allocated += price;
+      return [row.id, price / 100] as const;
+    }));
+    const items = chosen.map(row => ({ id: row.id, version: row.version, gift: selection[row.id].gift, price: prices.get(row.id) || 0 }));
     const key = JSON.stringify([client, title, protect, items.map(({ id, price, gift }) => [id, price, gift])]);
     if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() };
     setBusy(true);
@@ -107,6 +119,7 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
       setResult(delivery);
       request.current = null;
       setSelection({});
+      setTotalInput(null);
       await load();
       toast.success("Combo entregado");
     } catch (error) {
@@ -168,14 +181,6 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
               <Button size="sm" variant="ghost" type="button" disabled={busy} onClick={() => toggle(row, false)}>Quitar</Button>
             </div>
             <div className="flex flex-wrap items-end justify-between gap-2">
-              <label className="seller-field w-32">
-                <span>Precio en MXN</span>
-                <Input type="number" min={0} max={1000000} step=".01" disabled={busy || selection[row.id].gift}
-                  value={selection[row.id].price} onChange={event => {
-                    const price = Number(event.target.value);
-                    setSelection(previous => ({ ...previous, [row.id]: { price, gift: false } }));
-                  }} />
-              </label>
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={selection[row.id].gift} disabled={busy} onChange={event => {
                   const gift = event.target.checked;
@@ -188,7 +193,7 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
         </div>;
       }) : <p>No hay cuentas disponibles de esta modalidad.</p>}
       <form className="space-y-3" onSubmit={event => { event.preventDefault(); void assign(); }}>
-        <div className="rounded-xl bg-muted p-3"><strong>{chosen.length} cuentas · {money(total)}</strong></div>
+        <div className="rounded-xl bg-muted p-3"><strong>{chosen.length} cuentas seleccionadas</strong><label className="seller-field mt-2"><span>Total cobrado (MXN)</span><Input type="number" inputMode="decimal" min={0} max={1000000} step="0.01" required value={totalInput ?? String(defaultTotal)} disabled={busy} onChange={event => setTotalInput(event.target.value)}/></label></div>
         <label className="seller-field">
           <span>Nombre del combo</span>
           <Input value={title} onChange={event => setTitle(event.target.value)}
@@ -197,21 +202,24 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
         <ClientPicker clients={clients.map(opsClient)} value={client} disabled={busy} onChange={selected => {
           decidedOrderClient.current = pendingOrder?.id;
           setClient(selected?.id || "");
-          setChosenClientEmail(selected?.email || (selected ? "" : undefined));
         }} />
-        {chosenClientEmail === "" && <p className="text-xs text-muted-foreground">Para entregar este combo, completa el correo del cliente en su ficha de Clientes.</p>}
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={protect} disabled={busy} onChange={event => setProtect(event.target.checked)} />
-          Entrega con documento protegido
-        </label>
-        <Button type="submit" disabled={busy || loading || chosen.length < 2 || chosen.length > 20 || !client || title.trim().length < 2}>
-          {busy ? "Asignando…" : "Asignar combo al cliente"}
+        <details className="text-sm"><summary className="cursor-pointer">Más opciones</summary><label className="flex items-center gap-2"><input type="checkbox" checked={protect} disabled={busy} onChange={event => setProtect(event.target.checked)} /> Entrega con documento protegido</label></details>
+        <Button type="submit" disabled={busy || loading || chosen.length < 2 || chosen.length > 20 || !client || title.trim().length < 2 || !totalValid}>
+          {busy ? "Guardando…" : "Confirmar entrega"}
         </Button>
       </form>
       {result && <div className="space-y-2 rounded-xl border p-3">
         <strong>Entrega registrada</strong>
-        <p>El cliente podrá consultar el combo en sus compras.</p>
-        <Button onClick={() => void copyText(result.text)}>Copiar entrega</Button>
+        <Button type="button" onClick={async () => {
+          try {
+            await copyText(() => comboCopyCredentials({data:{code:getSavedCode(),id:result.id}}));
+            toast.success("Credenciales copiadas");
+          } catch (cause) { toast.error(cause instanceof Error ? cause.message : "No se pudieron copiar las credenciales"); }
+        }}>Copiar credenciales</Button>
+        {result.url && <Button type="button" variant="outline" onClick={async () => {
+          try { await copyText(result.text); toast.success("Documento copiado"); }
+          catch (cause) { toast.error(cause instanceof Error ? cause.message : "No se pudo copiar el documento"); }
+        }}>Copiar documento protegido</Button>}
         {onDelivered && <Button variant="outline" onClick={onDelivered}>Ir a Entregas</Button>}
       </div>}
       </div>

@@ -434,7 +434,7 @@ export const supportReplacementSummary = createServerFn({ method: "POST" })
 export const supportPrepareReplacement = createServerFn({ method: "POST" })
   .validator((v: unknown) =>
     caseAuth
-      .extend({ note: z.string().trim().max(1000) })
+      .extend({ note: z.string().trim().max(1000), protect: z.boolean().default(true) })
       .and(
         z.discriminatedUnion("source", [
           z.object({
@@ -543,7 +543,7 @@ export const supportPrepareReplacement = createServerFn({ method: "POST" })
       maxViews: null,
       viewCount: 0,
       lastViewedAt: null,
-      status: "active",
+      status: data.protect ? "active" : "suspended",
       notes: [pin ? "PIN del perfil: " + pin : "", data.note].filter(Boolean).join("\n"),
       history: [{ at: now, kind: "created", detail: "Reposición preparada desde Soporte" }],
     };
@@ -556,6 +556,7 @@ export const supportPrepareReplacement = createServerFn({ method: "POST" })
       ...report.data,
       ...(fromProvider ? { providerOutcome: actions.provider_replace } : {}),
       replacementDocumentId: id,
+      ...(data.protect ? {} : { replacementDirect: "1", replacementExpiresOn: snapshot.expiresOn || "" }),
       ...(data.source === "stock" ? { replacementStockId: data.stockId } : {}),
       clientOutcome: "Reposición preparada",
       supportStage: "En proceso",
@@ -579,7 +580,7 @@ export const supportPrepareReplacement = createServerFn({ method: "POST" })
       },
     );
     if (result.error) throw new Error(result.error.message || "No se pudo guardar la reposición.");
-    return { id, token, accessPassword };
+    return replacementAccess(document, !data.protect);
   });
 
 export const supportReplacementLink = createServerFn({ method: "POST" })
@@ -592,10 +593,29 @@ export const supportReplacementLink = createServerFn({ method: "POST" })
     const delivery = await import("@/lib/deliveries/deliveries.server");
     const row = await delivery.getDeliveryRow(report.data.replacementDocumentId);
     if (!row || row.status !== "active") throw new Error("La reposición ya no está disponible.");
-    const { id, token, accessPassword, expiresAt } = await delivery.decryptPayload<
-      import("@/lib/deliveries/types").ProtectedDeliveryPrivate
-    >(String(row.detail));
-    if (expiresAt && Date.parse(expiresAt) <= Date.now())
+    const document = await delivery.decryptPayload<import("@/lib/deliveries/types").ProtectedDeliveryPrivate>(String(row.detail));
+    const direct = report.data.replacementDirect === "1";
+    if (direct && report.data.replacementExpiresOn) {
+      const { businessToday } = await import("@/lib/stock/duration");
+      if (report.data.replacementExpiresOn < businessToday()) throw new Error("La reposición ya venció.");
+    }
+    if (!direct && document.expiresAt && Date.parse(document.expiresAt) <= Date.now())
       throw new Error("La reposición ya venció.");
-    return { id, token, accessPassword };
+    return replacementAccess(document, direct);
   });
+
+async function replacementAccess(document: import("@/lib/deliveries/types").ProtectedDeliveryPrivate, direct: boolean) {
+  if (!direct) {
+    const { id, token, accessPassword } = document;
+    return { id, token, accessPassword };
+  }
+  const { stockCredentialsText } = await import("@/lib/stock/delivery-panel");
+  const credentials = [
+    stockCredentialsText({ ...document, profileName: "", profilePin: "" }),
+    document.link && `🔗 Panel: ${document.link}`,
+    document.panelUsername && `Usuario del panel: ${document.panelUsername}`,
+    document.panelPassword && `Contraseña del panel: ${document.panelPassword}`,
+    document.notes,
+  ].filter(Boolean).join("\n");
+  return { credentials };
+}
