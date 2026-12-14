@@ -576,7 +576,7 @@ export async function notifyBackupFailure({ urgent = false } = {}) {
 
 async function sendPushPayload(message: { title: string; body: string; url: string; tag: string }, createKeys = true) {
   const db = await admin();
-  const { data, error } = await db.from("push_subscriptions").select("*").eq("active", true);
+  const { data, error } = await db.from("push_subscriptions").select("endpoint,p256dh,auth").eq("active", true);
   if (error) throw new Error("No se pudieron consultar los dispositivos registrados.");
   const subs = (data ?? []) as Row[];
   if (!subs.length) return "Sin dispositivos registrados";
