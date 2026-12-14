@@ -19,9 +19,34 @@ const projection = await compile("../src/lib/catalog/public-state.ts", {
 const api = await import(await compile("../src/lib/catalog/sync.functions.ts", {
   "@tanstack/react-start": url("export const createServerFn=()=>({validator:v=>({handler:h=>({data})=>h({data:v(data)})})});"),
   "@tanstack/react-start/server": url("export const setResponseHeader=(name,value)=>{globalThis.privacyFixture.cache=[name,value]};"),
-  "@/integrations/supabase/client.server": url("export const supabaseAdmin={from:table=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{state:globalThis.privacyFixture.state}}),single:async()=>({data:{admin_must_change:false}})})})})};"),
-  "@/lib/sessions.server": url("export const requireServerSession=async token=>{if(token!==globalThis.privacyFixture.admin)throw new Error('Denied');};"),
-  "@/lib/customer/customer.server": url("export const hasCustomerSessionCookie=()=>true;export const customerContext=async()=>({account:{price_tier:globalThis.privacyFixture.tier,must_change:false}});"),
+  "@/integrations/supabase/client.server": url(`
+    const fixture = () => globalThis.privacyFixture;
+    export const supabaseAdmin = {
+      from: table => {
+        fixture().reads.push(table);
+        return {select: () => ({eq: () => ({
+          maybeSingle: async () => ({data: {state: fixture().state}}),
+          single: async () => ({data: {admin_must_change: fixture().mustChange}}),
+        })})};
+      },
+      rpc: (name, args) => {
+        fixture().reads.push([name, args.p_tier]);
+        const id = args.p_tier === "reseller" ? "revendedores" : "clientes";
+        return {maybeSingle: async () => ({data: {state: {
+          version: 2, catalogs: {[id]: fixture().state.catalogs[id]},
+        }}})};
+      },
+    };`),
+  "@/lib/sessions.server": url(`
+    export class InvalidAdminSessionError extends Error {}
+    export const requireServerSession = async token => {
+      globalThis.privacyFixture.reads.push("session");
+      if (token !== globalThis.privacyFixture.admin) throw new InvalidAdminSessionError("Denied");
+      return {};
+    };`),
+  "@/lib/customer/customer.server": url(`
+    export const hasCustomerSessionCookie = () => true;
+    export const customerCatalogTier = async () => globalThis.privacyFixture.tier;`),
   "./public-state": projection,
   "./storage": url("export const normalizeState=s=>s;"),
   zod: import.meta.resolve("zod"),
@@ -38,7 +63,7 @@ test("catalog API returns one price tier per customer session and full state onl
     log: [{ before: "fixture-confidencial" }], secret: "fixture-confidencial",
   });
   globalThis.privacyFixture = {
-    tier: "retail", admin: crypto.randomUUID(),
+    tier: "retail", admin: crypto.randomUUID(), reads: [], mustChange: false,
     state: { version: 2, catalogs: {
       clientes: catalog("clientes", 80), revendedores: catalog("revendedores", 40), cyberdoc: catalog("cyberdoc", 11),
     } },
@@ -46,6 +71,7 @@ test("catalog API returns one price tier per customer session and full state onl
   const retail = await api.catalogSyncLoad({ data: { tier: "reseller" } });
   assert.deepEqual(Object.keys(retail.state.catalogs), ["clientes"]);
   assert.equal(retail.state.catalogs.clientes.services[0].price, 80);
+  assert.deepEqual(globalThis.privacyFixture.reads, [["ma2_public_catalog", "retail"]]);
   assert.equal(retail.state.catalogs.clientes.services.length, 1);
   assert.doesNotMatch(JSON.stringify(retail), /confidencial|cost|customFields|cyberdoc|revendedores/);
   globalThis.privacyFixture.tier = "reseller";
@@ -53,7 +79,19 @@ test("catalog API returns one price tier per customer session and full state onl
   assert.deepEqual(Object.keys(reseller.state.catalogs), ["revendedores"]);
   assert.equal(reseller.state.catalogs.revendedores.services[0].price, 40);
   await assert.rejects(api.catalogSyncLoad({ data: { token: crypto.randomUUID() } }), /Denied/);
-  const admin = await api.catalogSyncLoad({ data: { token: globalThis.privacyFixture.admin } });
+  const adminToken = globalThis.privacyFixture.admin;
+  globalThis.privacyFixture.reads = [];
+  const admin = await api.catalogSyncLoad({ data: { token: adminToken, restoreSession: true } });
+  assert.deepEqual(admin.admin, { mustChangePassword: false });
+  assert.deepEqual(globalThis.privacyFixture.reads, ["session", "notification_settings", "catalog_app_state"]);
   assert.equal(admin.state.catalogs.cyberdoc.services[0].price, 11);
   assert.deepEqual(globalThis.privacyFixture.cache, ["Cache-Control", "private, no-store"]);
+  globalThis.privacyFixture.reads = [];
+  globalThis.privacyFixture.mustChange = true;
+  const restricted = await api.catalogSyncLoad({ data: { token: adminToken, restoreSession: true } });
+  assert.deepEqual(restricted.admin, { mustChangePassword: true });
+  assert.deepEqual(globalThis.privacyFixture.reads, ["session", "notification_settings", ["ma2_public_catalog", "reseller"]]);
+  const expired = await api.catalogSyncLoad({ data: { token: crypto.randomUUID(), restoreSession: true } });
+  assert.equal(expired.admin, undefined);
+  assert.deepEqual(Object.keys(expired.state.catalogs), ["revendedores"]);
 });

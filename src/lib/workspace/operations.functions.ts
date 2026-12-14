@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { MODULES, DEFINITIONS, validatePayload, phoneNumber, validFullName, type Payload } from "./model";
+import { CUSTOMER_RECORD_MODULES, MODULES, DEFINITIONS, validatePayload, phoneNumber, validFullName, type Payload } from "./model";
 const auth = z.object({ code: z.string().min(4).max(200) });
 const id = z.string().uuid();
 const payload = z.record(z.string().max(7_100_000));
@@ -13,16 +13,34 @@ export const opsLoad = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const s = await gate(data.code);
     const [records, entries] = await Promise.all([s.readRecords(), s.walletEntries()]);
+    const mainRecords = records.filter((r) => !r.data.shopId || r.data.shopId === "main");
+    const mainIds = new Set(mainRecords.map((r) => r.id));
     return {
-      records: records
-        .filter((r) => !r.data.shopId || r.data.shopId === "main")
+      records: mainRecords
         .map((r) => {
           const { portalHash, attachment, ...data } = r.data;
           return { ...r, data };
         }),
-      entries: entries.filter((e) =>
-        records.some((r) => r.id === e.client_id && (!r.data.shopId || r.data.shopId === "main")),
-      ),
+      entries: entries.filter((e) => mainIds.has(e.client_id)),
+    };
+  });
+export const opsStockOptions = createServerFn({ method: "POST" })
+  .validator((v: unknown) => auth.extend({ includeClients: z.boolean() }).parse(v))
+  .handler(async ({ data }) => {
+    const s = await gate(data.code);
+    // Options use only providers and, during delivery, active main-shop clients.
+    const [providers, clients] = await Promise.all([
+      s.readRecords("providers"),
+      data.includeClients ? s.readRecords("clients", { status: "active" }) : [],
+    ]);
+    return {
+      providers: providers.filter(r => !r.data.shopId || r.data.shopId === "main").map(r => ({
+        title: r.title, status: r.status, credit: Number(r.data.credit || 0),
+      })),
+      clients: clients.filter(r => !r.data.shopId || r.data.shopId === "main").map(r => ({
+        id: r.id, name: r.title, whatsapp: r.data.whatsapp || "", email: r.data.email || "",
+        clientReference: r.clientReference, priceTier: r.priceTier,
+      })),
     };
   });
 export const opsGet = createServerFn({ method: "POST" })
@@ -259,7 +277,10 @@ export const portalLoad = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const s = await import("./operations.server");
     const client = await s.portalClient(data.id, data.token);
-    const [records, entries] = await Promise.all([s.readRecords(), s.walletEntries(client.id)]);
+    const [records, entries] = await Promise.all([
+      s.readRecords([...CUSTOMER_RECORD_MODULES, "notices", "faq", "config"]),
+      s.walletEntries(client.id),
+    ]);
     const now = Date.now();
     const own = records.filter(
       (r) =>
@@ -307,7 +328,7 @@ export const portalSubmit = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const s = await import("./operations.server");
     const client = await s.portalClient(data.id, data.token);
-    const records = await s.readRecords(data.module);
+    const records = await s.readRecords(data.module, { status: "pending" });
     if (records.filter((r) => r.data.clientId === client.id && r.status === "pending").length >= 20)
       throw new Error("Tienes 20 solicitudes pendientes. Espera atención antes de enviar más.");
     await s.createRecord(data.module, data.title, "pending", {
@@ -319,7 +340,7 @@ export const portalSubmit = createServerFn({ method: "POST" })
   });
 export const storeNotices = createServerFn({ method: "GET" }).handler(async () => {
   const s = await import("./operations.server");
-  const records = await s.readRecords("notices");
+  const records = await s.readRecords("notices", { status: "active" });
   return records
     .filter(
       (r) =>

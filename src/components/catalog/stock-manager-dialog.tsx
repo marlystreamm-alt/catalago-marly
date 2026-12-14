@@ -6,7 +6,7 @@ import { ReleaseStockForm, RenewStockForm } from "@/components/workspace/stock-v
 import { isParamountProfile, providerValidity, releaseBlock } from "@/lib/stock/validity";
 import { isMicrosoftInvitation, stockCredentialsText } from "@/lib/stock/delivery-panel";
 import { fileToAttachment } from "@/lib/deliveries/read-attachment";
-import { opsLoad } from "@/lib/workspace/operations.functions";
+import { opsStockOptions } from "@/lib/workspace/operations.functions";
 import { ContactPhoneInput } from "@/components/workspace/contact-phone-input";
 import { phoneNumber, validWhatsApp, validFullName, transferReferenceMessage } from "@/lib/workspace/model";
 import { pricingLoad } from "@/lib/customer/pricing.functions";
@@ -286,23 +286,6 @@ export function StockManagerDialog({
   const [clientLoadError, setClientLoadError] = useState(false);
   const [clientsLoading, setClientsLoading] = useState(false);
   const deliveryOpen = Boolean(deliver);
-  useEffect(() => {
-    if (!deliveryOpen || !admin) return;
-    let active = true;
-    void opsLoad({ data: { code } })
-      .then(result => {
-        if (!active) return;
-        setRegisteredClients(result.records
-          .filter(r => r.module === "clients" && r.status === "active" && (!r.data.shopId || r.data.shopId === "main"))
-          .map(r => ({
-            id: r.id, name: r.title, whatsapp: r.data.whatsapp || "", email: r.data.email || "",
-            clientReference: r.clientReference, priceTier: r.priceTier,
-          })));
-      })
-      .catch(() => { if (active) setClientLoadError(true); })
-      .finally(() => { if (active) setClientsLoading(false); });
-    return () => { active = false; };
-  }, [deliveryOpen, admin, code]);
   const [deliverWhatsapp, setDeliverWhatsapp] = useState("");
   const [deliverStockExpires, setDeliverStockExpires] = useState("");
   const deliveryDay = deliver ? businessToday() : "";
@@ -311,20 +294,32 @@ export function StockManagerDialog({
     : "";
   const providerShortfall = providerCoverageEndsEarly(deliver?.providerExpiresOn, deliveryExpiry);
   const [deliverSalePrice, setDeliverSalePrice] = useState("");
-  useEffect(()=>{
-    if(!admin || (!formOpen && !deliveryOpen))return;
-    let active=true;
-    void pricingLoad({data:{code}}).then(rows=>{if(active)setPrices(rows);}).catch(()=>{});
-    void opsLoad({ data: { code } }).then(result => {
-      if (!active) return;
-      const suppliers = result.records.filter(record => record.module === "providers");
-      setProviderCredits(Object.fromEntries(suppliers.map(record =>
-        [record.title.trim().toLowerCase(), Number(record.data.credit || 0)])));
-      setStockProviderNames([...new Set(suppliers.filter(record => record.status === "active")
-        .map(record => record.title.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")));
+  const stockOptionsOpen = formOpen || deliveryOpen;
+  useEffect(() => {
+    if (!admin || !stockOptionsOpen) return;
+    let active = true;
+    void pricingLoad({ data: { code } }).then(rows => {
+      if (active) setPrices(rows);
     }).catch(() => {});
-    return ()=>{active=false;};
-  },[admin,formOpen,deliveryOpen,code]);
+    return () => { active = false; };
+  }, [admin, stockOptionsOpen, code]);
+  useEffect(() => {
+    if (!admin || !stockOptionsOpen) return;
+    let active = true;
+    void opsStockOptions({ data: { code, includeClients: deliveryOpen } }).then(result => {
+      if (!active) return;
+      if (deliveryOpen) setRegisteredClients(result.clients);
+      setProviderCredits(Object.fromEntries(result.providers.map(provider =>
+        [provider.title.trim().toLowerCase(), provider.credit])));
+      setStockProviderNames([...new Set(result.providers.filter(provider => provider.status === "active")
+        .map(provider => provider.title.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")));
+    }).catch(() => {
+      if (active && deliveryOpen) setClientLoadError(true);
+    }).finally(() => {
+      if (active && deliveryOpen) setClientsLoading(false);
+    });
+    return () => { active = false; };
+  }, [admin, stockOptionsOpen, deliveryOpen, code]);
   const formPrice=prices.find(row=>row.key===pricingKey(form.platform,form.stockKind,form.durationMonths || 1));
   useEffect(()=>{
     if(!formOpen || form.id || !formPrice)return;

@@ -6,29 +6,50 @@ import { normalizeState } from "./storage";
 
 /** Supabase is the shared source of truth for the main MA² catalogs. */
 export const catalogSyncLoad = createServerFn({ method: "POST" })
-  .validator((value: unknown) => z.object({ token: z.string().min(20).max(1000).optional() }).parse(value))
-  .handler(async ({ data }): Promise<{ state: AppState; updatedAt: string | null }> => {
+  .validator((value: unknown) => z.object({
+    token: z.string().min(20).max(1000).optional(),
+    restoreSession: z.boolean().optional(),
+  }).parse(value))
+  .handler(async ({ data }): Promise<{
+    state: AppState;
+    updatedAt: string | null;
+    admin?: { mustChangePassword: boolean };
+  }> => {
     const { setResponseHeader } = await import("@tanstack/react-start/server");
     setResponseHeader("Cache-Control", "private, no-store");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    if (data.token) {
-      await (await import("@/lib/sessions.server")).requireServerSession(data.token);
-    }
     const db = supabaseAdmin as any;
-    const result = await db.from("catalog_app_state").select("state,updated_at").eq("id", 1).maybeSingle();
-    if (result.error) throw new Error("No se pudo cargar el catálogo");
-    const state = normalizeState(result.data?.state);
+    let admin: { mustChangePassword: boolean } | undefined;
     if (data.token) {
-      const settings = await db.from("notification_settings").select("admin_must_change").eq("id", 1).single();
-      if (settings.error || settings.data?.admin_must_change) throw new Error("Actualiza tu contraseña para continuar");
-      return { state, updatedAt: result.data?.updated_at ?? null };
+      const { requireServerSession, InvalidAdminSessionError } = await import("@/lib/sessions.server");
+      const session = await requireServerSession(data.token).catch(error => {
+        if (data.restoreSession && error instanceof InvalidAdminSessionError) return null;
+        throw error;
+      });
+      if (session) {
+        const settings = await db.from("notification_settings").select("admin_must_change").eq("id", 1).single();
+        if (settings.error || !settings.data) throw new Error("No se pudo validar el acceso al catálogo");
+        admin = { mustChangePassword: Boolean(settings.data.admin_must_change) };
+        if (!admin.mustChangePassword) {
+          const result = await db.from("catalog_app_state").select("state,updated_at").eq("id", 1).maybeSingle();
+          if (result.error) throw new Error("No se pudo cargar el catálogo");
+          return { state: normalizeState(result.data?.state), updatedAt: result.data?.updated_at ?? null, admin };
+        }
+        if (!data.restoreSession) throw new Error("Actualiza tu contraseña para continuar");
+      }
     }
 
     const customer = await import("@/lib/customer/customer.server");
-    const context = customer.hasCustomerSessionCookie("ma2")
-      ? await customer.customerContext("ma2").catch(() => null) : null;
-    const tier = context?.account.price_tier === "reseller" && !context.account.must_change ? "reseller" : "retail";
-    return { state: publicCatalogState(state, tier), updatedAt: result.data?.updated_at ?? null };
+    const tier = customer.hasCustomerSessionCookie("ma2")
+      ? await customer.customerCatalogTier().catch(() => "retail" as const)
+      : "retail";
+    const result = await db.rpc("ma2_public_catalog", { p_tier: tier }).maybeSingle();
+    if (result.error) throw new Error("No se pudo cargar el catálogo");
+    return {
+      state: publicCatalogState(normalizeState(result.data?.state), tier),
+      updatedAt: result.data?.updated_at ?? null,
+      admin,
+    };
   });
 
 export const catalogSyncSave = createServerFn({ method: "POST" })
