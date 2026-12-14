@@ -4,7 +4,7 @@ import { DeliveryDates } from "@/components/workspace/delivery-dates";
 import { WhatsAppNotice } from "@/components/workspace/delivery-card";
 import { ReleaseStockForm, RenewStockForm } from "@/components/workspace/stock-validity-form";
 import { isParamountProfile, providerValidity, releaseBlock } from "@/lib/stock/validity";
-import { isMicrosoftInvitation } from "@/lib/stock/delivery-panel";
+import { isMicrosoftInvitation, stockCredentialsText } from "@/lib/stock/delivery-panel";
 import { fileToAttachment } from "@/lib/deliveries/read-attachment";
 import { opsLoad } from "@/lib/workspace/operations.functions";
 import { ContactPhoneInput } from "@/components/workspace/contact-phone-input";
@@ -659,15 +659,16 @@ export function StockManagerDialog({
   }
 
   async function copyFullAccess(x: StockItem, whatsapp = false) {
-    const body = [
-      `📺 ${x.platform}`,
-      x.username ? (isMicrosoftInvitation(x)?`🔗: ${x.username}`:`✉️: ${x.username}`) : "",
-      x.password && !isMicrosoftInvitation(x) ? `🔑: ${x.password}` : "",
-      x.profileName ? `👤: ${x.profileName}` : "",
-      x.profilePin ? `🔢: ${x.profilePin}` : "",
-    ].filter(Boolean).join("\n");
-    const reference=whatsapp&&admin?await stockAdminClientReference({data:{code,id:x.id}}).catch(()=>""):"";
-    await copyText(whatsapp ? `Hola ${x.clientName || ""}, aquí tienes tu acceso:\n\n${body}${x.expiresOn ? "\n📅 Vence: " + x.expiresOn : ""}`+transferReferenceMessage(reference) : body);
+    const body = stockCredentialsText(x);
+    try {
+      await copyText(whatsapp ? async () => {
+        const reference = admin ? await stockAdminClientReference({ data: { code, id: x.id } }).catch(() => "") : "";
+        return `Hola ${x.clientName || ""}, aquí tienes tu acceso:\n\n${body}${x.expiresOn ? "\n📅 Vence: " + x.expiresOn : ""}` + transferReferenceMessage(reference);
+      } : body);
+    } catch (cause) {
+      toast.error(err(cause));
+      return;
+    }
     toast.success(whatsapp ? "Mensaje para WhatsApp copiado" : "Acceso completo copiado");
   }
 
@@ -842,13 +843,7 @@ export function StockManagerDialog({
         return;
       }
       if (admin) {
-        const text = [
-          `📺 ${deliver.platform}`,
-          isMicrosoftInvitation(deliver) ? `🔗: ${deliver.username}` : `✉️: ${deliver.username}`,
-          isMicrosoftInvitation(deliver) ? "" : `🔑: ${deliver.password}`,
-          deliver.profileName && `👤: ${deliver.profileName}`,
-          deliver.profilePin && `🔢: ${deliver.profilePin}`,
-        ].filter(Boolean).join("\n");
+        const text = stockCredentialsText(deliver);
         setDeliveryResult({link:"", text, phone:phoneNumber(res.whatsapp || deliverWhatsapp), item:deliver, password:"", ficha:""});
         setDeliver(null);
         toast.success("Entrega registrada");
@@ -1604,7 +1599,7 @@ export function StockManagerDialog({
               <Button variant="outline" onClick={() => void copyValue("Enlace de entrega", deliveryResult.link)}>🔗 Copiar enlace de entrega</Button></>}
               {!demo && <Button variant="outline" onClick={() => window.open("https://wa.me/" + deliveryResult.phone + "?text=" + encodeURIComponent(deliveryResult.text), "_blank", "noopener,noreferrer")}><MessageCircle className="mr-1 size-4" />Compartir por WhatsApp</Button>}
               {!demo && deliveryResult.password ? <Button variant="outline" onClick={() => window.open("https://wa.me/" + deliveryResult.phone + "?text=" + encodeURIComponent("Contraseña del documento protegido: " + deliveryResult.password), "_blank", "noopener,noreferrer")}>Enviar contraseña del documento por WhatsApp</Button> : null}
-              <Button variant="ghost" onClick={() => {setDeliveryResult(null);onDelivered?.();}}>Ir a Entregas</Button>
+              <Button variant="ghost" onClick={() => {setDeliveryResult(null);onDelivered?.();}}>{onDelivered ? "Ir a Entregas" : "Cerrar"}</Button>
             </div> : null}
           </DialogContent>
         </Dialog>

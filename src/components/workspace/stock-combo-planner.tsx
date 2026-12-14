@@ -62,7 +62,8 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
     groups.set(key, group);
   }
   const suggestedTotal = chosen.reduce((sum, row) => sum + Math.round(selection[row.id].price * 100), 0) / 100;
-  const total = totalInput === null ? suggestedTotal : Number(totalInput);
+  const defaultTotal = pendingOrder?.total ?? suggestedTotal;
+  const total = totalInput === null ? defaultTotal : Number(totalInput);
   const totalValid = (totalInput === null || totalInput.trim() !== "") && Number.isFinite(total) && total >= 0 && total <= 1000000 && Math.abs(total * 100 - Math.round(total * 100)) < 1e-6 && (total === 0 || chosen.some(row => !selection[row.id].gift));
   const clients = records.filter(row => row.module === "clients" && row.status === "active" &&
     (!row.data.shopId || row.data.shopId === "main"));
@@ -192,7 +193,7 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
         </div>;
       }) : <p>No hay cuentas disponibles de esta modalidad.</p>}
       <form className="space-y-3" onSubmit={event => { event.preventDefault(); void assign(); }}>
-        <div className="rounded-xl bg-muted p-3"><strong>{chosen.length} cuentas seleccionadas</strong><label className="seller-field mt-2"><span>Total cobrado (MXN)</span><Input type="number" inputMode="decimal" min={0} max={1000000} step="0.01" required value={totalInput ?? String(suggestedTotal)} disabled={busy} onChange={event => setTotalInput(event.target.value)}/></label></div>
+        <div className="rounded-xl bg-muted p-3"><strong>{chosen.length} cuentas seleccionadas</strong><label className="seller-field mt-2"><span>Total cobrado (MXN)</span><Input type="number" inputMode="decimal" min={0} max={1000000} step="0.01" required value={totalInput ?? String(defaultTotal)} disabled={busy} onChange={event => setTotalInput(event.target.value)}/></label></div>
         <label className="seller-field">
           <span>Nombre del combo</span>
           <Input value={title} onChange={event => setTitle(event.target.value)}
@@ -211,12 +212,14 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
         <strong>Entrega registrada</strong>
         <Button type="button" onClick={async () => {
           try {
-            const text = await comboCopyCredentials({data:{code:getSavedCode(),id:result.id}});
-            if (!text) throw new Error("No hay credenciales disponibles");
-            await copyText(text);
+            await copyText(() => comboCopyCredentials({data:{code:getSavedCode(),id:result.id}}));
             toast.success("Credenciales copiadas");
           } catch (cause) { toast.error(cause instanceof Error ? cause.message : "No se pudieron copiar las credenciales"); }
         }}>Copiar credenciales</Button>
+        {result.url && <Button type="button" variant="outline" onClick={async () => {
+          try { await copyText(result.text); toast.success("Documento copiado"); }
+          catch (cause) { toast.error(cause instanceof Error ? cause.message : "No se pudo copiar el documento"); }
+        }}>Copiar documento protegido</Button>}
         {onDelivered && <Button variant="outline" onClick={onDelivered}>Ir a Entregas</Button>}
       </div>}
       </div>

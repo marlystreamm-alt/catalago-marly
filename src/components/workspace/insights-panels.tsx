@@ -1,4 +1,5 @@
 import { isStockClosure } from "@/lib/stock/profile-occupancy";
+import { stockCredentialsText } from "@/lib/stock/delivery-panel";
 import { ReportAccountButton } from "./support-panel";
 import { DeliveryCard } from "./delivery-card";
 import { ReleaseStockForm, RenewStockForm } from "./stock-validity-form";
@@ -34,7 +35,7 @@ import { EmptyState, errorText, exportRows, ResourcePanel } from "./resource-pan
 import { BusinessTools } from "@/components/catalog/business-tools";
 import { menusList } from "@/lib/menus/menus.functions";
 import type { MenuBusiness } from "@/lib/menus/types";
-export function StockInsights({ sales = false, showSummary = true, limits=DEFAULT_RENEWAL_LIMITS, onChanged, scope, comboRecords=[], manualRecords=[], clients=[], onShowClosed, webRows=[] }: { sales?: boolean; showSummary?:boolean; limits?:RenewalLimits; onChanged?:()=>void; scope?:"deliveries"|"review"|"closed"|"vigencias"; comboRecords?:OpsRecord[]; manualRecords?:OpsRecord[]; clients?:OpsRecord[]; onShowClosed?:()=>void; webRows?:WebOrderRow[] }) {
+export function StockInsights({ sales = false, showSummary = true, limits=DEFAULT_RENEWAL_LIMITS, onChanged, scope, comboRecords=[], manualRecords=[], clients=[], onShowClosed, webRows=[], refreshKey=0 }: { sales?: boolean; showSummary?:boolean; limits?:RenewalLimits; onChanged?:()=>void; scope?:"deliveries"|"review"|"closed"|"vigencias"; comboRecords?:OpsRecord[]; manualRecords?:OpsRecord[]; clients?:OpsRecord[]; onShowClosed?:()=>void; webRows?:WebOrderRow[]; refreshKey?:number }) {
   const [items, setItems] = useState<StockItem[]>([]);
   const [releasedSales, setReleasedSales] = useState<StockItem[]>([]);
   const [pendingOrderIds,setPendingOrderIds]=useState<Set<string>>(new Set());
@@ -79,7 +80,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
   };
   useEffect(() => {
     void load();
-  }, []);
+  }, [refreshKey]);
   const today = businessToday();
   const archivedByOrder = new Map(releasedSales.filter(row => row.relatedOrderId).map(row => [row.relatedOrderId, row]));
   const ordersByAlias = new Map<string,CyberDocsOrder>();
@@ -273,11 +274,11 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
     setDialog({ title: "Editar pedido", content:
       <CyberDocsOrdersDialog key={order.id} embedded initialSelectedId={order.id} stage="deliveries" /> });
   }
-  function openCredentials(copy: (() => Promise<string>) | undefined, documentId?: string) {
+  function openCredentials(copy: string | (() => Promise<string>) | undefined, documentId?: string) {
     if (!documentId && !copy) return;
     const copyCredentials = async () => {
       if (!copy) return;
-      try { await copyText(await copy()); toast.success("Credenciales copiadas"); }
+      try { await copyText(copy); toast.success("Credenciales copiadas"); }
       catch (cause) { toast.error(errorText(cause)); }
     };
     if (!documentId) { void copyCredentials(); return; }
@@ -434,10 +435,15 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               const linkedClient = linkedRequest?.data.clientId ? clientById.get(String(linkedRequest.data.clientId)) : undefined;
               const webOrder = webById.get(r.relatedOrderId);
               const phone = [clientWhatsapp, linkedClient?.data.whatsapp, webOrder?.whatsapp].find(value => value && validWhatsApp(value)) || "";
-              const copy = async () => {
-                return [`📺 ${r.platform}`, root?.username && `✉️: ${root.username}`,
-                  root?.password && `🔑: ${root.password}`, r.profileName && `👤: ${r.profileName}`, r.profilePin && `🔢: ${r.profilePin}`].filter(Boolean).join("\n");
-              };
+              const clientPhone = phoneNumber(phone);
+              const phoneMatches=clientPhone?clients.filter(candidate=>phoneNumber(candidate.data.whatsapp||"")===clientPhone):[];
+              const client = linkedClient || (phoneMatches.length===1 ? phoneMatches[0] : undefined);
+              const resellerComplete=client?.priceTier==="reseller"&&r.stockKind!=="profile"&&r.accountType!=="split_parent"&&!r.parentStockId;
+              const copy = [
+                stockCredentialsText({ ...r, username: root?.username || r.username, password: root?.password || r.password }),
+                ...(resellerComplete ? [root?.panelUrl && "Link del panel: "+root.panelUrl, root?.panelUsername && "Usuario del panel: "+root.panelUsername,
+                  root?.panelPassword && "Contraseña del panel: "+root.panelPassword] : []),
+              ].filter(Boolean).join("\n");
               const closed = isClosed(r) || withoutSubscription;
               const original = items.find(item => item.id === r.id) || r;
               const releaseBlocked = releaseBlock(original, today, linkedOrder?.expiresOn);

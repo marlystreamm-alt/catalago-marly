@@ -409,6 +409,7 @@ export function SellerWorkspace() {
   const [selectingReplacement, setSelectingReplacement] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [stockPlatformFilter, setStockPlatformFilter] = useState<{ key: string; platform: string } | null>(null);
+  const [inventoryRevision, setInventoryRevision] = useState(0);
   const [assignClient, setAssignClient] = useState<OpsRecord | null>(null);
   const [addStock, setAddStock] = useState(false);
   const [walletClient, setWalletClient] = useState("");
@@ -494,7 +495,7 @@ export function SellerWorkspace() {
   }}/>;
   const renewalConfig=records.find(r=>r.module==="config"&&r.status==="active")?.data;
   const inventoryHistory = (scope: "deliveries" | "vigencias" | "closed", webRows?: import("@/components/customer/web-orders").WebOrderRow[]) => (
-    <StockInsights key={scope} scope={scope} webRows={webRows} comboRecords={records.filter(r=>r.module==="requests"&&r.status==="completed"&&Boolean(r.data.comboStockIds))} manualRecords={records.filter(r=>r.module==="requests"&&r.status==="completed"&&!r.data.comboStockIds)} clients={records.filter(r=>r.module==="clients")} onShowClosed={()=>changeInventoryView("closed")} limits={renewalLimits(renewalConfig?.renewalRedDays,renewalConfig?.renewalYellowDays)} onChanged={()=>void load()}/>
+    <StockInsights key={scope} scope={scope} refreshKey={inventoryRevision} webRows={webRows} comboRecords={records.filter(r=>r.module==="requests"&&r.status==="completed"&&Boolean(r.data.comboStockIds))} manualRecords={records.filter(r=>r.module==="requests"&&r.status==="completed"&&!r.data.comboStockIds)} clients={records.filter(r=>r.module==="clients")} onShowClosed={()=>changeInventoryView("closed")} limits={renewalLimits(renewalConfig?.renewalRedDays,renewalConfig?.renewalYellowDays)} onChanged={()=>void load()}/>
   );
   const deliveryHistory = <WebOrders stage="deliveries" onOpenOrder={()=>{}} renderRows={(webRows, _refresh, error) => <>
     {error && <p role="alert" className="seller-error">{error}</p>}
@@ -655,7 +656,10 @@ export function SellerWorkspace() {
   else content = resource(section as Module);
   return (
     <MainStockPlatformImages>
-    <ReportAccountProvider records={records} reload={load} clients={records.filter(row => row.module === "clients" && row.status === "active" && (!row.data.shopId || row.data.shopId === "main")).map(opsClient)} onReported={(id, replacement) => {
+    <ReportAccountProvider records={records} reload={async () => {
+      await load();
+      setInventoryRevision(value => value + 1);
+    }} clients={records.filter(row => row.module === "clients" && row.status === "active" && (!row.data.shopId || row.data.shopId === "main")).map(opsClient)} onReported={(id, replacement) => {
       navigate("reports"); setSelectedSupportId(id); if (replacement) setSupportReplacementId(id); void load();
     }}>
     <SellerLayout

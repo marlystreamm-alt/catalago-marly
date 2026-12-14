@@ -21,6 +21,17 @@ export function isMicrosoftInvitation(item: Pick<StockItem, "platform" | "userna
     /^https:\/\/aka\.ms\/\S+$/i.test(item.username.trim());
 }
 
+export function stockCredentialsText(item: Pick<StockItem, "platform" | "username" | "password" | "profileName" | "profilePin">) {
+  const invitation = isMicrosoftInvitation(item);
+  return [
+    `📺 ${item.platform}`,
+    item.username && (invitation ? `🔗: ${item.username}` : `✉️: ${item.username}`),
+    !invitation && item.password && `🔑: ${item.password}`,
+    item.profileName && `👤: ${item.profileName}`,
+    item.profilePin && `🔢: ${item.profilePin}`,
+  ].filter(Boolean).join("\n");
+}
+
 export function stockDeliveryAccess(
   item: PanelStock & Pick<StockItem, "platform" | "username" | "password">,
   priceTier?: string,

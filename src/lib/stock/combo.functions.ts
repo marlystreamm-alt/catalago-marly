@@ -2,17 +2,15 @@ import {createServerFn} from "@tanstack/react-start";
 import {z} from "zod";
 import {isStockClosure,profileSlot} from "@/lib/stock/profile-occupancy";
 import type {ProtectedDeliveryPrivate} from "@/lib/deliveries/types";
-import { isMicrosoftInvitation } from "./delivery-panel";
-import type { StockItem } from "./types";
-function accessText(unit: StockItem) {
- return [`📺 ${unit.platform}`, unit.username && (isMicrosoftInvitation(unit) ? `🔗: ${unit.username}` : `✉️: ${unit.username}`), !isMicrosoftInvitation(unit) && unit.password && `🔑: ${unit.password}`, unit.profileName && `👤: ${unit.profileName}`, unit.profilePin && `🔢: ${unit.profilePin}`].filter(Boolean).join("\n");
-}
+import { stockCredentialsText } from "./delivery-panel";
+import { comboServices } from "./combo-delivery";
 const auth=z.object({code:z.string().min(4).max(1000)});
 const kind = z.enum(["profile", "complete", "mixed"]);
 const comboUnit = z.object({
   id: z.string().uuid(),
   version: z.string().datetime({ offset: true }),
-  price: z.number().finite().min(0).max(1000000),
+  price: z.number().finite().min(0).max(1000000)
+    .refine(price => Math.abs(price * 100 - Math.round(price * 100)) < 1e-6, "Usa como máximo dos decimales"),
   gift: z.boolean().default(false),
 }).refine(unit => !unit.gift || unit.price === 0, "El obsequio debe tener importe de $0");
 type ComboInventoryRow = {
@@ -152,15 +150,21 @@ export const comboCopyCredentials=createServerFn({method:"POST"}).validator((v:u
  const { phoneNumber }=await import("@/lib/workspace/model");
  const client=await ops.readRecord(record.data.clientId);
  const ids: string[]=JSON.parse(record.data.comboStockIds);
- const services: {id:string;originalOrder?:string}[]=JSON.parse(record.data.comboServices||"[]");
+ const services = new Map(comboServices(record).map(service => [service.id, service]));
  const {data:rows,error}=await ops.opsDB().from("stock_items").select("*").in("id",ids).is("business_id",null);
  if(error||!rows)throw new Error("No se pudieron consultar las credenciales.");
  const {rowToStock}=await import("./stock.server");
- const units=await Promise.all(rows.map(rowToStock));
- const phone=phoneNumber(client.data.whatsapp||"");
- const eligible=units.filter(unit=>phone&&phoneNumber(unit.clientWhatsapp)===phone&&unit.status!=="available"&&!isStockClosure(unit.renewalStatus)&&(unit.relatedOrderId===record.id||services.some(service=>service.id===unit.id&&service.originalOrder&&service.originalOrder===unit.relatedOrderId)));
+ const units = await Promise.all(rows.map(rowToStock));
+ const phone = phoneNumber(client.data.whatsapp || "");
+ const eligible = units.filter(unit => {
+   if (!unit.username || !unit.password || unit.status === "available" || isStockClosure(unit.renewalStatus)) return false;
+   if (unit.relatedOrderId === record.id) return true;
+   const service = services.get(unit.id);
+   return Boolean(phone && phoneNumber(unit.clientWhatsapp) === phone && service?.originalDelivered &&
+     service.originalDelivered === unit.deliveredOn && (service.originalOrder || "") === unit.relatedOrderId);
+ });
  if(!eligible.length)throw new Error("No hay accesos asignados a este cliente en el combo.");
- return eligible.map(accessText).join("\n\n");
+ return eligible.map(stockCredentialsText).join("\n\n");
 });
 
 const historicalItem = z.object({

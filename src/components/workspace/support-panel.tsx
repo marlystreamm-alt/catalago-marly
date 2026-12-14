@@ -43,6 +43,7 @@ import { supportProviderDraft } from "@/lib/support/provider-support.functions";
 import { deliveryDateLabel } from "@/lib/stock/delivery-sort";
 import { businessToday } from "@/lib/stock/duration";
 import { money, phoneNumber, validWhatsApp, type OpsRecord } from "@/lib/workspace/model";
+import { opsGet } from "@/lib/workspace/operations.functions";
 import {
   supportCreate,
   supportDetails,
@@ -108,11 +109,30 @@ export function ReportAccountProvider({
 }) {
   const [target, setTarget] = useState<Target | null>(null);
   const [replacementCaseId, setReplacementCaseId] = useState("");
-  const replacementCase = records.find(record => record.id === replacementCaseId && record.supportStockId);
+  const [loadedCase, setLoadedCase] = useState<OpsRecord | null>(null);
+  const [caseError, setCaseError] = useState("");
+  const replacementCase = records.find(record => record.id === replacementCaseId && record.supportStockId)
+    ?? (loadedCase?.id === replacementCaseId ? loadedCase : null);
+  useEffect(() => {
+    if (!replacementCaseId || replacementCase) return;
+    let live = true;
+    void opsGet({ data: { code: code(), id: replacementCaseId } }).then(record => {
+      if (!record.supportStockId || record.module !== "reports") throw new Error("Reporte no disponible.");
+      if (live) setLoadedCase(record);
+    }).catch(error => { if (live) setCaseError(errorText(error)); });
+    return () => { live = false; };
+  }, [replacementCaseId, replacementCase]);
+
+  function openCase(id: string) {
+    setCaseError("");
+    setLoadedCase(null);
+    setReplacementCaseId(id);
+  }
+
   function openTarget(next: Target) {
     if (next.replacement && next.stockId && reload) {
-      const existing = records.find(record => record.supportStockId === next.stockId && record.status !== "resolved");
-      if (existing) { setReplacementCaseId(existing.id); return; }
+      const existing = records.find(record => record.module === "reports" && record.supportStockId === next.stockId && record.status !== "resolved");
+      if (existing) { openCase(existing.id); return; }
     }
     setTarget(next);
   }
@@ -127,8 +147,7 @@ export function ReportAccountProvider({
           onReported={(id) => {
             setTarget(null);
             if (target.replacement && target.stockId && reload) {
-              setReplacementCaseId(id);
-              void reload().catch(error => { toast.error(errorText(error)); setReplacementCaseId(""); });
+              openCase(id);
             } else onReported(id, target.replacement);
           }}
         />
@@ -137,6 +156,7 @@ export function ReportAccountProvider({
         ? <SupportCard key={replacementCaseId} report={replacementCase} initialOpen openReplacementOnLoad replacementOnly reload={reload} onCloseReplacement={() => setReplacementCaseId("")}/>
         : <Dialog open onOpenChange={open => { if (!open) setReplacementCaseId(""); }}><DialogContent>
           <DialogHeader><DialogTitle>Registrar reemplazo</DialogTitle><DialogDescription>Consultando la entrega original…</DialogDescription></DialogHeader>
+          {caseError && <p role="alert" className="text-sm text-destructive">{caseError}</p>}
           <Button variant="outline" onClick={() => setReplacementCaseId("")}>Cerrar</Button>
         </DialogContent></Dialog>)}
     </ReportContext.Provider>
@@ -388,8 +408,9 @@ export function SupportPanel({
 
 function replacementMessage(
   title: string,
-  result: { id: string; token: string; accessPassword?: string },
+  result: Awaited<ReturnType<typeof supportReplacementLink>>,
 ) {
+  if (result.credentials !== undefined) return result.credentials;
   return `Reposición · ${title}\n${location.origin}/e/${result.id}?t=${encodeURIComponent(result.token)}\nClave del documento: ${result.accessPassword}`;
 }
 
@@ -437,6 +458,7 @@ function SupportCard({
     }
   }
   const [replacementResult, setReplacementResult] = useState("");
+  const [protectReplacement, setProtectReplacement] = useState(false);
   const [creditOpen, setCreditOpen] = useState(false);
   const [draft, setDraft] = useState<Awaited<ReturnType<typeof supportProviderDraft>> | null>(null);
   const info = report.data;
@@ -481,6 +503,7 @@ function SupportCard({
     }
   }
   async function openReplacement() {
+              setProtectReplacement(false);
               setReplacementSource("credentials");
               setReplacementResult("");
               setOriginal(null);
@@ -538,8 +561,8 @@ function SupportCard({
                   <Button
                     size="sm"
                     onClick={async () => {
-                      await copyText(replacementResult);
-                      toast.success("Entrega copiada");
+                      try { await copyText(replacementResult); toast.success("Entrega copiada"); }
+                      catch (error) { toast.error(errorText(error)); }
                     }}
                   >
                     Copiar entrega
@@ -577,6 +600,7 @@ function SupportCard({
                           code: code(),
                           caseId: report.id,
                           ...choice,
+                          protect: protectReplacement,
                           note: String(values.get("note") || ""),
                         },
                       });
@@ -712,8 +736,13 @@ function SupportCard({
                     <p className="text-xs text-muted-foreground" role="status">Consultando vigencia original…</p>
                   )}
                   <details className="seller-disclosure">
-                    <summary className="text-sm font-medium">Indicaciones al cliente</summary>
+                    <summary className="text-sm font-medium">Más opciones</summary>
                     <div className="seller-disclosure-body">
+                      <label className="flex items-center gap-2 text-sm">
+                        <input type="checkbox" checked={protectReplacement} disabled={busy}
+                          onChange={event => setProtectReplacement(event.target.checked)} />
+                        Entrega con documento protegido
+                      </label>
                       <Textarea name="note" aria-label="Indicaciones al cliente" maxLength={1000} rows={2} />
                     </div>
                   </details>
@@ -1090,10 +1119,9 @@ function SupportCard({
                 <DropdownMenuItem
                   onSelect={async () => {
                     try {
-                      const result = await supportReplacementLink({
+                      await copyText(async () => replacementMessage(report.title, await supportReplacementLink({
                         data: { code: code(), caseId: report.id },
-                      });
-                      await copyText(replacementMessage(report.title, result));
+                      })));
                       toast.success("Entrega copiada");
                     } catch (e) {
                       toast.error(errorText(e));
