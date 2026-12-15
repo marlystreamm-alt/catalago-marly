@@ -19,6 +19,7 @@ import { Route as PlataformaRouteImport } from './routes/plataforma'
 import { Route as RecuperarAccesoRouteImport } from './routes/recuperar-acceso'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as VerificarRespaldoRouteImport } from './routes/verificar-respaldo'
 import { Route as ClienteIdRouteImport } from './routes/cliente.$id'
 import { Route as DemoIdRouteImport } from './routes/demo.$id'
 import { Route as EIdRouteImport } from './routes/e.$id'
@@ -77,6 +78,11 @@ const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   id: '/sitemap.xml',
   path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VerificarRespaldoRoute = VerificarRespaldoRouteImport.update({
+  id: '/verificar-respaldo',
+  path: '/verificar-respaldo',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ClienteIdRoute = ClienteIdRouteImport.update({
@@ -138,6 +144,7 @@ export interface FileRoutesByFullPath {
   '/recuperar-acceso': typeof RecuperarAccesoRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/verificar-respaldo': typeof VerificarRespaldoRoute
   '/cliente/$id': typeof ClienteIdRoute
   '/demo/$id': typeof DemoIdRoute
   '/e/$id': typeof EIdRoute
@@ -159,6 +166,7 @@ export interface FileRoutesByTo {
   '/recuperar-acceso': typeof RecuperarAccesoRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/verificar-respaldo': typeof VerificarRespaldoRoute
   '/cliente/$id': typeof ClienteIdRoute
   '/demo/$id': typeof DemoIdRoute
   '/e/$id': typeof EIdRoute
@@ -181,6 +189,7 @@ export interface FileRoutesById {
   '/recuperar-acceso': typeof RecuperarAccesoRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/verificar-respaldo': typeof VerificarRespaldoRoute
   '/cliente/$id': typeof ClienteIdRoute
   '/demo/$id': typeof DemoIdRoute
   '/e/$id': typeof EIdRoute
@@ -204,6 +213,7 @@ export interface FileRouteTypes {
     | '/recuperar-acceso'
     | '/robots.txt'
     | '/sitemap.xml'
+    | '/verificar-respaldo'
     | '/cliente/$id'
     | '/demo/$id'
     | '/e/$id'
@@ -225,6 +235,7 @@ export interface FileRouteTypes {
     | '/recuperar-acceso'
     | '/robots.txt'
     | '/sitemap.xml'
+    | '/verificar-respaldo'
     | '/cliente/$id'
     | '/demo/$id'
     | '/e/$id'
@@ -246,6 +257,7 @@ export interface FileRouteTypes {
     | '/recuperar-acceso'
     | '/robots.txt'
     | '/sitemap.xml'
+    | '/verificar-respaldo'
     | '/cliente/$id'
     | '/demo/$id'
     | '/e/$id'
@@ -268,6 +280,7 @@ export interface RootRouteChildren {
   RecuperarAccesoRoute: typeof RecuperarAccesoRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  VerificarRespaldoRoute: typeof VerificarRespaldoRoute
   ClienteIdRoute: typeof ClienteIdRoute
   DemoIdRoute: typeof DemoIdRoute
   EIdRoute: typeof EIdRoute
@@ -351,6 +364,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/verificar-respaldo': {
+      id: '/verificar-respaldo'
+      path: '/verificar-respaldo'
+      fullPath: '/verificar-respaldo'
+      preLoaderRoute: typeof VerificarRespaldoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/cliente/$id': {
       id: '/cliente/$id'
       path: '/cliente/$id'
@@ -428,6 +448,7 @@ const rootRouteChildren: RootRouteChildren = {
   RecuperarAccesoRoute: RecuperarAccesoRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
+  VerificarRespaldoRoute: VerificarRespaldoRoute,
   ClienteIdRoute: ClienteIdRoute,
   DemoIdRoute: DemoIdRoute,
   EIdRoute: EIdRoute,

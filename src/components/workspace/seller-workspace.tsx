@@ -506,6 +506,9 @@ export function SellerWorkspace() {
     content = (
     <div className="space-y-4">
       <QuickFinance openFinance={() => navigate("finance")} />
+      <Button asChild variant="outline" className="min-h-11">
+        <a href="/verificar-respaldo">Verificar respaldo</a>
+      </Button>
       {summary && (
       <SellerHome
         stock={summary}
