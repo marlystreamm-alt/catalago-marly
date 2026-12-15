@@ -88,14 +88,24 @@ export function platformFamily(name: string) {
   const found = [...new Set(brands.filter(([pattern]) => pattern.test(words)).map(([, brand]) => brand))];
   if (found.length > 1) return found.join(" + ");
   if (/\s\+\s|\bcombo\b/i.test(label)) return label;
-  return found[0] ?? label;
+  if (found[0]) return found[0];
+  return label.replace(/(?:\s*[·–—-]\s*|\s+)(?:\d{1,2}\s*(?:mes(?:es)?|m|a[nñ]os?)|mensual|anual)\s*$/i,"").trim() || label;
+}
+
+/** Platform identity is shared for search and filters. Product keys stay independent. */
+export function platformCatalogName(name: string) {
+  return name.trim() ? platformFamily(name) : "";
+}
+
+export function platformCatalogKey(name: string) {
+  return normalized(platformCatalogName(name));
 }
 
 export function groupPlatforms<T>(items: T[], nameOf: (item: T) => string) {
   const groups = new Map<string, { name: string; items: T[] }>();
   for (const item of items) {
-    const name = platformFamily(nameOf(item));
-    const key = normalized(name);
+    const name = platformCatalogName(nameOf(item));
+    const key = platformCatalogKey(name);
     const group = groups.get(key) ?? { name, items: [] };
     group.items.push(item);
     groups.set(key, group);

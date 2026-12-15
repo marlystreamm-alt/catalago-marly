@@ -1,4 +1,5 @@
 import { ClientPicker, type ClientChoice } from "./client-picker";
+import { customerWarrantyQuote } from "@/lib/support/customer-warranty";
 import { reportStage, reportStages } from "@/lib/support/report-stage";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import {
@@ -47,6 +48,9 @@ import { opsGet } from "@/lib/workspace/operations.functions";
 import {
   supportCreate,
   supportDetails,
+  supportCustomerWarranty,
+  supportCustomerRefund,
+  supportFamilyHold,
   supportOpenEvidence,
   supportPrepareReplacement,
   supportReplacementOptions,
@@ -58,6 +62,64 @@ import {
   type SupportAction,
   type SupportEvidenceType,
 } from "@/lib/support/support.functions";
+
+async function saveEvidence(caseId: string, file: File) {
+  if (file.size > 3_000_000) throw new Error("El archivo supera 3 MB.");
+  const contents = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("No se pudo leer el archivo."));
+    reader.readAsDataURL(file);
+  });
+  return supportSaveEvidence({data:{code:code(),caseId,fileId:crypto.randomUUID(),name:file.name,
+    type:file.type as SupportEvidenceType,contents}});
+}
+
+function CustomerWarrantyForm({caseId,onDone}:{caseId:string;onDone:()=>Promise<void>}) {
+  const [source,setSource]=useState<Awaited<ReturnType<typeof supportCustomerWarranty>>>();
+  const [days,setDays]=useState(25);
+  const [override,setOverride]=useState("");
+  const [exception,setException]=useState("");
+  const [error,setError]=useState("");
+  const [saving,setSaving]=useState(false);
+  useEffect(()=>{
+    let active=true;
+    void supportCustomerWarranty({data:{code:code(),caseId}}).then(data=>{
+      if(active){setDays(data.defaultDays);setSource(data);}
+    }).catch(cause=>{if(active)setError(errorText(cause));});
+    return ()=>{active=false;};
+  },[caseId]);
+  const quote=source ? customerWarrantyQuote(source.deliveredOn,source.reportedOn,source.paidCents,days) : null;
+  if(!quote || !source) return <p role="status">{error || "Consultando la venta original…"}</p>;
+  const cents=override==="" ? quote.suggestedCents : Math.round(Number(override)*100);
+  return <form className="grid gap-3" onSubmit={async event=>{
+    event.preventDefault();
+    if(saving || !Number.isSafeInteger(cents) || cents<1 || (!quote.eligible && !exception.trim())) return;
+    setSaving(true);setError("");
+    try {
+      await supportCustomerRefund({data:{code:code(),caseId,days,cents,exception}});
+      await onDone();toast.success("Saldo a favor del cliente registrado");
+    } catch(cause){setError(errorText(cause));}
+    finally{setSaving(false);}
+  }}>
+    <p>Pagó {money(source.paidCents/100)} · Reportado el {deliveryDateLabel(source.reportedOn)}</p>
+    <label className="seller-field">Base de garantía
+      <select className="buyer-select" value={days} onChange={event=>{setDays(Number(event.target.value));setOverride("");}}>
+        {[...new Set([source.defaultDays,25,30])].map(value=><option key={value} value={value}>{value} días</option>)}
+      </select>
+    </label>
+    <p className="text-sm">{quote.usedDays ?? "Sin dato"} días utilizados · {quote.remainingDays} días restantes · Sugerido {money(quote.suggestedCents/100)}</p>
+    <label className="seller-field">Importe a otorgar
+      <Input type="number" step="0.01" min="0" value={override || String(quote.suggestedCents/100)} onChange={event=>setOverride(event.target.value)} />
+    </label>
+    {!quote.eligible && <label className="seller-field">Motivo de la excepción fuera de garantía
+      <Textarea required maxLength={500} value={exception} onChange={event=>setException(event.target.value)} />
+    </label>}
+    {error && <p role="alert">{error}</p>}
+    <p className="text-xs">Esta acción abona el saldo del cliente y cierra su acceso anterior.</p>
+    <Button className="min-h-11" disabled={saving || cents<1 || (!quote.eligible && !exception.trim())}>Confirmar saldo a favor</Button>
+  </form>;
+}
 
 type Target = { stockId?: string; clientId?: string; provider?: string; replacement?: boolean };
 const ReportContext = createContext<{
@@ -254,6 +316,11 @@ function ReportDialog({
                     notes: String(values.get("notes") || ""),
                   },
                 });
+                const file=values.get("evidence");
+                if (file instanceof File && file.size) {
+                  try {await saveEvidence(result.id,file);}
+                  catch (cause) {toast.warning("Reporte guardado. Puedes volver a adjuntar desde la ficha. "+errorText(cause));}
+                }
                 toast.success("Cuenta en Soporte");
                 onReported(result.id);
               } catch (e) {
@@ -280,16 +347,6 @@ function ReportDialog({
               </select>
             </label>}
             <label className="seller-field">
-              Fecha de falla
-              <Input
-                required
-                name="date"
-                type="date"
-                defaultValue={businessToday()}
-                max={businessToday()}
-              />
-            </label>
-            <label className="seller-field">
               Problema
               <Input
                 required
@@ -299,7 +356,22 @@ function ReportDialog({
                 placeholder="Ej. Sin suscripción"
               />
             </label>
-            <details><summary className="cursor-pointer text-sm">Observaciones internas (opcional)</summary><Textarea name="notes" maxLength={3000} rows={2} /></details>
+            <label className="seller-field">Evidencia privada (opcional)
+              <Input type="file" name="evidence" accept="image/jpeg,image/png,image/webp,.heic,.heif,.pdf,video/mp4,video/quicktime" />
+            </label>
+            <details><summary className="cursor-pointer text-sm">Fecha y observaciones</summary>
+              <label className="seller-field">
+              Fecha de falla
+              <Input
+                required
+                name="date"
+                type="date"
+                defaultValue={businessToday()}
+                max={businessToday()}
+              />
+            </label>
+              <label className="seller-field">Observaciones internas (opcional)<Textarea name="notes" maxLength={3000} rows={2} /></label>
+            </details>
             <Button size="sm" disabled={busy || !selected}>
               {target.replacement ? "Continuar al reemplazo" : "Guardar reporte"}
             </Button>
@@ -460,6 +532,7 @@ function SupportCard({
   const [replacementResult, setReplacementResult] = useState("");
   const [protectReplacement, setProtectReplacement] = useState(false);
   const [creditOpen, setCreditOpen] = useState(false);
+  const [customerCredit, setCustomerCredit] = useState(false);
   const [draft, setDraft] = useState<Awaited<ReturnType<typeof supportProviderDraft>> | null>(null);
   const info = report.data;
   const open = report.status !== "resolved";
@@ -834,7 +907,29 @@ function SupportCard({
             Solucionar
           </Button>
         </div>
+        {open && !info.replacementDocumentId && client && <Button className="min-h-11" variant="outline" onClick={()=>setCustomerCredit(true)}>
+          <Wallet />Saldo a favor del cliente
+        </Button>}
+        <Dialog open={customerCredit} onOpenChange={setCustomerCredit}>
+          <DialogContent className="max-h-[90dvh] overflow-y-auto">
+            <DialogHeader><DialogTitle>Saldo a favor del cliente</DialogTitle></DialogHeader>
+            {customerCredit && <CustomerWarrantyForm caseId={report.id} onDone={async()=>{setCustomerCredit(false);await reload();}} />}
+          </DialogContent>
+        </Dialog>
         {replacementDialog}
+        <details className="seller-disclosure">
+          <summary className="text-sm font-semibold">Falla general de perfiles</summary>
+          <div className="seller-disclosure-body flex flex-wrap gap-2">
+            {[true,false].map(hold=><Button key={String(hold)} size="sm" variant="outline" disabled={busy || (hold && !open)}
+              onClick={async()=>{
+                if (!confirm(hold ? "¿Bloquear nuevas ventas de los perfiles libres de esta cuenta?" : "¿Confirmas que se resolvió la falla general y los perfiles libres se pueden vender?")) return;
+                setBusy(true);
+                try {await supportFamilyHold({data:{code:code(),caseId:report.id,hold}});await reload();toast.success("Disponibilidad actualizada");}
+                catch(cause){toast.error(errorText(cause));}
+                finally{setBusy(false);}
+              }}>{hold ? "Bloquear nuevas ventas" : "Levantar bloqueo"}</Button>)}
+          </div>
+        </details>
         <p className="rounded-lg bg-secondary px-2 py-1.5 text-xs font-semibold text-secondary-foreground">
           Proveedor{info.providerOutcome ? " · " + info.providerOutcome : ""}
         </p>
@@ -1001,22 +1096,7 @@ function SupportCard({
                                 toast.error(file.name + ": supera 3 MB");
                                 continue;
                               }
-                              const contents = await new Promise<string>((resolve, reject) => {
-                                const reader = new FileReader();
-                                reader.onload = () => resolve(String(reader.result || ""));
-                                reader.onerror = reject;
-                                reader.readAsDataURL(file);
-                              });
-                              await supportSaveEvidence({
-                                data: {
-                                  code: code(),
-                                  caseId: report.id,
-                                  fileId: crypto.randomUUID(),
-                                  name: file.name,
-                                  type: file.type as SupportEvidenceType,
-                                  contents,
-                                },
-                              });
+                              await saveEvidence(report.id,file);
                             }
                           } catch (e) {
                             toast.error(errorText(e));

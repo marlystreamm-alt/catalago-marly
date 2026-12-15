@@ -2,8 +2,8 @@ import { isStockClosure } from "@/lib/stock/profile-occupancy";
 import { stockCredentialsText } from "@/lib/stock/delivery-panel";
 import { ReportAccountButton } from "./support-panel";
 import { DeliveryCard } from "./delivery-card";
-import { ReleaseStockForm, RenewStockForm } from "./stock-validity-form";
-import { isParamountProfile, providerValidity, releaseBlock } from "@/lib/stock/validity";
+import { ReactivateStockForm, ReleaseStockForm, RenewStockForm } from "./stock-validity-form";
+import { isParamountProfile, providerValidationStatus, providerValidity, releaseBlock } from "@/lib/stock/validity";
 import { StockManagerDialog } from "@/components/catalog/stock-manager-dialog";
 import { CyberDocsOrdersDialog } from "@/components/catalog/cyberdocs-orders-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -11,7 +11,7 @@ import { OrderDocumentButton } from "@/components/catalog/order-document-button"
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Download, RefreshCw, Settings } from "lucide-react";
-import { deliveryPlatformLabel, stockPlatform, platformFamily } from "@/lib/stock/master-products";
+import { deliveryPlatformLabel, stockPlatform, platformCatalogName } from "@/lib/stock/master-products";
 import { StockPlatformMark } from "./stock-platform-mark";
 import { copyText } from "@/lib/browser/clipboard";
 import { ComboDeliveryCard } from "./combo-delivery-card";
@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { InventoryFilterMenu } from "./inventory-filter-menu";
 import { Input } from "@/components/ui/input";
-import { stockAdminHistory, stockAdminList, stockAdminRenewal, stockAdminReactivate, stockAdminVerifyFamily, stockAdminVerifyUnit, stockAdminReleasedSales } from "@/lib/stock/stock.functions";
+import { stockAdminHistory, stockAdminStillWorking, stockAdminList, stockAdminRenewal, stockAdminVerifyFamily, stockAdminVerifyUnit, stockAdminReleasedSales } from "@/lib/stock/stock.functions";
 import { businessToday, expiresAfterMonths } from "@/lib/stock/duration";
 import { compareDeliveries, deliveryDateKey, deliveryDateLabel, newestDeliveryFirst } from "@/lib/stock/delivery-sort";
 import { daysRemaining, renewalTone, TONE_CLASSES, DEFAULT_RENEWAL_LIMITS, type RenewalLimits } from "@/lib/stock/traffic-light";
@@ -52,7 +52,6 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
   const [kind,setKind]=useState("all");
   const [renewing,setRenewing]=useState<StockItem|null>(null);
   const [newDate,setNewDate]=useState("");
-  const [reactivating,setReactivating]=useState(false);
   const [editorStock, setEditorStock] = useState<StockItem | null>(null);
   const [editorOrder, setEditorOrder] = useState<OpsRecord | null>(null);
   const [dialog, setDialog] = useState<{title: string; content: ReactNode} | null>(null);
@@ -90,24 +89,29 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
     return linkedOrder?{...row,clientName:row.clientName||linkedOrder.clientName,clientWhatsapp:row.clientWhatsapp||linkedOrder.whatsapp,deliveredOn:linkedOrder.deliveredOn||row.deliveredOn,expiresOn:row.expiresOn||linkedOrder.expiresOn}:row;
   });
   const parents = new Set(trackingItems.map((i) => i.parentStockId));
+  const trackingById = new Map(trackingItems.map(item => [item.id, item]));
+  const providerCheck = (item: StockItem) => {
+    const parent = item.parentStockId ? trackingById.get(item.parentStockId) : undefined;
+    return providerValidationStatus(providerValidity(item, parent), item.providerVerifiedOn, today);
+  };
   const assigned = trackingItems
     .filter(
       (r) =>
         (sales ? (!parents.has(r.id) && r.accountType!=="split_parent" && r.status!=="available") :
-          (Boolean(r.clientName || r.deliveredOn || r.relatedOrderId || r.protectedDeliveryId) || (r.status==="expired" && !parents.has(r.id) && r.accountType!=="split_parent") || r.status==="review" || Boolean(r.expiresOn && r.expiresOn<=today))) &&
+          (Boolean(r.clientName || r.deliveredOn || r.relatedOrderId || r.protectedDeliveryId) || (r.status==="expired" && !parents.has(r.id) && r.accountType!=="split_parent") || r.status==="review" || Boolean(r.expiresOn && r.expiresOn<=today) || Boolean(providerCheck(r)))) &&
         `${r.platform} ${stockPlatform(r.platform).label} ${r.clientName} ${r.clientWhatsapp} ${r.username||""} ${r.profileName||""} ${r.provider||""}`
           .toLowerCase()
           .includes(query.trim().toLowerCase()),
     );
   const tone=(r:StockItem)=>r.status==="expired" && !parents.has(r.id) && r.accountType!=="split_parent"?"expired":renewalTone(daysRemaining(r.expiresOn,today),limits);
-  const countdownText=(expiresOn:string|null|undefined)=>{const remaining=daysRemaining(expiresOn||null,today);return remaining===null?"Sin vigencia":remaining===0?"Vence hoy":remaining<0?`Vencido hace ${Math.abs(remaining)} días`:`${remaining} días`;};
+  const countdownText=(expiresOn:string|null|undefined)=>{const remaining=daysRemaining(expiresOn||null,today);return remaining===null?"Sin vigencia":remaining===0?"Vence hoy":remaining===2?"Vence en 2 días":remaining<0?`Vencido hace ${Math.abs(remaining)} días`:`${remaining} días`;};
   const isReview=(r:StockItem)=>r.status==="review"&&tone(r)!=="expired";
   const isClosed=(r:StockItem)=>isStockClosure(r.renewalStatus);
-  const needsValidation=(r:StockItem)=>!isClosed(r)&&(isReview(r)||tone(r)==="expired");
+  const needsValidation=(r:StockItem)=>!isClosed(r)&&(isReview(r)||tone(r)==="expired"||Boolean(providerCheck(r)));
   const isDelivered=(r:StockItem)=>!isClosed(r)&&!needsValidation(r)&&Boolean(r.deliveredOn||r.clientName)&&r.status!=="available";
   const hasDelivery = (r: StockItem) => Boolean(r.deliveredOn || r.protectedDeliveryId || isDelivered(r));
   const inScope=(r:StockItem)=>scope==="vigencias"?!pendingOrderIds.has(r.relatedOrderId)&&(needsValidation(r)||isDelivered(r)):scope==="review"?needsValidation(r):scope==="closed"?isClosed(r):scope==="deliveries"?!isClosed(r)&&!pendingOrderIds.has(r.relatedOrderId)&&(hasDelivery(r)||needsValidation(r)):true;
-  const scoped=assigned.filter(inScope).filter(r=>!scope||scope==="closed"||(!parents.has(r.id)&&r.accountType!=="split_parent")).filter(r=>(!platform||platformFamily(r.platform)===platform)&&(kind==="all"||r.stockKind===kind));
+  const scoped=assigned.filter(inScope).filter(r=>!scope||scope==="closed"||(!parents.has(r.id)&&r.accountType!=="split_parent")).filter(r=>(!platform||platformCatalogName(r.platform)===platform)&&(kind==="all"||r.stockKind===kind));
   const rows = scoped.filter((r) => {
       if (sales) return Boolean(r.deliveredOn);
       if(scope==="vigencias")return days==="all"||(days==="review"?needsValidation(r):tone(r)===days);
@@ -171,7 +175,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
     !["No renovó", "Sin suscripción"].includes(order.renewalStatus)&&
     ![order.id,order.notificationOrderId,order.protectedDeliveryId].some(alias=>alias&&representedManual.has(alias))&&
     !representedStock.has(order.stockItemId||"")&&
-    (!platform||platformFamily(order.serviceName)===platform)&&
+    (!platform||platformCatalogName(order.serviceName)===platform)&&
     `${order.serviceName} ${order.clientName} ${order.whatsapp} ${order.cyberdocsOrderId}`.toLowerCase().includes(query.trim().toLowerCase())
   ):[];
   const matchesValidity = (expires: string | null | undefined) =>
@@ -180,7 +184,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
   const manualRows = scope === "deliveries" && kind === "all" ? manualRecords.filter(record =>
     !representedManual.has(record.id) && !externalAliases.has(record.id) &&
     matchesValidity(archivedByOrder.get(record.id)?.expiresOn || record.data.expiresOn) &&
-    (!platform || platformFamily(record.data.platform || record.title) === platform) &&
+    (!platform || platformCatalogName(record.data.platform || record.title) === platform) &&
     `${record.title} ${clientById.get(record.data.clientId)?.title || ""} ${clientById.get(record.data.clientId)?.data.whatsapp || ""}`
       .toLowerCase().includes(query.trim().toLowerCase())) : [];
   const manualDate=(record:OpsRecord)=>record.data.deliveredOn||record.data.completedAt||(record.data.manualStockId?record.createdAt:record.updatedAt)||record.createdAt;
@@ -191,14 +195,14 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
       if ([order.id,order.notificationOrderId,order.protectedDeliveryId].some(alias=>alias&&representedManual.has(alias)) ||
           (order.stockItemId && representedStock.has(order.stockItemId))) continue;
       if (isStockClosure(order.renewalStatus)) continue;
-      if (platform && platformFamily(order.serviceName) !== platform) continue;
+      if (platform && platformCatalogName(order.serviceName) !== platform) continue;
       if (!matchesValidity(order.expiresOn)) continue;
       if (!`${order.serviceName} ${order.clientName} ${order.whatsapp} ${order.cyberdocsOrderId}`.toLowerCase().includes(query.trim().toLowerCase())) continue;
       entries.push({ id: order.id, group: [], external: order, date: deliveryDateKey(order.deliveredOn || order.finalizedAt || order.createdAt, order.finalizedAt || undefined) });
     }
     for (const web of webRows) {
       if (representedManual.has(web.id) || externalAliases.has(web.id) || kind !== "all" ||
-          (platform && platformFamily(web.platform || "") !== platform) ||
+          (platform && platformCatalogName(web.platform || "") !== platform) ||
           !matchesValidity(web.expiresOn) ||
           !web.search.toLowerCase().includes(query.trim().toLowerCase())) continue;
       entries.push({ id: web.id, group: [], web, date: deliveryDateKey(web.createdAt) });
@@ -210,7 +214,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
       if (!isStockClosure(order.renewalStatus) ||
         (order.stockItemId && representedStock.has(order.stockItemId)) ||
         [order.id, order.notificationOrderId, order.protectedDeliveryId].some(alias => alias && representedManual.has(alias)) ||
-        (platform && platformFamily(order.serviceName) !== platform) ||
+        (platform && platformCatalogName(order.serviceName) !== platform) ||
         (days !== "all" && renewalTone(daysRemaining(order.expiresOn, today), limits) !== days) ||
         !`${order.serviceName} ${order.clientName} ${order.whatsapp}`.toLowerCase().includes(query.trim().toLowerCase())) continue;
       entries.push({id:order.id,group:[],external:order,date:deliveryDateKey(order.deliveredOn || order.finalizedAt || order.createdAt)});
@@ -257,16 +261,22 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
     }} /> });
   };
   const markNoRenewal = (item: StockItem) => verifyUnit(item, false);
-  const saveRenewal=async(r:StockItem,date?:string,moveId?:string)=>{
+  const stillWorking = async (item: StockItem) => {
+    setBusy(true);
+    try {
+      await stockAdminStillWorking({data:{code:getSavedCode(),id:item.id,version:item.updatedAt}});
+      await load(); onChanged?.();
+      toast.success("Acceso verificado");
+    } catch (cause) { toast.error(errorText(cause)); }
+    finally { setBusy(false); }
+  };
+  const saveRenewal=async(r:StockItem,date?:string,moveId?:string,payment?:import("@/lib/stock/stock.server").RenewalPayment)=>{
     setBusy(true);
     try{
       const linkedOrder=ordersByAlias.get(r.relatedOrderId)||ordersByAlias.get(r.protectedDeliveryId);
-      if(reactivating&&date) await stockAdminReactivate({data:{code:getSavedCode(),id:r.id,version:r.updatedAt,expiresOn:date}});
-      else {
-        await stockAdminRenewal({data:{code:getSavedCode(),id:r.id,version:r.updatedAt,expiresOn:date,moveId}});
-        if(linkedOrder&&!date) await cyberdocsRenewalContacted({data:{code:getSavedCode(),orderId:linkedOrder.id}});
-      }
-      setRenewing(null);setReactivating(false);await load();onChanged?.();toast.success(reactivating?"Cuenta reactivada":date?"Renovación guardada":"Marcado como avisado");
+      await stockAdminRenewal({data:{code:getSavedCode(),id:r.id,version:r.updatedAt,expiresOn:date,moveId,payment}});
+      if(linkedOrder&&!date) await cyberdocsRenewalContacted({data:{code:getSavedCode(),orderId:linkedOrder.id}});
+      setRenewing(null);await load();onChanged?.();toast.success(date?"Renovación guardada":"Marcado como avisado");
       return true;
     } catch(e){toast.error(errorText(e)); return false;}finally{setBusy(false);}
   };
@@ -329,10 +339,10 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
           onChange={(event) => setQuery(event.target.value)} placeholder="Buscar…" />
         {!sales&&<InventoryFilterMenu count={Number(Boolean(platform))+Number(kind!=="all")+Number(days!=="all")+Number(scope==="deliveries"&&deliveryOrder!=="newest")} onClear={()=>{setPlatform("");setKind("all");setDays("all");setDeliveryOrder(newestDeliveryFirst);}}>
           {scope&&<>
-            <label className="grid gap-1.5 text-xs font-medium"><span>Plataforma</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={platform} onChange={e=>setPlatform(e.target.value)}><option value="">Todas</option>{[...new Set([...assigned.filter(inScope).map(r=>platformFamily(r.platform)),...(scope==="deliveries"?manualRecords.map(r=>platformFamily(r.data.platform||r.title)):[]),...(scope==="vigencias"?externalVigenciaOrders.map(order=>platformFamily(order.serviceName)):[])])].sort((a,b)=>a.localeCompare(b,"es")).map(name=><option key={name}>{name}</option>)}</select></label>
+            <label className="grid gap-1.5 text-xs font-medium"><span>Plataforma</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={platform} onChange={e=>setPlatform(e.target.value)}><option value="">Todas</option>{[...new Set([...assigned.filter(inScope).map(r=>platformCatalogName(r.platform)),...(scope==="deliveries"?manualRecords.map(r=>platformCatalogName(r.data.platform||r.title)):[]),...(scope==="vigencias"?externalVigenciaOrders.map(order=>platformCatalogName(order.serviceName)):[])])].sort((a,b)=>a.localeCompare(b,"es")).map(name=><option key={name}>{name}</option>)}</select></label>
             <label className="grid gap-1.5 text-xs font-medium"><span>Tipo de cuenta</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={kind} onChange={e=>setKind(e.target.value)}><option value="all">Todos</option><option value="complete">Completas</option><option value="profile">Perfiles</option></select></label>
           </>}
-          <label className="grid gap-1.5 text-xs font-medium"><span>Vigencia</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={days} onChange={e=>setDays(e.target.value)}>{[["all","Todos"],...(!scope||scope==="vigencias"||scope==="deliveries"?[["review","Validar cuenta"]]:[]),["expired","⚫ Vencidos"],["red",`🔴 0–${limits.red} días`],["yellow",`🟡 ${limits.red+1}–${limits.yellow} días`],["green",`🟢 ${limits.yellow+1}+ días`],["unknown","Sin fecha"]].map(([v,l])=>{const stockCount=v==="review"?scoped.filter(scope==="vigencias"||scope==="deliveries"?needsValidation:isReview).length:scoped.filter(r=>(scope==="vigencias"||scope==="review"||scope==="closed"||!isReview(r))&&(v==="all"||tone(r)===v)).length;const orderCount=scope==="vigencias"&&kind==="all"?externalVigenciaOrders.filter(order=>v==="all"||v==="review"?v==="all":v==="unknown"?!order.expiresOn:renewalTone(daysRemaining(order.expiresOn,today),limits)===v).length:0;return <option key={v} value={v}>{l} ({stockCount+orderCount})</option>})}</select></label>
+          <label className="grid gap-1.5 text-xs font-medium"><span>Vigencia</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={days} onChange={e=>setDays(e.target.value)}>{[["all","Todos"],...(!scope||scope==="vigencias"||scope==="deliveries"?[["review","Validar cuenta"]]:[]),["expired","⚫ Vencidos"],["red",`🔴 0–${limits.red} días`],["yellow",`🟡 ${limits.red+1}–${limits.yellow} días`],["green",`🟢 ${limits.yellow+1}+ días`],["unknown","Sin fecha"]].map(([v,l])=>{const stockCount=v==="review"?scoped.filter(scope==="vigencias"||scope==="deliveries"?needsValidation:isReview).length:scoped.filter(r=>(scope==="vigencias"||scope==="deliveries"||scope==="review"||scope==="closed"||!isReview(r))&&(v==="all"||tone(r)===v)).length;const orderCount=scope==="vigencias"&&kind==="all"?externalVigenciaOrders.filter(order=>v==="all"||v==="review"?v==="all":v==="unknown"?!order.expiresOn:renewalTone(daysRemaining(order.expiresOn,today),limits)===v).length:0;return <option key={v} value={v}>{l} ({stockCount+orderCount})</option>})}</select></label>
           {scope === "deliveries" && <label className="grid gap-1.5 text-xs font-medium"><span>Ordenar por fecha</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={deliveryOrder} onChange={event => setDeliveryOrder(event.target.value === "newest" ? "newest" : "oldest")}><option value="newest">Más recientes</option><option value="oldest">Más antiguas</option></select></label>}
         </InventoryFilterMenu>}
         <DropdownMenu><DropdownMenuTrigger asChild><Button type="button" variant="outline" size="icon" className="size-10 shrink-0" aria-label="Opciones de inventario" title="Opciones de inventario"><Settings className="size-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-52 rounded-xl">
@@ -401,7 +411,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                 external.protectedDeliveryId || undefined) : undefined}
               validity={closed ? undefined : { busy,
                 renew: () => setDialog({ title: "Confirmar renovación", content: <RenewalForm
-                  date={expiresAfterMonths(external.expiresOn && external.expiresOn > today ? external.expiresOn : today, 1)}
+                  date={expiresAfterMonths(external.expiresOn || today, 1)}
                   onConfirm={value => renewExternal(external, value)} /> }) }} />;
           }
           if (manual) {
@@ -415,6 +425,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               phone={client?.data.whatsapp} expiry={expiry} amount={manual.data.amount ? Number(manual.data.amount) : undefined}
               countdown={archived ? "Liberada" : countdownText(expiry)} daysLeft={daysLeft} tone={TONE_CLASSES[archived ? "expired" : renewalTone(daysLeft, limits)]}
               edit={() => setEditorOrder(manual)}
+              stockAccess={archived ? {username:archived.username,password:archived.password,message:"",share:false} : undefined}
               credentials={!archived && (documentId || text) ? () => openCredentials(text ? async () => text : undefined, documentId) : undefined} />;
           }
           const combo=scope==="deliveries"?comboById.get(id):undefined;
@@ -439,21 +450,29 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               const phoneMatches=clientPhone?clients.filter(candidate=>phoneNumber(candidate.data.whatsapp||"")===clientPhone):[];
               const client = linkedClient || (phoneMatches.length===1 ? phoneMatches[0] : undefined);
               const resellerComplete=client?.priceTier==="reseller"&&r.stockKind!=="profile"&&r.accountType!=="split_parent"&&!r.parentStockId;
+              const accessMessage = stockCredentialsText({ ...r, username: root?.username || r.username, password: root?.password || r.password });
               const copy = [
-                stockCredentialsText({ ...r, username: root?.username || r.username, password: root?.password || r.password }),
+                accessMessage,
                 ...(resellerComplete ? [root?.panelUrl && "Link del panel: "+root.panelUrl, root?.panelUsername && "Usuario del panel: "+root.panelUsername,
                   root?.panelPassword && "Contraseña del panel: "+root.panelPassword] : []),
               ].filter(Boolean).join("\n");
               const closed = isClosed(r) || withoutSubscription;
+              const liveCredentials = Boolean(r.deliveredOn && !r.originalStockId && !closed &&
+                ["assigned", "expiring"].includes(r.status) && (!r.expiresOn || r.expiresOn >= today) && !r.supportCaseId);
               const original = items.find(item => item.id === r.id) || r;
               const releaseBlocked = releaseBlock(original, today, linkedOrder?.expiresOn);
               const canRenew = !closed && Boolean(r.clientName || r.deliveredOn) && ["assigned","expired","expiring","review"].includes(r.status);
               const docId = r.protectedDeliveryId || linkedOrder?.protectedDeliveryId || (linkedRequest ? linkedRequest.id : undefined);
               return <DeliveryCard key={r.id} embedded={Boolean(combo)} deliveredOn={r.deliveredOn || date} platform={deliveryPlatformLabel(label)} serviceType={r.stockKind === "profile" ? "Perfil" : "Completa"}
-                footer={!closed && <div className="flex flex-wrap gap-2"><ReportAccountButton stockId={r.id} replacement/><ReportAccountButton stockId={r.id} compact/></div>}
+                footer={!closed && <div className="flex flex-wrap gap-2">
+                  {r.deliveredOn && <ReportAccountButton stockId={r.id} replacement />}
+                  <ReportAccountButton stockId={r.id} compact />
+                  {needsValidation(r) && !r.supportCaseId && !r.familyHoldCaseId && <Button size="sm" className="min-h-11" disabled={busy} onClick={() => void stillWorking(r)}>Sigue funcionando</Button>}
+                  {r.providerVerifiedOn && <span className="text-xs">Validada el {deliveryDateLabel(r.providerVerifiedOn)}</span>}
+                </div>}
                 administration={scope === "deliveries" ? {
-                  copy: webOrder?.credentials ? undefined : () => openCredentials(copy),
-                  document: docId ? () => openCredentials(undefined, docId) : undefined,
+                  copy: resellerComplete && liveCredentials && copy!==accessMessage ? () => openCredentials(copy) : undefined,
+                  document: docId && liveCredentials ? () => openCredentials(undefined, docId) : undefined,
                   history: items.some(item => item.id === r.id) ? async () => {
                     try {
                       const history = await stockAdminHistory({ data: { code: getSavedCode(), id: r.id } });
@@ -467,20 +486,23 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                   durationMonths: r.durationMonths,
                 } : undefined}
                 client={r.clientName || linkedClient?.title} phone={phone} expiry={r.expiresOn} amount={webOrder?.amount ?? r.salePrice}
-                countdown={closed ? "Sin suscripción" : countdownText(r.expiresOn)} daysLeft={delta} tone={TONE_CLASSES[closed ? "expired" : color]}
+                countdown={closed ? "Sin suscripción" : (!r.expiresOn && providerCheck(r)) || countdownText(r.expiresOn)}
+                providerNotice={!closed ? providerCheck(r) : ""} daysLeft={delta} tone={TONE_CLASSES[closed ? "expired" : color]}
                 edit={() => linkedOrder ? openExternalOrder(linkedOrder) : linkedRequest ? setEditorOrder(linkedRequest) : setEditorStock(items.find(item => item.id === r.id) || r)}
-                credentials={closed ? undefined : () => webOrder?.credentials ? setDialog({ title: "Credenciales", content: <div className="flex flex-wrap gap-2">{webOrder.credentials}</div> }) : openCredentials(copy)}
+                credentials={!closed && webOrder?.credentials ? () => setDialog({ title: "Credenciales", content: <div className="flex flex-wrap gap-2">{webOrder.credentials}</div> }) : undefined}
+                stockAccess={!r.originalStockId ? { username: root?.username || r.username, password: root?.password || r.password,
+                  message: accessMessage, share: liveCredentials } : undefined}
                 onMark={linkedOrder ? () => markExternalNotice(linkedOrder) : canRenew ? () => void saveRenewal(r) : undefined}
                 validity={{ providerDate: verifiedUntil, releaseBlocked, busy,
                   renew: canRenew ? () => setDialog({ title: "Confirmar renovación", content: <RenewStockForm
-                    expiresOn={r.expiresOn} providerExpiresOn={verifiedUntil} durationMonths={r.durationMonths || 1}
-                    onConfirm={async (value, moveId) => {
-                      const saved = await saveRenewal(r, value, moveId);
+                    expiresOn={r.expiresOn} providerExpiresOn={verifiedUntil} durationMonths={r.customerDurationMonths || r.durationMonths || 1} salePrice={r.salePrice}
+                    onConfirm={async (value, moveId, payment) => {
+                      const saved = await saveRenewal(r, value, moveId, payment);
                       if (saved) setDialog(null);
                       return saved;
                     }} /> }) : undefined,
                   release: !releaseBlocked ? () => openRelease(r, verifiedUntil, "") : undefined,
-                  close: !closed && r.status !== "available" ? () => void markNoRenewal(r) : undefined,
+                  close: !closed && (r.status !== "available" || Boolean(providerCheck(r))) ? () => void markNoRenewal(r) : undefined,
                 }} />;
             }
             return <details className="seller-disclosure" key={r.id}>
@@ -499,6 +521,26 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                 {sales ? `Entrega: ${r.deliveredOn} · ${money(r.salePrice)}${r.renewalStatus==="Liberada"?` · Liberada: ${r.createdAt.slice(0,10)}`:""}` : `Vencimiento del cliente / base: ${r.expiresOn || "Sin asignar"}`}
               </p>
 
+              {scope==="closed" && <>
+                <DeliveryCard platform={deliveryPlatformLabel(label)} serviceType={r.stockKind==="profile"?"Perfil":"Completa"}
+                  embedded client={r.clientName} phone={clientWhatsapp} amount={r.salePrice}
+                  countdown={r.renewalStatus} tone={TONE_CLASSES.expired}
+                  stockAccess={{username:root?.username || r.username,password:root?.password || r.password,message:"",share:false}}
+                  validity={{providerDate:verifiedUntil,busy}}
+                  administration={{cost:r.cost,provider:r.provider,acquiredOn:r.acquiredOn,
+                    history:async()=>{
+                      try {
+                        const events=await stockAdminHistory({data:{code:getSavedCode(),id:r.id}});
+                        setDialog({title:"Historial de la cuenta",content:<ul className="grid gap-2">
+                          {events.map(event=><li key={event.id}>{deliveryDateLabel(event.createdAt)} · {event.action} · {event.detail}</li>)}</ul>});
+                      } catch(cause){toast.error(errorText(cause));}
+                    }}} />
+                {!r.originalStockId && !r.parentStockId && !profiles.length && r.accountType!=="split_parent" && ["expired","review"].includes(r.status) &&
+                  <Button className="min-h-11" onClick={()=>setDialog({title:"Reactivar cuenta",
+                    content:<ReactivateStockForm item={r} onDone={async()=>{
+                      setDialog(null);await load();onChanged?.();toast.success("Cuenta reactivada en Stock");
+                    }} />})}>Reactivar cuenta</Button>}
+              </>}
               {!sales&&r.renewalNotifiedAt&&<p className="mt-1 text-xs text-muted-foreground">✓ Avisado el {r.renewalNotifiedAt.slice(0,10)}</p>}
 
               {checking && root && <div className="mt-3 space-y-3">
@@ -541,10 +583,10 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                     Marcar avisado
                   </Button>
                 ) : null}
-                {!sales&&Boolean(r.clientName || r.deliveredOn)&&["assigned","expired","expiring"].includes(r.status)&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>{setReactivating(false);setRenewing(r);setNewDate(expiresAfterMonths(r.expiresOn&&r.expiresOn>today?r.expiresOn:today,r.durationMonths||1));}}>Renovó</Button>}
+                {!sales&&Boolean(r.clientName || r.deliveredOn)&&["assigned","expired","expiring"].includes(r.status)&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>{setRenewing(r);setNewDate(expiresAfterMonths(r.expiresOn||today,r.durationMonths||1));}}>Renovó</Button>}
                 {!checking&&!sales&&Boolean(r.clientName||r.deliveredOn)&&["assigned","expired","expiring"].includes(r.status)&&<Button size="sm" variant="destructive" disabled={busy} onClick={()=>void markNoRenewal(r)}>Sin suscripción</Button>}
                 {!checking&&!sales&&r.status==="review"&&<>{isReview(r)&&<Button size="sm" disabled={busy} onClick={()=>void review(r,"release")}>Funciona · Liberar</Button>}<Button size="sm" variant="outline" disabled={busy} onClick={()=>void review(r,"expire")}>Caducada</Button></>}
-                {!checking&&!sales&&!r.clientName&&!r.deliveredOn&&!r.relatedOrderId&&!r.protectedDeliveryId&&!parents.has(r.id)&&r.accountType!=="split_parent"&&["available","expired"].includes(r.status)&&(r.status==="expired"||Boolean(r.expiresOn&&r.expiresOn<=today))&&<Button size="sm" disabled={busy} onClick={()=>{setReactivating(true);setRenewing(r);setNewDate(expiresAfterMonths(today,r.durationMonths||1));}}>Verifiqué acceso · Reactivar</Button>}
+
               </div></details>}
               {renewing?.id===r.id&&<form className="mt-3 space-y-2 rounded-xl border p-3" onSubmit={e=>{e.preventDefault();void saveRenewal(r,newDate);}}><label className="seller-field"><span>Nueva fecha de vencimiento</span><Input required type="date" value={newDate} onChange={e=>setNewDate(e.target.value)}/></label><div className="seller-actions"><Button size="sm" disabled={busy}>Confirmar renovación</Button><Button type="button" variant="ghost" size="sm" onClick={()=>setRenewing(null)}>Cancelar</Button></div></form>}
               </div>

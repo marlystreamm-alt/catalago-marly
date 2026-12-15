@@ -1,3 +1,5 @@
+import { credentialsWhatsAppUrl } from "@/lib/stock/delivery-panel";
+import { copyText } from "@/lib/browser/clipboard";
 import { deliveryDateLabel } from "@/lib/stock/delivery-sort";
 import { DeliveryDates } from "./delivery-dates";
 import { StockPlatformMark } from "./stock-platform-mark";
@@ -118,7 +120,7 @@ export function WhatsAppNotice({ phone, client, service, expiry, daysLeft, onMar
 }
 
 export function DeliveryCard({ platform, serviceType, client, phone = "", amount, expiry, deliveredOn, countdown, tone, daysLeft,
-  edit, credentials, onMark, validity, footer, administration, embedded = false,
+  edit, credentials, stockAccess, providerNotice, onMark, validity, footer, administration, embedded = false,
 }: {
   platform: string;
   embedded?: boolean;
@@ -133,6 +135,8 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
   daysLeft?: number | null;
   edit?: () => void;
   credentials?: () => void;
+  stockAccess?: { username: string; password: string; message: string; share: boolean };
+  providerNotice?: string;
   onMark?: () => void;
   validity?: { providerDate?: string; releaseBlocked?: string; busy: boolean;
     renew?: () => void; release?: () => void; close?: () => void };
@@ -147,16 +151,40 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
     durationMonths?: number;
   };
 }) {
+  const [showPassword, setShowPassword] = useState(false);
+  const whatsappUrl = stockAccess?.share ? credentialsWhatsAppUrl(phone, stockAccess.message) : "";
+  const copy = async (value: string) => {
+    try { await copyText(value); toast.success("Copiado"); }
+    catch { toast.error("No se pudo copiar."); }
+  };
   const service = serviceType ? `${platform} · ${serviceType}` : platform;
   const body = <div className={embedded ? "delivery-reference-body" : "seller-disclosure-body delivery-reference-body"}>
       <div className="delivery-reference-tools">
         {edit && <Button type="button" size="sm" variant="outline" onClick={edit}><Pencil />Editar</Button>}
         {credentials && <Button type="button" size="sm" variant="outline" onClick={credentials}><KeyRound />Credenciales</Button>}
-        <WhatsAppNotice phone={phone} client={client} service={service} expiry={expiry} daysLeft={daysLeft} onMark={onMark} />
+        {stockAccess?.share && <Button className="min-h-11" variant="outline" onClick={() => void copy(stockAccess.message)}><Copy />Copiar credenciales</Button>}
+        {whatsappUrl && <Button asChild className="min-h-11 delivery-whatsapp delivery-whatsapp-labelled">
+          <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">WhatsApp</a></Button>}
+        {!stockAccess && <WhatsAppNotice phone={phone} client={client} service={service} expiry={expiry} daysLeft={daysLeft} onMark={onMark} />}
       </div>
+      {stockAccess && <div className="grid gap-1 rounded-lg border p-2 text-sm">
+        {phone && <p>WhatsApp del cliente · {phone}</p>}
+        {administration?.provider && <p>Proveedor · {administration.provider}</p>}
+        {stockAccess.username && <div className="flex items-center justify-between gap-2">
+          <span className="min-w-0 break-all">{stockAccess.username}</span>
+          <Button size="sm" className="min-h-11 shrink-0" variant="ghost" onClick={() => void copy(stockAccess.username)}>Copiar usuario</Button>
+        </div>}
+        {stockAccess.password && <div className="flex flex-wrap items-center justify-between gap-1">
+          <span className="min-w-0 break-all">{showPassword ? stockAccess.password : "••••••••"}</span>
+          <div className="flex flex-wrap gap-1">
+            <Button size="sm" className="min-h-11" variant="ghost" onClick={() => setShowPassword(value => !value)}>{showPassword ? "Ocultar" : "Mostrar"}</Button>
+            <Button size="sm" className="min-h-11" variant="ghost" onClick={() => void copy(stockAccess.password)}>Copiar contraseña</Button>
+          </div>
+        </div>}
+      </div>}
       {validity?.providerDate !== undefined ? (
         <dl className="delivery-dates-inline grid grid-cols-3 rounded-lg bg-secondary px-1.5 py-2">
-          {([["Entrega", deliveredOn], ["Vence", expiry], ["Proveedor", validity.providerDate]] as const).map(([label, date]) => (
+          {([["Entrega", deliveredOn], ["Vence cliente", expiry], ["Vence proveedor", validity.providerDate]] as const).map(([label, date]) => (
             <div key={label} className="min-w-0 text-center">
               <dt className="flex items-center justify-center gap-1"><CalendarDays aria-hidden="true" className="size-3 shrink-0" />{label}</dt>
               <dd className="font-semibold">{deliveryDateLabel(date) || "Sin fecha"}</dd>
@@ -164,12 +192,17 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
           ))}
         </dl>
       ) : deliveredOn && <DeliveryDates deliveredOn={deliveredOn} expiresOn={expiry} />}
+      {providerNotice && embedded && <p className="text-xs font-medium">Proveedor · {providerNotice}</p>}
       {validity && <>
         <div className={validity.providerDate !== undefined ? "delivery-reference-actions" : "flex gap-2"}>
-          {validity.renew && <Button size="sm" className="delivery-renew" disabled={validity.busy} onClick={validity.renew}>Renovó</Button>}
-          {(validity.release || validity.releaseBlocked) && <Button size="sm" className="delivery-release" disabled={validity.busy || !validity.release} onClick={validity.release}>Liberar</Button>}
-          {validity.close && <Button size="sm" className="delivery-unsubscribe" disabled={validity.busy} onClick={validity.close}>Sin suscripción</Button>}
+          {validity.renew && <Button size="sm" className="delivery-renew min-h-11" disabled={validity.busy} onClick={validity.renew}>Renovar</Button>}
+          {(validity.release || validity.releaseBlocked) && <Button size="sm" className="delivery-release min-h-11" disabled={validity.busy || !validity.release} onClick={validity.release}>Liberar</Button>}
+          {validity.close && <Button size="sm" className="delivery-unsubscribe min-h-11" disabled={validity.busy} onClick={validity.close}>Sin suscripción</Button>}
         </div>
+        {stockAccess?.share && onMark && <details>
+          <summary className="cursor-pointer text-xs">Aviso de vigencia</summary>
+          <WhatsAppNotice phone={phone} client={client} service={service} expiry={expiry} daysLeft={daysLeft} onMark={onMark} labelled />
+        </details>}
         {validity.releaseBlocked && <p className="text-xs text-muted-foreground">{validity.releaseBlocked}</p>}
       </>}
       {footer && <div className="delivery-report-action">{footer}</div>}
@@ -194,13 +227,14 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
       )}
   </div>;
   if (embedded) return body;
-  return <details className="seller-disclosure delivery-reference-card">
+  return <details className="seller-disclosure delivery-reference-card" onToggle={event => { if (!event.currentTarget.open) setShowPassword(false); }}>
     <summary>
       <span className="flex min-w-0 items-center gap-2">
         {administration && <StockPlatformMark name={platform} />}
         <span className="delivery-reference-main">
           <strong className="delivery-reference-title" title={service}>{service}</strong>
           <span className="delivery-reference-client">{client || "Sin cliente"}</span>
+          {providerNotice && <span className="text-xs font-medium">Proveedor · {providerNotice}</span>}
           <span className={deliveredOn ? "delivery-summary-expiry" : undefined}>
             {expiry ? `Vence: ${deliveryDateLabel(expiry)}` : "Sin fecha de vencimiento"}
           </span>

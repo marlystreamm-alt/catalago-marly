@@ -284,7 +284,7 @@ export function SellerLayout({
           <div>
             <div className="flex items-center gap-2">
               {section !== "home" && (
-                <Button type="button" variant="ghost" size="icon" className="shrink-0"
+                <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0"
                   aria-label="Regresar" title="Regresar" onClick={() => go(parent)}>
                   <ArrowLeft className="size-5" />
                 </Button>
@@ -292,8 +292,8 @@ export function SellerLayout({
               <h1>{section === "home" ? `Resumen de ${name}` : selected[2]}</h1>
             </div>
           </div>
-          {section !== "home" && (
-            <Button type="button" variant="ghost" size="icon" className="ml-auto shrink-0"
+          {section !== "home" && parent !== "home" && (
+            <Button type="button" variant="ghost" size="icon" className="ml-auto size-11 shrink-0"
               aria-label="Cerrar apartado" title="Cerrar apartado" onClick={() => go("home")}>
               <X className="size-5" />
             </Button>

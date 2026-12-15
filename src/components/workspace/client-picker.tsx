@@ -80,10 +80,6 @@ export function ClientPicker({ clients, value, onChange, disabled, onQuickOpen, 
     setError("");
     if (!validWhatsApp(phone)) { setError("Escribe un WhatsApp válido con lada."); return; }
     const normalizedPhone = phoneNumber(phone);
-    if (options.some(client => phoneNumber(client.whatsapp) === normalizedPhone)) {
-      setError("Este WhatsApp ya está registrado. Busca y selecciona la ficha existente.");
-      return;
-    }
     setSaving(true);
     try {
       const result = await opsQuickClient({ data: { code: getSavedCode(), name, whatsapp: normalizedPhone } });

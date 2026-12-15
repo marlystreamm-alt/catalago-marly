@@ -1,3 +1,4 @@
+import { phoneNumber, validWhatsApp } from "../workspace/model.ts";
 import type { StockItem } from "./types";
 
 type PanelStock = Pick<StockItem, "stockKind" | "parentStockId" | "accountType" | "panelUrl" | "panelUsername" | "panelPassword">;
@@ -40,4 +41,9 @@ export function stockDeliveryAccess(
     return { ...stockPanelFields(item), link: item.username.trim(), username: "", password: "" };
   }
   return { ...stockPanelFields(item, priceTier), username: item.username, password: item.password };
+}
+
+export function credentialsWhatsAppUrl(phone: string, text: string) {
+  if (!validWhatsApp(phone) || !text.trim()) return "";
+  return "https://wa.me/" + phoneNumber(phone) + "?text=" + encodeURIComponent(text);
 }

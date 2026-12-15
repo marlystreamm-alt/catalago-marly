@@ -144,15 +144,17 @@ export const supportCreate = createServerFn({ method: "POST" })
         throw new Error("No se pudo identificar la cuenta principal del perfil.");
       parent = await rowToStock(root.data);
     }
-    const providers = (await ops.readRecords("providers")).filter((p) =>
-      sameProvider(p.title, item.provider),
-    );
+    const providerName = parent?.provider || item.provider;
+    const [records, customerWarrantyDays] = await Promise.all([
+      ops.readRecords("providers"), customerWarrantyDaysForStock(ops, item),
+    ]);
+    const providers = records.filter(provider => sameProvider(provider.title, providerName));
     const provider = providers.length === 1 ? providers[0] : undefined;
     const clientPhone = item.clientWhatsapp;
     const warrantyStart = provider?.data.warrantyStart;
     const warrantyUntil = providerWarrantyEnd(
       warrantyStart === "Compra"
-        ? item.acquiredOn
+        ? (parent?.acquiredOn || item.acquiredOn)
         : warrantyStart === "Entrega"
           ? item.deliveredOn
           : null,
@@ -161,7 +163,7 @@ export const supportCreate = createServerFn({ method: "POST" })
     const payload = {
       platform: item.platform,
       accountType: item.accountType,
-      provider: item.provider,
+      provider: providerName,
       clientName: item.clientName,
       supportClientPhone: clientPhone,
       providerId: provider?.id || "",
@@ -169,6 +171,8 @@ export const supportCreate = createServerFn({ method: "POST" })
       warrantyUntil,
       failure: data.failure,
       failedOn: data.failedOn,
+      reportedOn: businessToday(),
+      customerWarrantyDaysAtReport: String(customerWarrantyDays),
       notes: data.notes,
     };
     const crypto = await import("@/lib/deliveries/deliveries.server");
@@ -470,6 +474,7 @@ export const supportPrepareReplacement = createServerFn({ method: "POST" })
       throw new Error("La cuenta reportada no tiene cliente asignado.");
     const crypto = await import("@/lib/deliveries/deliveries.server");
     const db = ops.opsDB();
+    if (report.data.customerRefundCents) throw new Error("Ya se otorgó saldo por esta entrega.");
     if (report.data.replacementDocumentId)
       throw new Error("Ya hay una reposición en este reporte. Puedes copiarla desde Más acciones.");
     const snapshot = await readReplacementOriginal(ops, report.id);
@@ -619,3 +624,76 @@ async function replacementAccess(document: import("@/lib/deliveries/types").Prot
   ].filter(Boolean).join("\n");
   return { credentials };
 }
+
+async function customerWarrantyDaysForStock(ops: Awaited<ReturnType<typeof access>>, stock: import("@/lib/stock/types").StockItem) {
+  const { pricingKey } = await import("@/lib/customer/pricing");
+  const { data, error } = await ops.opsDB().from("ma2_product_prices").select("warranty_days")
+    .eq("product_key", pricingKey(stock.platform, stock.stockKind, stock.durationMonths || 1)).maybeSingle();
+  if (error) throw new Error("No se pudo consultar la garantía del servicio.");
+  const configured = Number(data?.warranty_days);
+  return configured > 0 ? configured : 25;
+}
+
+async function warrantyContext(code: string, caseId: string) {
+  const ops = await access(code);
+  const report = await ops.readRecord(caseId);
+  if (report.module !== "reports" || !report.supportStockId) throw new Error("Reporte no disponible.");
+  const original = await readReplacementOriginal(ops, caseId);
+  const reportedOn = report.data.reportedOn || new Intl.DateTimeFormat("en-CA", {
+    timeZone:"America/Monterrey",year:"numeric",month:"2-digit",day:"2-digit",
+  }).format(new Date(report.createdAt));
+  const paidCents = Math.round((original.salePrice || 0) * 100);
+  const defaultDays = Number(report.data.customerWarrantyDaysAtReport) || await customerWarrantyDaysForStock(ops, original);
+  return { ops, report, original, reportedOn, paidCents, defaultDays };
+}
+
+export const supportCustomerWarranty = createServerFn({method:"POST"})
+  .validator((value:unknown)=>caseAuth.parse(value))
+  .handler(async ({data}) => {
+    const {original,reportedOn,paidCents,defaultDays} = await warrantyContext(data.code,data.caseId);
+    return {deliveredOn:original.deliveredOn,reportedOn,paidCents,defaultDays};
+  });
+
+export const supportCustomerRefund = createServerFn({method:"POST"})
+  .validator((value:unknown)=>caseAuth.extend({
+    days:z.number().int().min(1).max(365), cents:z.number().int().min(1).max(100000000),
+    exception:z.string().trim().max(500),
+  }).parse(value))
+  .handler(async ({data}) => {
+    const {ops,report,original,reportedOn,paidCents,defaultDays} = await warrantyContext(data.code,data.caseId);
+    if (![25,30,defaultDays].includes(data.days) || !original.deliveredOn || paidCents<1 || report.data.replacementDocumentId)
+      throw new Error("La entrega no está disponible para saldo por garantía.");
+    const {customerWarrantyQuote} = await import("./customer-warranty");
+    const quote = customerWarrantyQuote(original.deliveredOn,reportedOn,paidCents,data.days);
+    if (!quote.eligible && !data.exception) throw new Error("Autoriza y explica la excepción fuera de garantía.");
+    const {normalizedClientPhone}=await import("@/lib/customer/remember-client.server");
+    const phone=normalizedClientPhone(original.clientWhatsapp);
+    const matches=phone ? (await ops.readRecords("clients")).filter(client =>
+      client.status==="active" && (!client.data.shopId || client.data.shopId==="main") &&
+      normalizedClientPhone(client.data.whatsapp || "")===phone) : [];
+    if (matches.length!==1) throw new Error("Identifica de forma única al cliente en Clientes antes de abonar.");
+    const {purchaseRecordId}=await import("@/lib/customer/purchase-identity.server");
+    const refundId=purchaseRecordId("stock-customer-warranty",original.id,
+      [original.relatedOrderId,original.deliveredOn].join(":"));
+    const {encryptPayload}=await import("@/lib/deliveries/deliveries.server");
+    const {stockRevocationPayload}=await import("@/lib/stock/stock.server");
+    const payload={...report.data, supportStage:"Cerrado",clientOutcome:"Saldo a favor otorgado",
+      customerRefundCents:String(data.cents),customerWarrantyDays:String(data.days),customerWarrantyException:data.exception,
+    };
+    const result=await ops.opsDB().rpc("ma2_support_customer_refund",{
+      p_case:report.id,p_version:report.version,p_client:matches[0].id,p_cents:data.cents,p_refund:refundId,
+      p_payload:await encryptPayload(payload),
+      p_document:await stockRevocationPayload(original.protectedDeliveryId,"Acceso cerrado por compensación"),
+    });
+    if (result.error) throw new Error(result.error.message);
+    return {ok:true as const};
+  });
+
+export const supportFamilyHold = createServerFn({method:"POST"})
+  .validator((value:unknown)=>caseAuth.extend({hold:z.boolean()}).parse(value))
+  .handler(async ({data})=>{
+    const ops=await access(data.code);
+    const result=await ops.opsDB().rpc("ma2_support_family_hold",{p_case:data.caseId,p_hold:data.hold});
+    if (result.error) throw new Error(result.error.message);
+    return {ok:true as const};
+  });
