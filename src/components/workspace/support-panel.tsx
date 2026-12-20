@@ -1,7 +1,9 @@
 import { ClientPicker, type ClientChoice } from "./client-picker";
+import { credentialsWhatsAppUrl } from "@/lib/stock/delivery-panel";
+import { remainingService, replacementChoice, replacementLabel, replacementText } from "@/lib/support/replacement";
 import { customerWarrantyQuote } from "@/lib/support/customer-warranty";
 import { reportStage, reportStages } from "@/lib/support/report-stage";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeftRight,
   Boxes,
@@ -239,6 +241,7 @@ function ReportDialog({
   const [clientId, setClientId] = useState(target.clientId || "");
   const [options, setOptions] = useState<Awaited<ReturnType<typeof supportTargets>>>([]);
   const [selected, setSelected] = useState("");
+  const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -351,11 +354,22 @@ function ReportDialog({
               <Input
                 required
                 name="failure"
+                value={failure}
+                onChange={event => setFailure(event.target.value)}
                 minLength={3}
                 maxLength={1000}
                 placeholder="Ej. Sin suscripción"
               />
             </label>
+            {target.replacement && (
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Motivos frecuentes">
+                {["No abre", "Contraseña incorrecta", "Sin suscripción"].map(reason =>
+                  <Button type="button" size="sm" key={reason} disabled={busy}
+                    className="min-h-11" variant={failure === reason ? "default" : "outline"}
+                    aria-pressed={failure === reason} onClick={() => setFailure(reason)}>{reason}</Button>
+                )}
+              </div>
+            )}
             <label className="seller-field">Evidencia privada (opcional)
               <Input type="file" name="evidence" accept="image/jpeg,image/png,image/webp,.heic,.heif,.pdf,video/mp4,video/quicktime" />
             </label>
@@ -511,22 +525,28 @@ function SupportCard({
   > | null>(null);
   const [originalError, setOriginalError] = useState("");
   const [replacementSource, setReplacementSource] = useState<"credentials" | "stock" | "provider">(
-    "credentials",
+    "stock",
   );
   const [stockChoices, setStockChoices] = useState<Awaited<
     ReturnType<typeof supportReplacementOptions>
   > | null>(null);
   const [stockError, setStockError] = useState("");
+  const [selectedStock, setSelectedStock] = useState("");
+  const stockRequest = useRef(0);
+  const suggested = replacementChoice(stockChoices, selectedStock);
+  const expired = Boolean(original?.expiresOn && original.expiresOn < original.replacementOn);
+  const canPrepare = !busy && Boolean(original) && !expired && (replacementSource !== "stock" || Boolean(suggested));
   async function loadReplacementStock() {
+    const request = ++stockRequest.current;
     setReplacementSource("stock");
+    setSelectedStock("");
     setStockError("");
     setStockChoices(null);
     try {
-      setStockChoices(
-        await supportReplacementOptions({ data: { code: code(), caseId: report.id } }),
-      );
+      const choices = await supportReplacementOptions({ data: { code: code(), caseId: report.id } });
+      if (stockRequest.current === request) setStockChoices(choices);
     } catch (e) {
-      setStockError(errorText(e));
+      if (stockRequest.current === request) setStockError(errorText(e));
     }
   }
   const [replacementResult, setReplacementResult] = useState("");
@@ -577,18 +597,14 @@ function SupportCard({
   }
   async function openReplacement() {
               setProtectReplacement(false);
-              setReplacementSource("credentials");
+              setReplacementSource("stock");
               setReplacementResult("");
               setOriginal(null);
               setOriginalError("");
               if (info.replacementDocumentId) {
                 try {
-                  setReplacementResult(
-                    replacementMessage(
-                      report.title,
-                      await supportReplacementLink({ data: { code: code(), caseId: report.id } }),
-                    ),
-                  );
+                  const ready = await supportReplacementLink({ data: { code: code(), caseId: report.id } });
+                  setReplacementResult(replacementText(replacementMessage(report.title, ready), info.replacementExpiresOn));
                 } catch (e) {
                   toast.error(errorText(e));
                   onCloseReplacement?.();
@@ -597,6 +613,7 @@ function SupportCard({
               }
               setReplacement(true);
               if (!info.replacementDocumentId) {
+                void loadReplacementStock();
                 try {
                   setOriginal(await supportReplacementSummary({
                     data: { code: code(), caseId: report.id },
@@ -627,11 +644,20 @@ function SupportCard({
                 </DialogDescription>
               </DialogHeader>
               {replacementResult ? (
-                <div className="space-y-2">
-                  <p className="text-sm">
-                    Reposición preparada. Copia el mensaje para compartirlo en privado.
+                <div className="grid gap-2">
+                  <p className="break-words text-sm font-semibold" role="status">
+                    {state === "Reemplazado" ? "Reemplazo entregado" : "Reemplazo preparado"} · {info.clientName || report.title}
                   </p>
+                  <p className="text-sm">Se conserva la venta original. No se generó otro cobro.</p>
+                  {client ? (
+                    <Button type="button" className="min-h-11" disabled={busy} onClick={() =>
+                      window.location.assign(credentialsWhatsAppUrl(client, replacementResult))}>
+                      <MessageCircle /> Abrir WhatsApp · +{client}
+                    </Button>
+                  ) : <p className="text-sm">Sin WhatsApp válido. Copia la entrega para compartirla en privado.</p>}
                   <Button
+                    variant="outline"
+                    className="min-h-11"
                     size="sm"
                     onClick={async () => {
                       try { await copyText(replacementResult); toast.success("Entrega copiada"); }
@@ -640,19 +666,24 @@ function SupportCard({
                   >
                     Copiar entrega
                   </Button>
-                  {open && state !== "Reemplazado" && <Button size="sm" variant="outline" disabled={busy}
-                    onClick={() => void act("client_replacement_sent")}>Marcar entregado</Button>}
+                  {open && state !== "Reemplazado" && <>
+                    <p className="text-xs text-muted-foreground">Marca la entrega solo después de enviar el mensaje.</p>
+                    <Button size="sm" className="min-h-11" disabled={busy}
+                      onClick={() => void act("client_replacement_sent")}><Check /> Marcar entregado</Button>
+                  </>}
                 </div>
               ) : (
                 <form
                   className="grid min-w-0 gap-2"
                   onSubmit={async (event) => {
                     event.preventDefault();
-                    if (busy || !original) return;
+                    if (!canPrepare || !original) return;
+                    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+                    const openChat = submitter?.getAttribute("value") === "whatsapp" && client;
                     const values = new FormData(event.currentTarget);
                     setBusy(true);
                     try {
-                      const stock = stockChoices?.find((c) => c.id === values.get("stock"));
+                      const stock = suggested;
                       if (replacementSource === "stock" && !stock)
                         throw new Error("Selecciona una cuenta disponible.");
                       const choice =
@@ -677,9 +708,15 @@ function SupportCard({
                           note: String(values.get("note") || ""),
                         },
                       });
-                      setReplacementResult(replacementMessage(report.title, result));
-                      await reload();
-                      if (detail) await getDetails();
+                      const message = replacementText(replacementMessage(report.title, result), original.expiresOn);
+                      setReplacementResult(message);
+                      try {
+                        await reload();
+                        if (detail) await getDetails();
+                      } catch {
+                        toast.warning("Reemplazo guardado. Actualiza la ficha cuando regreses.");
+                      }
+                      if (openChat) window.location.assign(credentialsWhatsAppUrl(client, message));
                     } catch (e) {
                       toast.error(errorText(e));
                     } finally {
@@ -696,17 +733,20 @@ function SupportCard({
                     </div>
                     <p className="mt-1 flex min-w-0 items-start gap-1.5 border-t pt-1.5 text-xs">
                       <UserRound className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                      <span className="break-words"><b>Cliente:</b> {info.clientName || info.supportClientPhone || "Sin registrar"}</span>
+                      <span className="break-words"><b>{info.clientName || "Cliente"}</b>{client && " · +" + client}</span>
                     </p>
                   </section>
-                  <h3 className="rounded-lg bg-secondary px-2.5 py-2 text-sm font-semibold text-secondary-foreground">Cuenta de reemplazo</h3>
+                  {original && <p className={expired ? "text-sm text-destructive" : "text-sm font-semibold text-primary"}>
+                    {remainingService(original.expiresOn, original.replacementOn)} · Sin cobro adicional
+                  </p>}
                   <div role="group" aria-label="Origen de la reposición" className="ma2-replacement-sources grid grid-cols-3 gap-1.5">
                     <Button
                       type="button"
                       size="sm"
                       variant={replacementSource === "stock" ? "default" : "outline"}
                       aria-pressed={replacementSource === "stock"}
-                      onClick={() => void loadReplacementStock()}
+                      disabled={busy}
+                      onClick={() => replacementSource !== "stock" && void loadReplacementStock()}
                     >
                       <Boxes className="size-4" aria-hidden="true" /> Desde Stock
                     </Button>
@@ -715,39 +755,45 @@ function SupportCard({
                       size="sm"
                       variant={replacementSource === "credentials" ? "default" : "outline"}
                       aria-pressed={replacementSource === "credentials"}
+                      disabled={busy}
                       onClick={() => setReplacementSource("credentials")}
                     >
                       <KeyRound className="size-4" aria-hidden="true" /> Ingresar nueva
                     </Button>
-                    <Button type="button" size="sm" disabled={!info.provider}
+                    <Button type="button" size="sm" disabled={busy || !info.provider}
                       variant={replacementSource === "provider" ? "default" : "outline"}
                       aria-pressed={replacementSource === "provider"} onClick={() => setReplacementSource("provider")}>
                       <Boxes className="size-4" aria-hidden="true" /> Del proveedor
                     </Button>
                   </div>
                   {replacementSource === "stock" ? (
-                    <label className="seller-field">
-                      Cuenta disponible
-                      <select
-                        name="stock"
-                        className="buyer-select min-w-0 max-w-full truncate"
-                        required
-                        disabled={!stockChoices?.length}
-                      >
-                        <option value="">Selecciona una cuenta</option>
-                        {stockChoices?.map((choice) => (
-                          <option key={choice.id} value={choice.id}>
-                            {choice.label}
-                          </option>
-                        ))}
-                      </select>
-                      {stockError ||
-                        (!stockChoices
-                          ? "Consultando Stock…"
-                          : !stockChoices.length
-                            ? "No hay cuentas compatibles que cubran la vigencia."
-                            : "")}
-                    </label>
+                    <div className="min-w-0 space-y-2 rounded-xl border p-2.5">
+                      {stockError || !stockChoices?.length ? (
+                        <p className="text-sm" role="status">
+                          {stockError || (stockChoices
+                            ? "Ninguna cuenta disponible cubre toda la vigencia. Puedes ingresar una nueva o usar la del proveedor."
+                            : "Buscando cuentas compatibles…")}
+                        </p>
+                      ) : <>
+                        <p className="text-sm font-semibold">{suggested?.id === stockChoices[0].id
+                          ? "Sugerida por vigencia" : "Seleccionada para el cliente"}</p>
+                        <p className="break-words text-sm" aria-live="polite">
+                          {suggested ? replacementLabel(suggested.label) : "Selecciona otra cuenta."}
+                        </p>
+                        {stockChoices.length > 1 && <label className="seller-field">
+                          Cambiar cuenta · {stockChoices.length} compatibles
+                          <select className="buyer-select min-w-0 w-full truncate" disabled={busy}
+                            value={suggested?.id || ""} onChange={event => setSelectedStock(event.target.value)}>
+                            {stockChoices.map(choice =>
+                              <option key={choice.id} value={choice.id}>{replacementLabel(choice.label)}</option>)}
+                          </select>
+                        </label>}
+                      </>}
+                      {(stockError || stockChoices) && <Button type="button" variant="ghost" size="sm"
+                        className="min-h-10" disabled={busy} onClick={() => void loadReplacementStock()}>
+                        <RotateCw /> Actualizar disponibles
+                      </Button>}
+                    </div>
                   ) : (
                     <>
                       <label className="seller-field">
@@ -819,12 +865,13 @@ function SupportCard({
                       <Textarea name="note" aria-label="Indicaciones al cliente" maxLength={1000} rows={2} />
                     </div>
                   </details>
-                  <Button
-                    size="sm"
-                    disabled={busy || !original || (replacementSource === "stock" && !stockChoices?.length)}
-                  >
-                    Confirmar reemplazo
+                  {client && <Button type="submit" value="whatsapp" className="min-h-11" disabled={!canPrepare}>
+                    <MessageCircle /> Confirmar y abrir WhatsApp
+                  </Button>}
+                  <Button type="submit" variant={client ? "outline" : "default"} className="min-h-11" disabled={!canPrepare}>
+                    {busy ? "Guardando…" : client ? "Solo preparar" : "Confirmar reemplazo"}
                   </Button>
+                  {client && <p className="text-xs text-muted-foreground">Tú confirmas el envío en WhatsApp.</p>}
                 </form>
               )}
             </DialogContent>
@@ -888,7 +935,7 @@ function SupportCard({
             onClick={() => void openReplacement()}
           >
             <RotateCw />
-            Reemplazar
+            {info.replacementDocumentId ? "Ver entrega" : "Reemplazar"}
           </Button>
           <Button
             size="sm"

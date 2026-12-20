@@ -483,6 +483,7 @@ export const supportPrepareReplacement = createServerFn({ method: "POST" })
       throw new Error("La entrega original ya venció.");
     let username = "",
       password = "",
+      profile = "",
       pin = "",
       link = "",
       panelUsername = "",
@@ -504,14 +505,20 @@ export const supportPrepareReplacement = createServerFn({ method: "POST" })
       if (choice.error || !choice.data) throw new Error("La cuenta ya no está disponible.");
       const { rowToStock } = await import("@/lib/stock/stock.server");
       const item = await rowToStock(choice.data);
-      ({
-        username,
-        password,
-        profilePin: pin,
-        panelUrl: link,
-        panelUsername,
-        panelPassword,
-      } = item);
+      ({ username, password, profilePin: pin } = item);
+      profile = item.profileName || "";
+      if (item.panelUrl || item.panelUsername || item.panelPassword) {
+        const { stockPanelFields } = await import("@/lib/stock/delivery-panel");
+        const { normalizedClientPhone } = await import("@/lib/customer/remember-client.server");
+        const phone = normalizedClientPhone(snapshot.clientWhatsapp || "");
+        const contacts = item.stockKind === "complete" && phone &&
+          phone === normalizedClientPhone(report.data.supportClientPhone || "")
+          ? (await ops.readRecords("clients")).filter(c =>
+              (!c.data.shopId || c.data.shopId === "main") && normalizedClientPhone(c.data.whatsapp || "") === phone)
+          : [];
+        const tier = contacts.length === 1 && contacts[0].status === "active" ? contacts[0].priceTier : undefined;
+        ({ link, panelUsername, panelPassword } = stockPanelFields(item, tier));
+      }
       if (!username || !password)
         throw new Error("La cuenta no tiene credenciales de entrega completas.");
     }
@@ -549,7 +556,7 @@ export const supportPrepareReplacement = createServerFn({ method: "POST" })
       viewCount: 0,
       lastViewedAt: null,
       status: data.protect ? "active" : "suspended",
-      notes: [pin ? "PIN del perfil: " + pin : "", data.note].filter(Boolean).join("\n"),
+      notes: [profile ? "Perfil: " + profile : "", pin ? "PIN del perfil: " + pin : "", data.note].filter(Boolean).join("\n"),
       history: [{ at: now, kind: "created", detail: "Reposición preparada desde Soporte" }],
     };
     const previous: { at: string; text: string; note?: string }[] = JSON.parse(
@@ -561,7 +568,8 @@ export const supportPrepareReplacement = createServerFn({ method: "POST" })
       ...report.data,
       ...(fromProvider ? { providerOutcome: actions.provider_replace } : {}),
       replacementDocumentId: id,
-      ...(data.protect ? {} : { replacementDirect: "1", replacementExpiresOn: snapshot.expiresOn || "" }),
+      replacementExpiresOn: snapshot.expiresOn || "",
+      ...(data.protect ? {} : { replacementDirect: "1" }),
       ...(data.source === "stock" ? { replacementStockId: data.stockId } : {}),
       clientOutcome: "Reposición preparada",
       supportStage: "En proceso",
@@ -596,11 +604,18 @@ export const supportReplacementLink = createServerFn({ method: "POST" })
     if (!report.supportStockId || report.module !== "reports" || !report.data.replacementDocumentId)
       throw new Error("No hay una reposición disponible.");
     const delivery = await import("@/lib/deliveries/deliveries.server");
+    if (report.data.replacementStockId) {
+      const held = await ops.opsDB().from("stock_items").select("id")
+        .eq("id", report.data.replacementStockId).is("business_id", null)
+        .eq("protected_delivery_id", report.data.replacementDocumentId)
+        .in("status", ["assigned", "expiring"]).is("support_case_id", null).maybeSingle();
+      if (held.error || !held.data) throw new Error("Este reemplazo ya no está asignado al cliente.");
+    }
     const row = await delivery.getDeliveryRow(report.data.replacementDocumentId);
     if (!row || row.status !== "active") throw new Error("La reposición ya no está disponible.");
     const document = await delivery.decryptPayload<import("@/lib/deliveries/types").ProtectedDeliveryPrivate>(String(row.detail));
     const direct = report.data.replacementDirect === "1";
-    if (direct && report.data.replacementExpiresOn) {
+    if (report.data.replacementExpiresOn) {
       const { businessToday } = await import("@/lib/stock/duration");
       if (report.data.replacementExpiresOn < businessToday()) throw new Error("La reposición ya venció.");
     }
