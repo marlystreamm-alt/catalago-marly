@@ -1,4 +1,4 @@
-import { scheduledBackup } from "../../src/lib/backups/backup-cycle.server.mjs";
+import { startBackup } from "../../src/lib/backups/background.server.mjs";
 import { backupConfig } from "../../src/lib/backups/backup-transport.server.mjs";
 import { sendMultipartBackup } from "../../src/lib/backups/backup-multipart.server.mjs";
 
@@ -16,7 +16,7 @@ export default async function (request, context) {
     const config = backupConfig(process.env);
     if (mode === "live") {
       const {supabaseAdmin} = await import("../../src/integrations/supabase/client.server.ts");
-      return scheduledBackup("principal", context, supabaseAdmin);
+      return startBackup("principal", context, supabaseAdmin);
     }
     stage = "snapshot";
     const payload =

@@ -740,7 +740,7 @@ export function BusinessAssistant({ records }: { records: OpsRecord[] }) {
       const normalized = q.toLowerCase();
       if (/ganancia|venta|vendid/.test(normalized)) {
         const sales = units.filter((i) => i.deliveredOn && i.status !== "available");
-        const eligible = sales.filter((i) => i.cost > 0 && i.salePrice > 0 && !i.parentStockId);
+        const eligible = sales.filter((i): i is typeof i & {cost:number} => i.cost !== null && i.cost > 0 && i.salePrice > 0 && !i.parentStockId);
         setAnswer(
           `Hay ${sales.length} entregas registradas. Ingresos con precio capturado: ${money(sales.reduce((s, r) => s + r.salePrice, 0))}. Margen estimado: ${money(eligible.reduce((s, r) => s + r.salePrice - r.cost, 0))} en ${eligible.length} ventas con costo individual válido. No incluye gastos ni ventas eliminadas.`,
         );

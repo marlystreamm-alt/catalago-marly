@@ -1,6 +1,6 @@
-import {createClient} from "@supabase/supabase-js";
+import {createClient,type SupabaseClient} from "@supabase/supabase-js";
 import {CUSTOMER_IDENTITY_CALLBACK,CUSTOMER_IDENTITY_AUTH_URL,CUSTOMER_IDENTITY_PUBLIC_KEY} from "./identity-policy";
-let googleClient:ReturnType<typeof createClient>|undefined,emailClient:ReturnType<typeof createClient>|undefined;
+let googleClient:SupabaseClient|undefined,emailClient:SupabaseClient|undefined;
 // Isolate customer identity proofs from the administrator's existing Auth session.
 export function customerIdentityClient(mode:"google"|"email"){
  const existing=mode==="google"?googleClient:emailClient;if(existing)return existing;

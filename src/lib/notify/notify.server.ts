@@ -1198,3 +1198,21 @@ export async function requireAdminCode(credential: string) {
     },
   });
 }
+
+// Claim once per task. No personal text leaves the planner.
+export async function plannerReminders(){
+  if(process.env.MA2_PLANNER!=="enabled"||process.env.MA2_PLANNER_REMINDERS!=="enabled")return;
+  const settings=await loadSettings();
+  const voice=process.env.MA2_PLANNER_ALEXA==="enabled" && alexaRouting(settings,"morning_stock").any;
+  if(!settings.enabled||!withinSchedule(settings)||(!settings.channelPush&&!voice))return;
+  const {data,error}=await (await admin()).rpc("ma2_due_reminders");
+  if(error)throw Error("Agenda no disponible");
+  if(!data)return;
+  const body="Agenda MA². "+(await import("@/lib/planner/period")).spokenCount(Number(data));
+  const [phone,echo]=await Promise.allSettled([
+    settings.channelPush?sendPushPayload({title:"Agenda MA²",body,url:"/?panel=1",tag:"ma2-agenda"},false):Promise.resolve(""),
+    voice?notifyAlexaEvent("morning_stock",body):Promise.resolve(null)
+  ]);
+  if(!(phone.status==="fulfilled"&&phone.value.startsWith("Push enviado"))&&
+     !(echo.status==="fulfilled"&&echo.value?.ok&&!echo.value.skipped))throw Error("Aviso no confirmado");
+}
