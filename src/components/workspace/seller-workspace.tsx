@@ -1,6 +1,7 @@
 import { opsClient } from "./client-picker";
 import { MainStockPlatformImages } from "./stock-platform-mark";
 import { ReportAccountProvider, SupportPanel } from "./support-panel";
+import { Agenda } from "./agenda";
 import { UnifiedClients } from "./unified-clients";
 import { WebOrders } from "@/components/customer/web-orders";
 import { RechargePanel } from "@/components/recharges/recharge-panel";
@@ -505,6 +506,7 @@ export function SellerWorkspace() {
   if (section === "home")
     content = (
     <div className="space-y-4">
+      <Agenda />
       <QuickFinance openFinance={() => navigate("finance")} />
       <Button asChild variant="outline" className="min-h-11">
         <a href="/verificar-respaldo">Verificar respaldo</a>

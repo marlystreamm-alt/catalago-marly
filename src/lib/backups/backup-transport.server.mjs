@@ -30,7 +30,7 @@ export async function sendBackup(payload, config, request = fetch) {
       ? { id: payload.batch, total: payload.total, index: 'manifest' }
       : undefined;
   const result = await requestBackupReceiver(config.url, { token: config.token, backup, batch }, {
-    request, signal: AbortSignal.timeout(15000), redirectSignal: AbortSignal.timeout(10000),
+    request, signal: AbortSignal.timeout(15000), redirectSignal: () => AbortSignal.timeout(10000),
   });
   const receipt = await result.json();
   if (receipt?.ok !== true || typeof receipt.id !== 'string' ||
@@ -57,7 +57,7 @@ export async function requestBackupReceiver(url, body, { request = fetch, signal
     if (target.origin !== 'https://script.googleusercontent.com' ||
         target.username || target.password) throw new Error('Unexpected backup redirect');
     result = await request(target.href, {
-      method: 'GET', redirect: 'error', signal: redirectSignal,
+      method: 'GET', redirect: 'error', signal: typeof redirectSignal === "function" ? redirectSignal() : redirectSignal,
     });
   }
   if (!result.ok) throw new Error('Backup receiver HTTP failure');

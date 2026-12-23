@@ -8,7 +8,8 @@ const driveId = /^[A-Za-z0-9_-]{10,128}$/;
 const backupName = /^MARTGOR_[A-Za-z0-9_-]+\.enc\.json$/u;
 const maxPartResponse = 10000512;
 const maxBatchBytes = 64 * 1024 * 1024;
-const previousTables = BACKUP_TABLES.filter(name => !name.startsWith("ma2_pos_") && name !== "martgor_shop_expiry_notices");
+const prePlanner = BACKUP_TABLES.filter(name => name !== "ma2_planner");
+const previousTables = prePlanner.filter(name => !name.startsWith("ma2_pos_") && name !== "martgor_shop_expiry_notices");
 const legacyTables = previousTables.filter(name => ![
   "martgor_finance_automation_settings", "martgor_finance_period_reports",
   "martgor_shop_finance_accounts", "martgor_shop_finance_cuts",
@@ -30,7 +31,7 @@ export function backupManifestId(value) {
 
 export function verifiedBackupCounts(snapshot) {
   const length = Object.keys(snapshot?.tables ?? {}).length;
-  const scope = [BACKUP_TABLES, previousTables, legacyTables].find(tables => tables.length === length);
+  const scope = [BACKUP_TABLES, prePlanner, previousTables, legacyTables].find(tables => tables.length === length);
   if (snapshot?.kind !== "martgor-business-data" || snapshot.schemaVersion !== 1 ||
       !scope || !scope.every(name => Array.isArray(snapshot.tables[name]))) {
     throw new Error("Invalid backup scope");

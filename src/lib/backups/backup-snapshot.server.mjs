@@ -1,6 +1,7 @@
 // Explicit recoverable application scope. Sessions and short-lived rate limits are excluded.
 // One SQL statement provides a single MVCC snapshot. No writes or restore operations.
 export const BACKUP_TABLES = Object.freeze([
+  ...(process.env.MA2_PLANNER === "enabled" ? ["ma2_planner"] : []),
   "app_backups",
   "catalog_app_state",
   "contract_renewals",
@@ -63,7 +64,9 @@ export const BACKUP_TABLES = Object.freeze([
 ]);
 export async function readSnapshot(db, alternate = false) {
   const rpc = alternate ? "ma2_backup_snapshot_alternate_v1" : "ma2_backup_snapshot_v3";
-  const { data, error } = await db.rpc(rpc);
+  const { data, error } = BACKUP_TABLES.includes("ma2_planner")
+    ? await db.rpc("ma2_snapshot_planner_v1", {use_alternate:alternate})
+    : await db.rpc(rpc);
   if (error || !data || typeof data !== "object" || Array.isArray(data))
     throw new Error("Snapshot unavailable");
   const keys = Object.keys(data).sort();

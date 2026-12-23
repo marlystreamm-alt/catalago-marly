@@ -295,7 +295,14 @@ async function sendMorningStockNotice(settings: NotifySettings) {
       url: "/?panel=1",
       tag: "martgor-morning-stock",
     }) : "Avisos al teléfono desactivados";
-    await notifyAlexaEvent("morning_stock", body);
+    let summary = "";
+    if (process.env.MA2_PLANNER === "enabled" && process.env.MA2_PLANNER_ALEXA === "enabled" && alexaRouting(settings,"morning_stock").any) {
+      try {
+        const pending = await db.from("ma2_planner").select("id",{count:"exact",head:true}).eq("due",today).eq("done",false);
+        if (!pending.error && pending.count) summary = " Agenda de hoy. " + (await import("@/lib/planner/period")).spokenCount(pending.count);
+      } catch { console.warn("planner_summary_unavailable"); }
+    }
+    await notifyAlexaEvent("morning_stock", body + summary);
   } finally {
     await db.from("notification_log").update({
       status: result.startsWith("Push enviado") ? "completed" : "failed",
