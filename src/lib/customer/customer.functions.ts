@@ -56,6 +56,7 @@ export const customerSignUp = createServerFn({ method: "POST" })
       throw new Error(
         "No se pudo crear la cuenta. Si ya te registraste en esta tienda, inicia sesión.",
       );
+    if(!store.id)return {ok:true,verifyEmail:true};
     await c.customerSession(String(r.data), store.slug);
     return { ok: true };
   });
@@ -111,6 +112,7 @@ export const customerSignIn = createServerFn({ method: "POST" })
         .update({ attempts: 0 }).eq("key", attemptKey);
       if (cleared.error) throw new Error("No se pudo abrir la sesión. Intenta más tarde.");
     }
+    if(needsRecovery&&!a.email_verified_at)return {ok:false as const,recoveryRequired:true,verifyEmail:true};
     await c.customerSession(a.id, store.slug);
     return {ok:true as const,role:(!store.id&&a.price_tier==="reseller"?"reseller":"customer") as "reseller"|"customer"};
   });

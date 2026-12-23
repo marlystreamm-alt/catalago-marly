@@ -3,14 +3,14 @@ import { setResponseHeader } from "@tanstack/react-start/server";
 import { requireAdminCode } from "@/lib/notify/notify.server";
 import { hashToken, opsDB, readRecord } from "@/lib/workspace/operations.server";
 import { validWhatsApp, phoneNumber } from "@/lib/workspace/model";
-import { customerThrottle, customerSession, hasCustomerSessionCookie } from "./customer.server";
-import { customerSalt, customerHash } from "./password.server";
+import { customerThrottle } from "./customer.server";
+import { CUSTOMER_IDENTITY_CALLBACK } from "./identity-policy";
 import { mainAdminEmail } from "./main-admin.server";
 import { eligibleIdentityEmail } from "./identity-policy";
 import { invitationLink, inviteDestination } from "./invitation";
 import type { InvitationAction, ActivationForm } from "./invitation.functions";
 
-type InviteState = { link: string; expiresAt: string; phone: string };
+type InviteState = { paused?:boolean; link: string; expiresAt: string; phone: string };
 const empty: InviteState = { link: "", expiresAt: "", phone: "" };
 const table = "ma2_customer_invitations";
 const digest = (token: string) => hashToken("ma2:customer-invitation:" + token);
@@ -28,6 +28,7 @@ export async function manageInvitation(input: InvitationAction): Promise<InviteS
     if (r.error) throw new Error("No se pudo cancelar la invitación.");
     return empty;
   }
+  if(process.env.MA2_INVITATIONS!=="enabled") return {...empty,paused:true};
   const phone = inviteDestination(client);
   if (!phone || client.version !== input.version)
     throw new Error("Actualiza la ficha y verifica el WhatsApp del cliente.");
@@ -53,9 +54,10 @@ export async function manageInvitation(input: InvitationAction): Promise<InviteS
   return { link: invitationLink(token), phone, expiresAt: String(r.data) };
 }
 
-type Result = "invalid" | "occupied" | "login" | "ready";
+type Result = "invalid" | "occupied" | "sent";
 export async function redeemInvitation(input: ActivationForm): Promise<Result> {
   setResponseHeader("Cache-Control", "private, no-store");
+  if(process.env.MA2_INVITATIONS!=="enabled")return "invalid";
   const key = await digest(input.token);
   await customerThrottle("customer-activation", key, 6);
   if (!validWhatsApp(input.whatsapp)) return "invalid";
@@ -77,24 +79,19 @@ export async function redeemInvitation(input: ActivationForm): Promise<Result> {
     inviteDestination(client) !== phoneNumber(input.whatsapp)
   )
     return "invalid";
-  const salt = customerSalt();
-  const r = await db.rpc("ma2_accept_customer_invite", {
-    p_client: client.id,
-    p_version: client.version,
-    p_digest: key,
-    p_email: input.email,
-    p_hash: await customerHash(input.password, salt),
-    p_salt: salt,
-  });
-  if (r.error?.code === "23505") return "occupied";
-  if (r.error?.code === "P0001") return "invalid";
-  if (r.error || !r.data) throw new Error("No se pudo activar tu cuenta. Intenta de nuevo.");
-  // A committed activation must remain usable if starting the session fails.
-  if (hasCustomerSessionCookie("ma2")) return "login";
-  try {
-    await customerSession(String(r.data), "ma2");
-    return "ready";
-  } catch {
-    return "login";
-  }
+  await customerThrottle("customer-recovery",input.email,3);
+  const existing=await db.from("ma2_customer_accounts").select("id")
+    .is("business_id",null).eq("email",input.email).maybeSingle();
+  if(existing.error||existing.data)return "occupied";
+  const requestId=crypto.randomUUID();
+  const pending=await db.from("ma2_activation_requests").upsert({
+    client_id:client.id,token_hash:key,request_id:requestId,email:input.email,
+    expires_at:new Date(Date.now()+900000).toISOString()
+  },{onConflict:"client_id"});
+  if(pending.error)return "invalid";
+  const sent=await db.auth.signInWithOtp({email:input.email,options:{
+    shouldCreateUser:true,emailRedirectTo:CUSTOMER_IDENTITY_CALLBACK+"?confirmar="+requestId
+  }});
+  if(sent.error)throw Error("No se pudo solicitar la verificación");
+  return "sent";
 }

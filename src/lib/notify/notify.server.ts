@@ -138,6 +138,7 @@ export async function loadSettings(): Promise<NotifySettings> {
 export async function runPendingReminders() {
   try { await (await import("@/lib/stock/stock.server")).expireStockReviews(); }
   catch (error) { console.error("No se pudieron actualizar cuentas sin renovación", error); }
+  if(process.env.MA2_AUTO_NOTIFICATIONS!=="enabled")return {skipped:true,sent:0,escalated:0};
   const settings = await loadSettings();
   if (!settings.enabled || !withinSchedule(settings)) {
     return { skipped: true, sent: 0, escalated: 0 };
@@ -563,6 +564,7 @@ async function sendPush(order: CloudOrder, repeat: boolean) {
 
 /** A backup alert uses the configured destinations without creating an order. */
 export async function notifyBackupFailure({ urgent = false } = {}) {
+  if(process.env.MA2_AUTO_NOTIFICATIONS!=="enabled")return false;
   const settings = await loadSettings();
   if (!settings.enabled) return false;
   const body = "Los intentos de respaldo de Martgor terminaron sin una copia verificada. Revisa el semáforo en MA².";
@@ -582,6 +584,7 @@ export async function notifyBackupFailure({ urgent = false } = {}) {
 }
 
 async function sendPushPayload(message: { title: string; body: string; url: string; tag: string }, createKeys = true) {
+  if(process.env.MA2_AUTO_NOTIFICATIONS!=="enabled")return "Push desactivado";
   const db = await admin();
   const { data, error } = await db.from("push_subscriptions").select("endpoint,p256dh,auth").eq("active", true);
   if (error) throw new Error("No se pudieron consultar los dispositivos registrados.");
@@ -624,6 +627,7 @@ async function sendPushPayload(message: { title: string; body: string; url: stri
 /* --------------------------------- Correo ---------------------------------- */
 
 async function sendEmail(order: CloudOrder, settings: NotifySettings, repeat: boolean) {
+  if(process.env.MA2_AUTO_NOTIFICATIONS!=="enabled")return "Avisos desactivados";
   const resendKey = process.env["RESEND_API_KEY"];
   if (!settings.email) return "Falta el correo del administrador";
   if (!resendKey) return "Correo no configurado (falta RESEND_API_KEY)";
@@ -648,6 +652,7 @@ async function sendEmail(order: CloudOrder, settings: NotifySettings, repeat: bo
 /* -------------------------------- WhatsApp --------------------------------- */
 
 async function sendWhatsapp(order: CloudOrder, settings: NotifySettings, repeat: boolean) {
+  if(process.env.MA2_AUTO_NOTIFICATIONS!=="enabled")return "Avisos desactivados";
   if (!settings.whatsappNumber) return "Falta el número de WhatsApp";
   // MA² queda preparado para cambiar de proveedor sin tocar el resto del sistema.
   // Por ahora WhatsApp se mantiene opcional; Alexa, Alexa app y correo funcionan aparte.
@@ -731,6 +736,7 @@ export async function sendAlexaText(
   text: string,
   config: AlexaDispatchConfig,
 ): Promise<{ ok: boolean; message: string }> {
+  if(process.env.MA2_AUTO_NOTIFICATIONS!=="enabled"||process.env.MA2_ALEXA!=="enabled")return {ok:false,message:"Alexa desactivada"};
   const message = text.trim();
   const token = config.token.trim();
   const device = config.device.trim();
@@ -847,6 +853,7 @@ export async function sendAlexaText(
 
 /** Dispara una Rutina Trigger de Voice Monkey, separada del anuncio hablado del Echo. */
 export async function sendAlexaAppTrigger(settings: NotifySettings) {
+  if(process.env.MA2_AUTO_NOTIFICATIONS!=="enabled"||process.env.MA2_ALEXA!=="enabled")return {ok:false,message:"Alexa desactivada"};
   if (!settings.channelAlexaApp) return { ok: true, message: "Alexa app desactivada" };
   const quotaUntil = await currentVoiceMonkeyQuotaUntil();
   if (quotaUntil) return { ok: false, message: `Alexa app omitida por cuota mensual de Voice Monkey hasta ${quotaUntil}` };
@@ -910,6 +917,7 @@ export async function testCyberDocsAlexa() {
 
 /** Aviso de Alexa para eventos que no son pedidos (directorio, pago, suspensión, etc.). */
 export async function notifyAlexaEvent(event: AlexaEventKey, text: string, urgent = false) {
+  if(process.env.MA2_AUTO_NOTIFICATIONS!=="enabled"||process.env.MA2_ALEXA!=="enabled")return {ok:true,skipped:true,message:"Alexa desactivada"};
   const settings = await loadSettings();
   const urgentBackup = urgent && event === "backup_failure";
   const routes = urgentBackup
@@ -1052,6 +1060,7 @@ export async function notifyOrder(
   repeat = false,
   kind: NotifyKind = repeat ? "recordatorio" : "nuevo",
 ): Promise<string[]> {
+  if(process.env.MA2_AUTO_NOTIFICATIONS!=="enabled")return [];
   const quotaUntil = settings.channelAlexaApp ? await currentVoiceMonkeyQuotaUntil() : null;
   const dispatchSettings = quotaUntil ? { ...settings, channelAlexaApp: false } : settings;
   const attempt = order.notifyAttempts + 1;
@@ -1199,20 +1208,24 @@ export async function requireAdminCode(credential: string) {
   });
 }
 
-// Claim once per task. No personal text leaves the planner.
+// Push acceptance is recorded only for the current lease. Unconfirmed jobs remain retryable.
 export async function plannerReminders(){
-  if(process.env.MA2_PLANNER!=="enabled"||process.env.MA2_PLANNER_REMINDERS!=="enabled")return;
+  if(process.env.MA2_AUTO_NOTIFICATIONS!=="enabled"||process.env.MA2_PLANNER!=="enabled"||
+     process.env.MA2_PLANNER_REMINDERS!=="enabled")return;
   const settings=await loadSettings();
-  const voice=process.env.MA2_PLANNER_ALEXA==="enabled" && alexaRouting(settings,"morning_stock").any;
-  if(!settings.enabled||!withinSchedule(settings)||(!settings.channelPush&&!voice))return;
-  const {data,error}=await (await admin()).rpc("ma2_due_reminders");
+  if(!settings.enabled||!settings.channelPush||!withinSchedule(settings))return;
+  const db=await admin();
+  const {data,error}=await db.rpc("ma2_claim_reminders");
   if(error)throw Error("Agenda no disponible");
-  if(!data)return;
-  const body="Agenda MA². "+(await import("@/lib/planner/period")).spokenCount(Number(data));
-  const [phone,echo]=await Promise.allSettled([
-    settings.channelPush?sendPushPayload({title:"Agenda MA²",body,url:"/?panel=1",tag:"ma2-agenda"},false):Promise.resolve(""),
-    voice?notifyAlexaEvent("morning_stock",body):Promise.resolve(null)
-  ]);
-  if(!(phone.status==="fulfilled"&&phone.value.startsWith("Push enviado"))&&
-     !(echo.status==="fulfilled"&&echo.value?.ok&&!echo.value.skipped))throw Error("Aviso no confirmado");
+  const batch=data?.[0];
+  if(!batch)return;
+  let accepted=false;
+  try{
+    const result=await sendPushPayload({title:"Agenda MA²",body:"Consulta los pendientes de tu agenda.",url:"/?panel=1",tag:"ma2-agenda"},false);
+    accepted=result.startsWith("Push enviado a ");
+  }finally{
+    const ack=await db.rpc("ma2_finish_reminders",{p_claim:batch.claim,p_accepted:accepted});
+    if(ack.error||ack.data!==batch.qty)throw Error("No se pudo confirmar el lote");
+  }
+  if(!accepted)throw Error("Aviso sin confirmar");
 }

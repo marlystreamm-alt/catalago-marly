@@ -8,7 +8,8 @@ create schema storage;create table storage.buckets(id text primary key,name text
 alter default privileges in schema public grant all on tables to service_role;
 alter default privileges in schema public grant all on sequences to service_role;`);
 const files=fs.readdirSync('supabase/migrations').filter(n=>n.endsWith('.sql')).sort().map(n=>'supabase/migrations/'+n);
-files.push('tests/customer-invitation.integration.sql');
+if(!process.argv.includes('--verification-only'))files.push('tests/customer-invitation.integration.sql');
+files.push('tests/activation-and-reminders.integration.sql');
 for(const path of files){
 if(path.includes('20261202110000'))await db.exec(`create table public.protected_deliveries(id uuid primary key,token text,platform text,client_name text,whatsapp text,username text,password_cipher text,notes text,status text,expires_at timestamptz,max_views int4,view_count int4,last_viewed_at timestamptz,created_at timestamptz,updated_at timestamptz);create table public.protected_delivery_events(id uuid primary key,delivery_id uuid,event_type text,detail text,created_at timestamptz);`);
 if(path.includes('20261202031000'))await db.exec(`insert into public.ma2_product_prices(product_key,name,kind,months,retail_cents,published)values('demo','Demo','complete',1,100,true);insert into public.catalog_app_state(id,state)values(1,'{}') on conflict do nothing;`);
@@ -29,7 +30,7 @@ const {BACKUP_TABLES,readSnapshot}=await import('../src/lib/backups/backup-snaps
 const query=async(sql,args=[])=>(await db.query(sql,args)).rows;
 const first=async(sql,args)=>Object.values((await query(sql,args))[0])[0];
 assert.equal(await first("select has_table_privilege('anon','ma2_planner','select')"),false);
-assert.equal(await first("select has_function_privilege('authenticated','ma2_due_reminders()','execute')"),false);
+assert.equal(await first("select has_function_privilege('authenticated','ma2_claim_reminders()','execute')"),false);
 await db.exec("set role service_role");
 const dates=datesFor('2028-01-31','monthly',3);
 assert.deepEqual(dates,['2028-01-31','2028-02-29','2028-03-31']);
@@ -38,17 +39,29 @@ assert.equal(datesFor('2026-12-31','daily',2)[1],'2027-01-01');
 const series=randomUUID();
 for(const due of dates){
  const value=await encryptPayload({title:'Actividad de prueba',area:'Familiar'});
- await query("insert into ma2_planner(id,due,payload_cipher,series_id,reminder) values(gen_random_uuid(),$1,$2,$3,'08:15')",[due,value,series]);
+ await query("insert into ma2_planner(id,due,payload_cipher,series_id,reminder) values(gen_random_uuid(),$1,$2,$3,'08:17')",[due,value,series]);
 }
 await query('update ma2_planner set done=true where due=$1',[dates[0]]);
 const saved=await query("select *,reminder::text as slot from ma2_planner order by due");
 assert.deepEqual(saved.map(s=>s.done),[true,false,false]);
-assert.equal(saved[1].slot,'08:15:00');
+assert.equal(saved[1].slot,'08:17:00');
 assert.equal((await decryptPayload(saved[1].payload_cipher)).area,'Familiar');
 for(const done of [true,false])await query("insert into ma2_planner(id,due,payload_cipher,reminder,done) values(gen_random_uuid(),(now() at time zone 'America/Monterrey')::date,$1,'00:00',$2)",[await encryptPayload({title:'Aviso',area:'Comercial'}),done]);
-assert.equal(await first('select ma2_due_reminders()'),1);
-assert.equal(await first('select ma2_due_reminders()'),0);
-console.log('OK agenda, series, reminder claim, pending, roles');
+const claim=async()=> (await query('select * from ma2_claim_reminders()'))[0];
+const finish=async(token,ok)=>first('select ma2_finish_reminders($1,$2)',[token,ok]);
+const one=await claim();
+assert.equal(one.qty,1);
+assert.equal(await claim(),undefined);
+assert.equal(await finish(one.claim,false),1);
+assert.equal(await first('select count(*)::int from ma2_planner where notified_at is not null'),0);
+assert.equal(await claim(),undefined);
+await db.exec("update ma2_planner set retry_after=now()-interval '1 minute' where reminder_attempts=1");
+const two=await claim();
+assert.equal(await finish(one.claim,true),0);
+assert.equal(await finish(two.claim,true),1);
+assert.equal(await claim(),undefined);
+console.log('OK minute 08:17, lease, retry, stale receipt and confirmation');
+if(process.argv.includes('--verification-only')){await db.close();process.exit(0);}
 const adapter={rpc:async(name,args)=>({data:await first('select ma2_snapshot_planner_v1($1)',[args.use_alternate])})};
 const payload=await readSnapshot(adapter);
 const alt=await readSnapshot(adapter,true);

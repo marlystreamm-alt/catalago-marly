@@ -46,13 +46,7 @@ export function Agenda(){
           <Input type="number" min={2} max={52} required value={count||""} onChange={e=>times(Number(e.target.value))}/>
         </label>}
         <label>Aviso · hora de Monterrey
-          <select className="block" value={reminder} onChange={e=>alertAt(e.target.value)}>
-            <option value="">Sin aviso</option>
-            {Array.from({length:96},(_,i)=>{
-              const time=String(Math.floor(i/4)).padStart(2,"0")+":"+String(i%4*15).padStart(2,"0");
-              return <option key={time}>{time}</option>;
-            })}
-          </select>
+          <Input aria-label="Hora del aviso" type="time" step={60} value={reminder} onChange={e=>alertAt(e.target.value)}/>
         </label>
         {reminder&&<p className="text-xs">El envío requiere avisos habilitados y respeta el horario configurado.</p>}
         <Button disabled={!day||!title.trim()}>Agregar</Button>
@@ -63,7 +57,6 @@ export function Agenda(){
         <input type="checkbox" checked={t.done} onChange={()=>void run({kind:"set",id:t.id,done:!t.done})}/>
         <span className={t.done?"line-through":""}>{t.due} {t.reminder} {t.series?"↻":""} · {t.area} · {t.title}</span>
       </label>)}
-      {rows&&<Button type="button" variant="outline" onClick={()=>void run({kind:"speak"})}>Alexa · Escuchar total pendiente</Button>}
     </fieldset>
   </details>;
 }

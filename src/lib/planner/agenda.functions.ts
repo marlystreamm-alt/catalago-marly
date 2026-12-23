@@ -10,7 +10,7 @@ const input=z.object({
     z.object({kind:z.literal("speak")}),
     z.object({kind:z.literal("add"),task,id:z.string().uuid(),
       frequency:z.enum(["once","daily","weekly","monthly"]),count:z.number().int().min(1).max(52),
-      reminder:z.string().regex(/^([01]\d|2[0-3]):(00|15|30|45)$/).nullable()}),
+      reminder:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable()}),
     z.object({kind:z.literal("set"),id:z.string().uuid(),done:z.boolean()})
   ])
 });
@@ -47,6 +47,7 @@ export const agenda=createServerFn({method:"POST"}).validator((v:unknown)=>input
     ...task.parse(await decryptPayload<Record<string,string>>(row.payload_cipher))
   })));
   if(a.kind==="speak"){
+    if(process.env.MA2_ALEXA!=="enabled")throw Error("Alexa desactivada");
     if(process.env.MA2_PLANNER_ALEXA!=="enabled") throw Error("Alexa pendiente de activación");
     await (await import("@/lib/customer/customer.server")).customerThrottle("planner-voice","main",3);
     const result=await n.notifyAlexaEvent("morning_stock","Agenda del periodo seleccionado. "+spokenCount(rows.filter(t=>!t.done).length));

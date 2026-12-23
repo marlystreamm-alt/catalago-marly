@@ -22,12 +22,6 @@ const activation = z.object({
     .email()
     .max(254)
     .transform((value) => value.toLowerCase()),
-  password: z
-    .string()
-    .min(10)
-    .max(128)
-    .regex(/[a-záéíóúñ]/i)
-    .regex(/[0-9]/),
   whatsapp: z.string().trim().max(25),
 });
 export type ActivationForm = z.infer<typeof activation>;

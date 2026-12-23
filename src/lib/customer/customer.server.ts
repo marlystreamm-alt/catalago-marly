@@ -120,12 +120,17 @@ async function scopedCustomer(slug: string, businessId: string | null, accountFi
     throw new Error("Tu sesión terminó. Vuelve a entrar");
   const { data: account, error: accountError } = await opsDB()
     .from("ma2_customer_accounts")
-    .select(accountFields)
+    .select(accountFields==="*"?accountFields:accountFields+",email,email_verified_at")
     .eq("id", s.account_id)
     .eq("active", true)
     .maybeSingle();
   if (accountError || !account || account.business_id !== businessId)
     throw new Error("Inicia sesión en esta tienda");
+  if (!businessId && !account.email_verified_at) {
+    const {isCyberdocLogin,isGeneratedAccessEmail}=await import("./identity-policy");
+    if(!account.email||(!isCyberdocLogin(account.email)&&!isGeneratedAccessEmail(account.email)))
+      throw Error("Verifica tu correo con el enlace de recuperación para ver tus compras.");
+  }
   const client = await readRecord(account.client_id);
   if (client.status !== "active" || client.module !== "clients" ||
     (businessId ? client.data.shopId !== businessId : Boolean(client.data.shopId && client.data.shopId !== "main")))

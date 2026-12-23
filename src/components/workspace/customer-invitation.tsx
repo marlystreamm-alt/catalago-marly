@@ -12,6 +12,7 @@ export function CustomerInvitation({ client, disabled }: { client: OpsRecord; di
   const phone = inviteDestination(client);
   const id = client.id,
     version = client.version;
+  const [paused,setPaused]=useState(false);
   const [link, setLink] = useState("");
   const [expires, setExpires] = useState("");
   const [message, setMessage] = useState("");
@@ -29,7 +30,7 @@ export function CustomerInvitation({ client, disabled }: { client: OpsRecord; di
       data: { code: getSavedCode(), clientId: id, version, action: "status" },
     })
       .then((r) => {
-        if (active) setExpires(r.expiresAt);
+        if (active) {setPaused(Boolean(r.paused));setExpires(r.expiresAt);}
       })
       .catch(() => {
         if (active) setError("No se pudo consultar la invitación. Actualiza la ficha.");
@@ -60,6 +61,7 @@ export function CustomerInvitation({ client, disabled }: { client: OpsRecord; di
       </p>
     );
 
+  if(paused)return <p>Invitaciones pausadas</p>;
   const run = async (action: "issue" | "revoke") => {
     if (busy || disabled) return;
     setBusy(true);

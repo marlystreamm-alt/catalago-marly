@@ -1735,7 +1735,8 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
-      ma2_due_reminders: {Args: Record<never, never>; Returns: number};
+      ma2_claim_reminders: {Args: Record<never, never>; Returns: {claim:string;qty:number}[]};
+      ma2_finish_reminders: {Args:{p_claim:string;p_accepted:boolean}; Returns:number};
       ma2_stock_convert_profiles: {
         Args: { p_id: string; p_business: string | null; p_count: number };
         Returns: number;

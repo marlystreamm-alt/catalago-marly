@@ -17,7 +17,7 @@ export function invitationLink(token: string) {
 export function invitationText(link: string) {
   return [
     "¡Hola! Te invito a activar tu cuenta de MA² Connect.",
-    "Usa tu WhatsApp, tu correo personal y una contraseña que solo tú conozcas. Conservarás tu saldo y las compras vinculadas a tu ficha.",
+    "Confirma tu WhatsApp y abre el enlace que llegará a tu correo personal para elegir tu contraseña. Conservarás tu saldo y las compras vinculadas a tu ficha.",
     "Este enlace es personal, funciona una sola vez y vence en 24 horas. No lo compartas.",
     link,
   ].join("\n\n");

@@ -6,7 +6,7 @@ export default async (_request, context) => {
     runPendingReminders(),
     opsDB().rpc("martgor_finance_generate_period_reports"),
     opsDB().rpc("martgor_record_shop_expiry_notices"),
-    context?.deploy?.context==="production" ? plannerReminders() : Promise.resolve(),
+    context?.deploy?.context==="production" && process.env.MA2_MINUTE_WORKER!=="enabled" ? plannerReminders() : Promise.resolve(),
   ]);
   if (agenda.status==="rejected") console.warn("planner_reminders_unconfirmed");
   if (finance.status === "rejected" || finance.value.error) {

@@ -3,7 +3,6 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CheckCircle, LockKeyhole, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { StoreSignInFields } from "@/components/customer/store-sign-in";
 import { activateCustomerInvitation } from "@/lib/customer/invitation.functions";
 import { activationPath, invitationToken } from "@/lib/customer/invitation";
 import { mainStoreLink } from "@/lib/catalog/links";
@@ -26,8 +25,6 @@ function ActivateCustomer() {
   const [token, setToken] = useState("");
   const [screen, setScreen] = useState<"loading" | "form" | "missing" | "login">("loading");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [show, setShow] = useState(false);
   const [whatsapp, setWhatsApp] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -56,14 +53,10 @@ function ActivateCustomer() {
       setError("Escribe tu WhatsApp con lada.");
       return;
     }
-    if (password.length < 10 || !/[0-9]/.test(password) || !/[a-záéíóúñ]/i.test(password)) {
-      setError("Usa al menos 10 caracteres con letras y números.");
-      return;
-    }
     setPending(true);
     try {
       const status = await activateCustomerInvitation({
-        data: { token, email: email.trim(), password, whatsapp: whatsapp.trim() },
+        data: { token, email: email.trim(), whatsapp: whatsapp.trim() },
       });
       if (status === "invalid") {
         setError(
@@ -78,11 +71,9 @@ function ActivateCustomer() {
         return;
       }
       setToken("");
-      setPassword("");
       setEmail("");
       setWhatsApp("");
       setScreen("login");
-      if (status === "ready") window.location.replace(mainStoreLink("compras"));
     } catch {
       setError(
         "No pudimos completar el registro. Si ya intentaste varias veces, espera 15 minutos y abre de nuevo tu invitación.",
@@ -105,7 +96,7 @@ function ActivateCustomer() {
               <div className="space-y-2">
                 <h1 className="font-bold text-2xl">Activa tu cuenta</h1>
                 <p className="text-sm text-muted-foreground">
-                  Elige tu correo y contraseña para consultar el saldo y las compras de tu ficha.
+                  Confirma tu correo antes de consultar tu saldo y tus compras.
                 </p>
               </div>
               <form className="space-y-4" onSubmit={activate}>
@@ -124,19 +115,9 @@ function ActivateCustomer() {
                     onChange={(e) => setWhatsApp(e.target.value)}
                   />
                 </label>
-                <StoreSignInFields
-                  registration
-                  username={email}
-                  onUsername={setEmail}
-                  password={password}
-                  onPassword={setPassword}
-                  showPassword={show}
-                  onTogglePassword={() => setShow(!show)}
-                />
-                <p className="text-xs text-muted-foreground">
-                  Usa al menos 10 caracteres con letras y números. Revisa que tu correo esté bien
-                  escrito.
-                </p>
+                <label className="seller-field">Correo personal
+                  <Input type="email" autoComplete="email" required value={email} onChange={e=>setEmail(e.target.value)}/>
+                </label>
                 {error && (
                   <p role="alert" className="text-sm text-destructive">
                     {error}
@@ -144,17 +125,16 @@ function ActivateCustomer() {
                 )}
                 <Button type="submit" className="min-h-11 w-full" disabled={pending}>
                   <LockKeyhole className="size-4" />
-                  {pending ? "Activando…" : "Activar mi cuenta"}
+                  {pending ? "Enviando…" : "Verificar mi correo"}
                 </Button>
               </form>
             </>
           ) : screen === "login" ? (
             <>
               <CheckCircle className="size-7 text-primary" />
-              <h1 className="font-bold text-xl">Tu cuenta está activa</h1>
+              <h1 className="font-bold text-xl">Revisa tu correo</h1>
               <p>
-                Inicia sesión con el correo y la contraseña que elegiste. Si hay otra cuenta
-                abierta, ciérrala primero.
+                Abre el último enlace en los próximos 15 minutos y elige tu contraseña. Si no llega, vuelve a abrir la invitación.
               </p>
             </>
           ) : (

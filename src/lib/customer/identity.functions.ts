@@ -23,11 +23,20 @@ export const customerRequestRecovery=createServerFn({method:"POST"}).validator((
  return neutral;
 });
 
-export const customerResetFromLink=createServerFn({method:"POST"}).validator((v:unknown)=>z.object({accessToken:token,password}).parse(v)).handler(async({data})=>{
+export const customerResetFromLink=createServerFn({method:"POST"}).validator((v:unknown)=>z.object({accessToken:token,password,requestId:z.string().uuid().optional()}).parse(v)).handler(async({data})=>{
  const c=await customer(),identity=await (await import("./identity.server")).verifiedCustomerIdentity(data.accessToken,"otp");
  await c.customerThrottle("customer-reset",identity.email,5);
  const p=await import("./password.server"),salt=p.customerSalt();
  if(!eligibleIdentityEmail(identity.email,(await import("./main-admin.server")).mainAdminEmail()))throw Error("Solicita recuperación a MA²");
+ if(data.requestId){
+   if(process.env.MA2_INVITATIONS!=="enabled")throw Error("Activaciones pausadas");
+   const activation=await (await ops()).opsDB().rpc("ma2_confirm_activation",{
+     p_request:data.requestId,p_email:identity.email,p_session:identity.sessionId,
+     p_hash:await p.customerHash(data.password,salt),p_salt:salt
+   });
+   if(activation.error||!activation.data)throw Error("Este enlace venció o no coincide. Solicita otro desde tu invitación.");
+   return neutral;
+ }
  const r=await (await ops()).opsDB().rpc("ma2_customer_reset_verified",{p_email:identity.email,p_session:identity.sessionId,p_hash:await p.customerHash(data.password,salt),p_salt:salt});
  if(r.error||!r.data)throw Error("El enlace ya se utilizó, venció o no corresponde a una cuenta de la tienda");
  // A reset invalidates the old customer sessions in the same database transaction.
