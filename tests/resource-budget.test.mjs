@@ -16,7 +16,7 @@ test('Netlify only skips operational markdown, including mixed commits and missi
   git('init','-q');mkdirSync(join(cwd,'docs/operacion'),{recursive:true});
   const commit=(...files)=>{for(const f of files)writeFileSync(join(cwd,f),crypto.randomUUID());
     git('add','.');git('-c','user.email=fixture@example.invalid','-c','user.name=fixture','commit','-qm','fixture');return git('rev-parse','HEAD')};
-  const base=commit('app.ts'),docs=commit('docs/operacion/prueba.md'),mixed=commit('docs/operacion/prueba.md','app.ts');
+  const base=commit('app.ts'),docs=commit('docs/operacion/prueba.md','AGENTS.md','README.md'),mixed=commit('docs/operacion/prueba.md','app.ts');
   const status=(from,to)=>spawnSync(process.execPath,[resolve('scripts/skip-docs-build.mjs')],{cwd,env:{...process.env,CACHED_COMMIT:from,COMMIT_REF:to}}).status;
   assert.deepEqual([status(base,docs),status(base,mixed),status('',mixed),status(base,base),status('f'.repeat(40),docs)],[0,1,1,1,1]);
  }finally{rmSync(cwd,{recursive:true,force:true})}

@@ -1,0 +1,313 @@
+diff --git a/src/components/catalog/image-library-picker.tsx b/src/components/catalog/image-library-picker.tsx
+index 0d9b9450aae88f564823523becc26097b626ff21..f0930c7eed79d78c886107d7bbe8a2eab1a2c1cb 100644
+--- a/src/components/catalog/image-library-picker.tsx
++++ b/src/components/catalog/image-library-picker.tsx
+@@ -1,4 +1,4 @@
+-import { useCallback, useEffect, useState } from "react";
++import { useCallback, useState } from "react";
+ import { ImagePlus, Images, Loader2, Trash2 } from "lucide-react";
+ import { Button } from "@/components/ui/button";
+ import { Input } from "@/components/ui/input";
+@@ -10,10 +10,10 @@ export function ImageLibraryPicker({ onSelect, current }: { onSelect:(url:string
+   const [busy,setBusy]=useState(false);
+   const [images,setImages]=useState<LibraryImage[]>([]);
+   const refresh=useCallback(async()=>{ try { setImages(await getImageLibrary()); } catch(x) { toast.error(x instanceof Error?x.message:"No se pudo abrir la biblioteca"); } },[]);
+-  useEffect(()=>{ void refresh(); },[refresh]);
++
+   return <div className="space-y-2">
+     <div className="flex flex-wrap gap-2">
+-      <Button type="button" size="sm" variant="outline" onClick={()=>{setOpen(v=>!v);void refresh()}}><Images className="mr-1 size-4"/>Biblioteca de imágenes</Button>
++      <Button type="button" size="sm" variant="outline" onClick={()=>{if(!open)void refresh();setOpen(!open)}}><Images className="mr-1 size-4"/>Biblioteca de imágenes</Button>
+       <label className={`inline-flex items-center rounded-md border px-3 py-1.5 text-sm font-medium ${busy?"cursor-wait opacity-60":"cursor-pointer"}`}>
+         {busy?<Loader2 className="mr-1 size-4 animate-spin"/>:<ImagePlus className="mr-1 size-4"/>}{busy?"Guardando…":"Subir y guardar"}
+         <Input className="hidden" type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={busy} onChange={async e=>{const f=e.target.files?.[0]; if(!f)return; setBusy(true); try{const img=await saveLibraryImage(f); onSelect(img.dataUrl); await refresh(); setOpen(true); toast.success("Imagen guardada en Supabase")}catch(x){toast.error(x instanceof Error?x.message:"No se pudo guardar") }finally{setBusy(false); e.currentTarget.value=""}}}/>
+@@ -22,7 +22,7 @@ export function ImageLibraryPicker({ onSelect, current }: { onSelect:(url:string
+     {open?<div className="rounded-2xl border p-3">
+       <div className="mb-2 flex items-center justify-between"><p className="text-sm font-semibold">Mis imágenes</p><span className="text-xs text-muted-foreground">{images.length} guardada(s)</span></div>
+       {images.length?<div className="grid grid-cols-3 gap-2 sm:grid-cols-5">{images.map(img=><div key={img.id} className={`relative overflow-hidden rounded-xl border ${current===img.dataUrl?"ring-2 ring-primary":""}`}>
+-        <button type="button" className="block w-full" onClick={()=>{onSelect(img.dataUrl);setOpen(false)}} title={img.name}><img src={img.dataUrl} alt={img.name} className="aspect-square w-full object-cover"/><span className="block truncate px-1 py-1 text-[10px]">{img.name}</span></button>
++        <button type="button" className="block w-full" onClick={()=>{onSelect(img.dataUrl);setOpen(false)}} title={img.name}><img loading="lazy" decoding="async" src={img.dataUrl} alt={img.name} className="aspect-square w-full object-cover"/><span className="block truncate px-1 py-1 text-[10px]">{img.name}</span></button>
+         <button type="button" className="absolute right-1 top-1 rounded-md bg-background/90 p-1" onClick={async()=>{if(!window.confirm("¿Eliminar esta imagen de la biblioteca?"))return; try{await deleteLibraryImage(img);await refresh();toast.success("Imagen eliminada")}catch(x){toast.error(x instanceof Error?x.message:"No se pudo eliminar")}}} aria-label="Eliminar de biblioteca"><Trash2 className="size-3"/></button>
+       </div>)}</div>:<p className="py-4 text-center text-xs text-muted-foreground">Todavía no tienes imágenes guardadas en Supabase.</p>}
+     </div>:null}
+diff --git a/src/components/catalog/protected-deliveries-dialog.tsx b/src/components/catalog/protected-deliveries-dialog.tsx
+index e466ed00d238e62b65e101b283f0cf7faa3abcf2..aebbc455b33354fdf661d4dc95214c022457cf1e 100644
+--- a/src/components/catalog/protected-deliveries-dialog.tsx
++++ b/src/components/catalog/protected-deliveries-dialog.tsx
+@@ -1,6 +1,6 @@
+ import { ToolFrame } from '@/components/workspace/tool-frame';
+ import { GalleryDeliveryImages } from "./platform-gallery-dialog";
+-import { useCallback, useEffect, useMemo, useState } from "react";
++import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+ import { Copy, Eye, EyeOff, FileUp, History, ImagePlus, KeyRound, Link2, Loader2, MessageCircle, PackageCheck, Pencil, Plus, ShieldCheck, Trash2, X } from "lucide-react";
+ import { toast } from "sonner";
+ import { friendlyServerError } from "@/lib/server-error";
+@@ -112,20 +112,32 @@ export function ProtectedDeliveriesDialog({embedded=false,ownerToken}:{embedded?
+   const code = ownerToken ? "" : getSavedCode();
+   const credentials=ownerToken?{ownerToken}:{code};
+ 
+-  const refresh = useCallback(async () => {
++  const [next,setNext]=useState<{at:string;id:string}|null>(null);
++  const listRequest=useRef(0);
++  const refresh = useCallback(async (cursor?:{at:string;id:string}) => {
++    const request=++listRequest.current;
+     setBusy(true);
+     try {
+-      const [list, cfg] = await Promise.all([deliveriesList({ data: ownerToken ? {ownerToken} : {code} }), ownerToken ? Promise.resolve({enabled:false}) : deliveriesSaleConfig({ data: { code } })]);
+-      setItems(list);
+-      setSaleEnabled(cfg.enabled);
++      const [list, cfg] = await Promise.all([
++        deliveriesList({data:{...(ownerToken?{ownerToken}:{code}),cursor}}),
++        cursor||ownerToken ? null : deliveriesSaleConfig({data:{code}})
++      ]);
++      if(request!==listRequest.current)return;
++      setItems(previous=>cursor ? [...previous,...list.items.filter(item=>!previous.some(p=>p.id===item.id))] : list.items);
++      setNext(list.next);
++      if(!cursor)setSaleEnabled(cfg?.enabled??false);
+     } catch (e) {
+       toast.error(errText(e));
+     } finally {
+-      setBusy(false);
++      if(request===listRequest.current)setBusy(false);
+     }
+   }, [code,ownerToken]);
+ 
+-  useEffect(() => { if (open) void refresh(); }, [open, refresh]);
++  useEffect(() => {
++    setItems([]); setNext(null); setSaleEnabled(false);
++    if(open)void refresh();
++    return ()=>{++listRequest.current};
++  }, [open, refresh]);
+ 
+   const reset = () => {
+     setPlatform(""); setClient(""); setWhatsapp(""); setUsername(""); setPassword(""); setLink(""); setPanelUsername(""); setPanelPassword(""); setPlatformMessage(DEFAULT_PLATFORM_MESSAGE); setPasswordMessage(DEFAULT_PASSWORD_MESSAGE);
+@@ -289,8 +301,9 @@ export function ProtectedDeliveriesDialog({embedded=false,ownerToken}:{embedded?
+ 
+         {history ? <section className="rounded-2xl border border-primary/30 bg-primary/5 p-3"><div className="mb-2 flex items-center gap-2"><History className="size-4" /><p className="min-w-0 flex-1 truncate text-sm font-semibold">Historial · {history.platform}</p><Button size="sm" variant="ghost" onClick={() => setHistoryId(null)}>Cerrar</Button></div><ul className="max-h-52 space-y-1 overflow-y-auto text-xs">{[...history.history].reverse().map((h, i) => <li key={`${h.at}-${i}`} className="rounded-lg bg-background/80 px-2 py-1.5"><b>{fmt(h.at)}</b> · {h.detail}</li>)}</ul></section> : null}
+ 
+-        {items.length === 0 && !busy ? <p className="rounded-2xl border border-dashed p-5 text-center text-sm text-muted-foreground">Todavía no tienes entregas protegidas.</p> : null}
++        {items.length === 0 && !next && !busy ? <p className="rounded-2xl border border-dashed p-5 text-center text-sm text-muted-foreground">Todavía no tienes entregas protegidas.</p> : null}
+         <ul className="space-y-2">{items.map((d) => { const state = stateOf(d); return <li key={d.id} className="rounded-2xl border border-border p-3"><div className="flex items-start gap-2"><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{d.platform}{d.client ? ` · ${d.client}` : ""}</p><p className="text-xs text-muted-foreground">{d.viewCount} acceso{d.viewCount === 1 ? "" : "s"} · {d.maxViews === null ? "sin límite" : `límite ${d.maxViews}`} · vence {fmt(d.expiresAt)}{d.imageCount ? ` · ${d.imageCount} foto${d.imageCount === 1 ? "" : "s"}` : ""}</p></div><Badge variant={state === "Activa" ? "default" : "secondary"}>{state}</Badge></div><div className="mt-2 flex flex-wrap gap-1.5"><Button size="sm" variant="outline" onClick={() => void copyPlatformDelivery(d)}><Link2 className="mr-1 size-3.5" />Plataforma</Button><Button size="sm" variant="outline" onClick={() => void sendWhatsappPassword(d)}><MessageCircle className="mr-1 size-3.5" />Contraseña WhatsApp</Button><Button size="sm" variant="outline" onClick={() => setHistoryId(d.id)}><Eye className="mr-1 size-3.5" />Historial</Button><Button size="sm" variant="outline" onClick={() => void openEdit(d)}><Pencil className="mr-1 size-3.5" />Editar</Button>{d.status === "active" ? <Button size="sm" variant="outline" onClick={() => void patch(d, { status: "suspended" })}>Suspender</Button> : d.status === "suspended" ? <Button size="sm" variant="outline" onClick={() => void patch(d, { status: "active" })}>Reactivar</Button> : null}{d.status !== "revoked" ? <Button size="sm" variant="outline" onClick={() => void patch(d, { status: "revoked" })}>Revocar</Button> : null}{!ownerToken&&<Button size="sm" variant="ghost" className="text-destructive" onClick={async () => { if (!confirm("¿Eliminar definitivamente esta entrega y su historial?")) return; try { await deliveriesDelete({ data: { ...credentials, id: d.id } }); setItems((p) => p.filter((x) => x.id !== d.id)); } catch (e) { toast.error(errText(e)); } }}><Trash2 className="size-3.5" /></Button>}</div></li>; })}</ul>
++        {next && <Button type="button" variant="outline" disabled={busy} onClick={()=>void refresh(next)}>Cargar entregas anteriores</Button>}
+     </ToolFrame>
+   );
+ }
+diff --git a/src/components/workspace/finance-panel.tsx b/src/components/workspace/finance-panel.tsx
+index cd33cc06452532e7cd69cdc7f342bbbe7018bfff..0d9740f81f1b87a45c8d7f8167eeb6645b05e67f 100644
+--- a/src/components/workspace/finance-panel.tsx
++++ b/src/components/workspace/finance-panel.tsx
+@@ -108,7 +108,17 @@ export function FinancePanel({summaryContent}:{summaryContent?:React.ReactNode}=
+  useEffect(()=>{const timer=setInterval(()=>setClock(financeClock()),15000);return ()=>clearInterval(timer);},[]);
+  const run=async(fn:()=>Promise<Snapshot>)=>{if(busy)return false;setBusy(true);setError("");try{const next=await fn();setData(next);if(!account&&next.accounts.length)setAccount(next.accounts[0].id);return true;}catch(e){const msg=e instanceof Error?e.message:"No se pudo completar";setError(msg);toast.error(msg);return false;}finally{setBusy(false);}};
+  const code=()=>getSavedCode();useEffect(()=>{void run(()=>financeLoad({data:{code:code()}}));},[]);
+- useEffect(()=>{if(busy || (tab !== 'pending' && !(tab === 'cuts' && clock.reconciling)))return;let active=true;const timer=setInterval(()=>{void financeLoad({data:{code:getSavedCode()}}).then(next=>{if(active)setData(next)}).catch(()=>{});},30000);return ()=>{active=false;clearInterval(timer)};},[clock.reconciling,busy,tab]);
++ useEffect(()=>{if(busy || (tab !== 'pending' && !(tab === 'cuts' && clock.reconciling)))return;let active=true, loading=false, missed=false;
++   const poll=()=>{
++     if(document.hidden){missed=true;return;}
++     if(loading)return;
++     missed=false; loading=true;
++     void financeLoad({data:{code:getSavedCode()}}).then(next=>{if(active)setData(next)}).catch(()=>{}).finally(()=>{loading=false});
++   };
++   const resume=()=>{if(!document.hidden&&missed)poll()};
++   const timer=setInterval(poll,30000);
++   document.addEventListener("visibilitychange",resume);
++   return ()=>{active=false;clearInterval(timer);document.removeEventListener("visibilitychange",resume)};},[clock.reconciling,busy,tab]);
+  if(!data)return <section className="seller-card"><p>{error||"Cargando finanzas…"}</p><Button disabled={busy} onClick={()=>void run(()=>financeLoad({data:{code:code()}}))}>Actualizar</Button></section>;
+  const totals=cashTotals(data.moves,from,to),period=(date:string)=>date>=from&&date<=to,orders=data.orders.filter(o=>period(o.date)),recargas=data.sources.filter(s=>(s.key.startsWith("recharge:")||s.legacyKeys?.length)&&period(s.date)).reduce((n,s)=>n+s.amount,0),pendingDebts=data.debts.filter(d=>!data.moves.some(m=>!m.voided_at&&m.source_key===`debt:${d.id}`));
+  // The first confirmed cut is the fixed start of the reconciliation view.
+diff --git a/src/lib/backups/backup-cycle.server.mjs b/src/lib/backups/backup-cycle.server.mjs
+index ecd062a9bb38e8b329d063bc8107271bbe43c2cf..7c988e8ae097e68dbe780b3a1a707549aae250e6 100644
+--- a/src/lib/backups/backup-cycle.server.mjs
++++ b/src/lib/backups/backup-cycle.server.mjs
+@@ -36,7 +36,7 @@ function receiptMatches(row, date, key) {
+ 
+ export function recoveryJournal(db) {
+   async function change(id, status, detail = "") {
+-    const result = await db.from("notification_log").update({ status, detail }).eq("id", id);
++    const result = await db.from("notification_log").update({ status, detail }).eq("id", id).select("id").single();
+     if (result.error) throw new Error("backup journal update failed");
+   }
+   return {
+@@ -120,8 +120,25 @@ export async function runBackupCycle({ phase, now = new Date(), journal, snapsho
+     const signed = JSON.stringify({ detail, signature: sign(detail, key).toString("hex") });
+     stored = { id, status: "stored", detail: signed };
+     if (!receiptMatches(stored, date, key)) throw new Error("invalid integrity proof");
+-    await journal.change(id, stored.status, stored.detail);
+-  } catch {
++    // Retrying the small, signed receipt must never repeat the snapshot or upload.
++    try {
++      await journal.change(id, stored.status, stored.detail);
++    } catch {
++      const saved = (await journal.attempts(date)).find(row => row.id === id);
++      if (saved?.detail === stored.detail && receiptMatches(saved, date, key)) {
++        if (saved.status === "verified") return { status: "already_verified" };
++      } else if (saved?.status === "running") {
++        await journal.change(id, stored.status, stored.detail);
++      } else {
++        throw new Error("Unconfirmed backup receipt");
++      }
++    }
++  } catch (error) {
++    // Never overwrite a possibly committed receipt on an ambiguous response.
++    if (stored && receiptMatches(stored, date, key)) {
++      await journal.publish(date, phase, "recovering", "Acuse de respaldo por verificar");
++      return { status: "attempt_failed", stage: "receipt" };
++    }
+     await journal.change(id, "failed", stage);
+     await journal.publish(date, phase, "recovering", "Respaldo pendiente de recuperación");
+     return { status: "attempt_failed", stage };
+diff --git a/src/lib/backups/backup-multipart.server.mjs b/src/lib/backups/backup-multipart.server.mjs
+index 2ae91a280c02fcdb36cb14dff6c742a55a19da38..f3a848a24d303486d111b55e2e3535283c6f1274 100644
+--- a/src/lib/backups/backup-multipart.server.mjs
++++ b/src/lib/backups/backup-multipart.server.mjs
+@@ -51,11 +51,13 @@ export async function sendMultipartBackup(payload,config,send=sendBackup, includ
+   const files = [];
+   for (const part of parts) {
+     const receipt = await send(part,config);
++    if (!receipt?.id) throw new Error("Missing part receipt");
+     files.push({index:part.index,id:receipt.id,name:receipt.name});
+   }
+   if (new Set(files.map(f=>f.id)).size !== files.length) throw new Error('Duplicate file receipt');
+   // Manifest is the last file. A partial upload has no completion manifest.
+   const complete = await send({...manifest,files},config);
++  if (!complete?.id || files.some(file => file.id === complete.id)) throw new Error("Invalid manifest receipt");
+   if (!includeEvidence) return complete;
+   const manifestHash = sha(Buffer.from(JSON.stringify({ ...manifest, files, receipt: complete })));
+   return { ...complete, parts: files, manifestHash };
+diff --git a/src/lib/deliveries/deliveries.functions.ts b/src/lib/deliveries/deliveries.functions.ts
+index aece217f4537750d5596591375e370bb293997b8..1b3dbcec7c56c7644c263a12303b097679fa228d 100644
+--- a/src/lib/deliveries/deliveries.functions.ts
++++ b/src/lib/deliveries/deliveries.functions.ts
+@@ -45,23 +45,26 @@ function canOpen(d: ProtectedDeliveryPrivate) {
+ }
+ 
+ export const deliveriesList = createServerFn({ method: "POST" })
+-  .validator((v: unknown) => vaultAuth.parse(v))
+-  .handler(async ({ data }): Promise<ProtectedDelivery[]> => {
++  .validator((v: unknown) => vaultAuth.extend({cursor:z.object({
++    at:z.string().datetime({offset:true}), id:z.string().max(160).regex(/^[a-zA-Z0-9:_-]+$/)
++  }).optional()}).parse(v))
++  .handler(async ({ data }) => {
+     const s = await import("./deliveries.server");
+     const businessId=await vaultScope(data);
+-    const rows = await s.listDeliveryRows(businessId);
++    const rows = await s.listDeliveryRows(businessId,data.cursor);
+     const out: ProtectedDelivery[] = [];
+     for (const row of rows) {
+       try {
+         const payload = await s.decryptPayload<ProtectedDeliveryPrivate>(String(row["detail"] ?? ""));
+         assertDocumentScope(payload,businessId);
+         const normalized = { ...payload, images: Array.isArray(payload.images) ? payload.images.slice(0, 2) : [], attachment: payload.attachment ?? null, imageCount: Array.isArray(payload.images) ? payload.images.length : 0, id: String(row["id"] ?? payload.id) };
+-        out.push(publicOf(normalized));
++        out.push(publicOf({...normalized,images:[],attachment:null}));
+       } catch {
+         // Ignora filas antiguas/no compatibles del log.
+       }
+     }
+-    return out;
++    const last=rows.at(-1);
++    return {items:out, next:rows.length===25 && last ? {at:String(last.created_at),id:String(last.id)} : null};
+   });
+ 
+ const createSchema = vaultAuth.extend({
+diff --git a/src/lib/deliveries/deliveries.server.ts b/src/lib/deliveries/deliveries.server.ts
+index bd5084dae0a2dafbfb846c0ef88b3ad977278277..9cbe72dd65e9a51bebac95c7bc022cf42db4a0c8 100644
+--- a/src/lib/deliveries/deliveries.server.ts
++++ b/src/lib/deliveries/deliveries.server.ts
+@@ -57,11 +57,13 @@ export async function requireAdminCode(code: string) {
+   await requireAdminCode(code);
+ }
+ 
+-export async function listDeliveryRows(businessId: string|null = null) {
++export async function listDeliveryRows(businessId: string|null, cursor?: {at:string;id:string}) {
+   const {opsDB}=await import("@/lib/workspace/operations.server");
+-  let query=opsDB().from("notification_log").select("*").eq("channel",CHANNEL);
++  let query=opsDB().from("notification_log").select("id,detail,created_at").eq("channel",CHANNEL);
+   query=businessId?query.eq("delivery_business_id",businessId):query.is("delivery_business_id",null);
+-  const {data,error}=await query.order("created_at",{ascending:false}).limit(250);
++  // Keyset pagination keeps pages stable across new deliveries and deletions.
++  if(cursor) query=query.or(`created_at.lt.${cursor.at},and(created_at.eq.${cursor.at},id.lt.${cursor.id})`);
++  const {data,error}=await query.order("created_at",{ascending:false}).order("id",{ascending:false}).limit(25);
+   if (error) throw new Error(error.message);
+   return (data ?? []) as Row[];
+ }
+diff --git a/src/lib/notify/notify.server.ts b/src/lib/notify/notify.server.ts
+index bd338ceb0dfd2d8e2180de7d5d1592c56ad03207..60ecd5d9a3a14832d0d42536fc9106ee6c82a760 100644
+--- a/src/lib/notify/notify.server.ts
++++ b/src/lib/notify/notify.server.ts
+@@ -560,7 +560,9 @@ export async function notifyBackupFailure({ urgent = false } = {}) {
+   if (!settings.enabled) return false;
+   const body = "Los intentos de respaldo de Martgor terminaron sin una copia verificada. Revisa el semáforo en MA².";
+   const [alexa, push] = await Promise.allSettled([
+-    notifyAlexaEvent("backup_failure", body, urgent),
++    settings.channelAlexa || settings.channelAlexaApp
++      ? notifyAlexaEvent("backup_failure", body, urgent)
++      : Promise.resolve({ ok: false, skipped: true }),
+     settings.channelPush ? sendPushPayload({
+       title: "Urgente · Respaldo de Martgor",
+       body,
+@@ -571,7 +573,7 @@ export async function notifyBackupFailure({ urgent = false } = {}) {
+   const alexaSent = alexa.status === "fulfilled" && alexa.value.ok && !alexa.value.skipped;
+   const phoneSent = push.status === "fulfilled" && push.value.startsWith("Push enviado a ");
+   console.info("martgor_backup_final_notice", { phoneSent, alexaSent });
+-  return phoneSent && alexaSent;
++  return settings.channelPush ? phoneSent : alexaSent;
+ }
+ 
+ async function sendPushPayload(message: { title: string; body: string; url: string; tag: string }, createKeys = true) {
+diff --git a/src/lib/recharges/mail.server.ts b/src/lib/recharges/mail.server.ts
+index 98ec27ba3e38ab8b96e7780a5c62a4399ea6f8dc..b98e695b34fe97295bbe18540126dd2013ff09aa 100644
+--- a/src/lib/recharges/mail.server.ts
++++ b/src/lib/recharges/mail.server.ts
+@@ -4,10 +4,10 @@ import { opsDB, hashToken } from "@/lib/workspace/operations.server";
+ import { decryptPayload } from "@/lib/deliveries/deliveries.server";
+ import { parseBankNotice, authenticatedBankHeader } from "./parser";
+ import type { RechargeSettings } from "./settings";
+-export async function readConfig() {
++export async function readConfig(scope:"admin"|"scan"|"portal"="admin") {
+   const { data, error } = await opsDB()
+     .from("ma2_recharge_config")
+-    .select("*")
++    .select(scope==="portal"?"settings":scope==="scan"?"settings,version,uid_validity,last_uid,started_at,tested_signature,password_cipher":"*")
+     .eq("id", 1)
+     .maybeSingle();
+   if (error) throw new Error("No se pudo cargar la configuración de recargas");
+@@ -57,7 +57,7 @@ export async function testMailbox(row: any) {
+   }
+ }
+ export async function scanRechargeMail() {
+-  const row = await readConfig();
++  const row = await readConfig("scan");
+   if (!row?.settings.enabled) return { enabled: false, processed: 0 };
+   const now = new Date();
+   const { data: claim, error: claimError } = await opsDB()
+@@ -82,7 +82,10 @@ export async function scanRechargeMail() {
+       if (!mailbox) throw new Error("No se pudo abrir la bandeja");
+       const validity = String(mailbox.uidValidity);
+       let cursor = validity === row.uid_validity ? Number(row.last_uid) : 0;
+-      const ids = await client.search(
++      // With an unchanged mailbox and no new UID there is nothing to search.
++      // Never skip settlement retries or lease release on an empty inbox.
++      const ids = validity === row.uid_validity && Number.isSafeInteger(cursor) &&
++        cursor > 0 && mailbox.uidNext === cursor + 1 ? [] : await client.search(
+         { since: new Date(row.started_at), uid: `${cursor + 1}:*` },
+         { uid: true },
+       );
+diff --git a/src/lib/recharges/recharges.functions.ts b/src/lib/recharges/recharges.functions.ts
+index d9a7af0274096d093e3ba28d5ff9910043ee633d..b55396bcface1e2e53aaadcce541335f79ea06f0 100644
+--- a/src/lib/recharges/recharges.functions.ts
++++ b/src/lib/recharges/recharges.functions.ts
+@@ -152,11 +152,11 @@ export const rechargePortalLoad = createServerFn({ method: "POST" })
+   .handler(async ({ data }) => {
+     const s = await import("@/lib/workspace/operations.server");
+     await s.portalClient(data.id, data.token);
+-    const cfg = await (await import("./mail.server")).readConfig();
++    const cfg = await (await import("./mail.server")).readConfig("portal");
+     const result = await s
+       .opsDB()
+       .from("ma2_recharge_requests")
+-      .select("*")
++      .select("id,client_id,reference,amount_cents,payable_cents,status,created_at,expires_at,credited_at,bonus_percent,receipt_uploaded_at")
+       .eq("client_id", data.id)
+       .order("created_at", { ascending: false })
+       .limit(30);

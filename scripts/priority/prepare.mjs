@@ -1,0 +1,22 @@
+// Run from the reviewed operations branch. Only writes a NEW detached worktree.
+import {execFileSync} from 'node:child_process';
+import {existsSync,readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {resolve} from 'node:path';
+import {createHash} from 'node:crypto';
+const base='af375edf6bb04649c267b64fe56358f52a26a3fa';
+const patch=fileURLToPath(new URL('./ahorro.patch',import.meta.url));
+const bytes=readFileSync(patch);
+if(createHash('sha256').update(bytes).digest('hex')!=='5af377606b40554ad09f10019fb6dd297caba53af139f704e72ed908efbd1dd3')throw Error('Revisar el parche');
+const run=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
+if(!process.argv[2]||existsSync(process.argv[2]))throw Error('Indica una ruta nueva y vacía');
+const dest=resolve(process.argv[2]);
+if(run('rev-parse',base+'^{commit}')!==base)throw Error('Falta la base de producción');
+run('worktree','add','--detach',dest,base);
+const git=(...args)=>run('-C',dest,...args);
+git('apply','--check','--index',patch);
+git('apply','--index',patch);
+git('diff','--cached','--check');
+const files=git('diff','--cached','--name-only').split('\n');
+if(files.length!==10||files.some(f=>!f.startsWith('src/')))throw Error('Alcance inesperado');
+console.log('Preparado localmente, sin commit ni publicación',dest,files);
