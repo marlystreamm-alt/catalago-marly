@@ -1,4 +1,4 @@
-import { isCommercialPilot } from "@/lib/menus/pilot";
+import { commercialPilotsPaused, isCommercialPilot } from "@/lib/menus/pilot";
 import { getCookie, setCookie, deleteCookie, getRequestHeader } from "@tanstack/react-start/server";
 import { opsDB, hashToken, readRecord, readRecords } from "@/lib/workspace/operations.server";
 import { CUSTOMER_RECORD_MODULES } from "@/lib/workspace/model";
@@ -46,6 +46,7 @@ export async function customerShop(slug: string) {
   const end = b.expiresOn ? new Date(b.expiresOn + "T12:00:00Z") : null;
   if (end) end.setUTCDate(end.getUTCDate() + Math.max(0, b.graceDays || 0));
   if (
+    (commercialPilotsPaused && isCommercialPilot(b.slug)) ||
     !b.active ||
     b.accessSuspended ||
     !b.features.customer_portal ||

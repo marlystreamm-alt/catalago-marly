@@ -1,3 +1,4 @@
+import { guidePreview } from "@/lib/guide-preview";
 import { Download, Monitor, PlayCircle, QrCode, ShieldCheck, Smartphone, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -328,7 +329,7 @@ function SignInGuideCard({ platform, guide, hasPassword, original, onAsk }: {
             <DialogTrigger asChild><Button type="button" size="sm" variant="outline">Ampliar guía original</Button></DialogTrigger>
             <DialogContent className="max-h-[90dvh] w-[calc(100%-1rem)] overflow-y-auto">
               <DialogHeader><DialogTitle>Guía original de {platform}</DialogTitle></DialogHeader>
-              <img src={`/guias-ma2/${original}.png`} alt={`Guía de ingreso a ${platform}`} className="block h-auto w-full" />
+              <picture><source type="image/webp" srcSet={guidePreview(`/guias-ma2/${original}.png`)} /><img decoding="async" src={`/guias-ma2/${original}.png`} alt={`Guía de ingreso a ${platform}`} className="block h-auto w-full" /></picture>
             </DialogContent>
           </Dialog>}
           {original && <Button variant="outline" size="sm" asChild>

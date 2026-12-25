@@ -623,12 +623,12 @@ export const customerRechargeLoad = createServerFn({ method: "POST" })
           : null,
         requests: [] as import("@/lib/recharges/settings").RechargeRequest[],
       };
-    const cfg = await (await import("@/lib/recharges/mail.server")).readConfig(),
+    const cfg = await (await import("@/lib/recharges/mail.server")).readConfig("portal"),
       { paymentDetails } = await import("@/lib/recharges/settings");
     const r = await s
       .opsDB()
       .from("ma2_recharge_requests")
-      .select("*")
+      .select("id,client_id,reference,amount_cents,payable_cents,status,created_at,expires_at,credited_at,bonus_percent,receipt_uploaded_at")
       .eq("client_id", ctx.client.id)
       .order("created_at", { ascending: false })
       .limit(30);

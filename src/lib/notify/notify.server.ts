@@ -124,14 +124,18 @@ export function rowToSettings(row: Row | null): NotifySettings {
   };
 }
 
-export async function loadSettingsRow(): Promise<Row | null> {
+export async function loadSettingsRow(plannerOnly=false): Promise<Row | null> {
   const db = await admin();
-  const { data } = await db.from("notification_settings").select("*").eq("id", 1).maybeSingle();
+  const table=db.from("notification_settings");
+  const {data}=plannerOnly
+    ? await table.select("enabled,channel_push,quiet_start,quiet_end,auto_off_midnight,timezone").eq("id",1).maybeSingle()
+    : await table.select("*").eq("id",1).maybeSingle();
+  if(plannerOnly&&!data)throw Error("Configuración de agenda no disponible");
   return (data as Row) ?? null;
 }
 
-export async function loadSettings(): Promise<NotifySettings> {
-  return rowToSettings(await loadSettingsRow());
+export async function loadSettings(plannerOnly=false): Promise<NotifySettings> {
+  return rowToSettings(await loadSettingsRow(plannerOnly));
 }
 
 /** Procesa recordatorios y escalaciones pendientes desde una tarea del servidor. */
@@ -1212,7 +1216,7 @@ export async function requireAdminCode(credential: string) {
 export async function plannerReminders(){
   if(process.env.MA2_AUTO_NOTIFICATIONS!=="enabled"||process.env.MA2_PLANNER!=="enabled"||
      process.env.MA2_PLANNER_REMINDERS!=="enabled")return;
-  const settings=await loadSettings();
+  const settings=await loadSettings(true);
   if(!settings.enabled||!settings.channelPush||!withinSchedule(settings))return;
   const db=await admin();
   const {data,error}=await db.rpc("ma2_claim_reminders");
