@@ -152,11 +152,11 @@ export const rechargePortalLoad = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const s = await import("@/lib/workspace/operations.server");
     await s.portalClient(data.id, data.token);
-    const cfg = await (await import("./mail.server")).readConfig();
+    const cfg = await (await import("./mail.server")).readConfig("portal");
     const result = await s
       .opsDB()
       .from("ma2_recharge_requests")
-      .select("*")
+      .select("id,client_id,reference,amount_cents,payable_cents,status,created_at,expires_at,credited_at,bonus_percent,receipt_uploaded_at")
       .eq("client_id", data.id)
       .order("created_at", { ascending: false })
       .limit(30);
