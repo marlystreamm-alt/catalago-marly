@@ -1232,10 +1232,21 @@ export async function plannerReminders(){
   let accepted=false;
   try{
     const result=await sendPushPayload({title:"Agenda MA²",body:"Consulta los pendientes de tu agenda.",url:"/?panel=1",tag:"ma2-agenda"},false);
-    accepted=result.startsWith("Push enviado a ");
+    accepted=/^Push enviado a [1-9]\d* dispositivo\(s\)$/.test(result);
   }finally{
-    const ack=await db.rpc("ma2_finish_reminders",{p_claim:batch.claim,p_accepted:accepted});
-    if(ack.error||ack.data!==batch.qty)throw Error("No se pudo confirmar el lote");
+    // Retry only the receipt, never the push. A stale claim cannot update a newer lease.
+    for(let attempt=0;attempt<2;attempt++){
+      try{
+        const ack=await db.rpc("ma2_finish_reminders",{p_claim:batch.claim,p_accepted:accepted});
+        if(!ack.error){
+          if(ack.data===batch.qty)break;
+          throw new RangeError("Lote vencido o incompleto");
+        }
+      }catch(error){
+        if(error instanceof RangeError)throw error;
+      }
+      if(attempt===1)throw Error("No se pudo confirmar el lote");
+    }
   }
   if(!accepted)throw Error("Aviso sin confirmar");
 }

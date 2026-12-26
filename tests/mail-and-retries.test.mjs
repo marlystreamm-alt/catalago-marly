@@ -26,10 +26,10 @@ test("worker stays idle by default and only acknowledges positive push acceptanc
  const worker=compile(src.slice(src.indexOf("export async function plannerReminders")));
  const mock=`const {loadSettings,admin,sendPushPayload}=globalThis.fakeMA2;
  const withinSchedule=()=>true;`;
- const calls=[];let response="No se pudo entregar el push";
+ let scenario;let sends=0;const calls=[];let response="No se pudo entregar el push";
  globalThis.fakeMA2={loadSettings:()=>({enabled:true,channelPush:true}),
-   admin:()=>({rpc:(name,args)=>{calls.push([name,args]);return {data:args?1:[{claim:"sample",qty:1}]}}}),
-   sendPushPayload:()=>{if(response===null)throw Error("offline");return response;}};
+   admin:()=>({rpc:(name,args)=>{calls.push([name,args]);if(args&&scenario)return scenario();return {data:args?1:[{claim:"sample",qty:1}]}}}),
+   sendPushPayload:()=>{sends++;if(response===null)throw Error("offline");return response;}};
  const {plannerReminders}=await import(asURL(mock+worker));
  const before={...process.env};
  try{
@@ -39,6 +39,24 @@ test("worker stays idle by default and only acknowledges positive push acceptanc
   process.env.MA2_AUTO_NOTIFICATIONS="enabled";
   await assert.rejects(plannerReminders);assert.equal(calls.at(-1)[1].p_accepted,false);
   response=null;await assert.rejects(plannerReminders);assert.equal(calls.at(-1)[1].p_accepted,false);
+  response="Push enviado a 0 dispositivo(s)";
+  await assert.rejects(plannerReminders);assert.equal(calls.at(-1)[1].p_accepted,false);
   response="Push enviado a 1 dispositivo(s)";await plannerReminders();assert.equal(calls.at(-1)[1].p_accepted,true);
+  for(const mode of ["network","rpc","stale","down"]){
+    const beforeSend=sends;let receipts=0;
+    scenario=()=>{receipts++;
+      if(mode==="stale")return {data:0};
+      if(mode==="down"||receipts===1){
+        if(mode==="rpc")return {error:true};
+        throw Error("network");
+      }
+      return {data:1};
+    };
+    if(mode==="stale"||mode==="down")await assert.rejects(plannerReminders);
+    else await plannerReminders();
+    assert.equal(receipts,mode==="stale"?1:2);
+    assert.equal(sends,beforeSend+1);
+    assert.ok(calls.slice(-receipts).every(([,a])=>a.p_claim==="sample"&&a.p_accepted===true));
+  }
  }finally{delete globalThis.fakeMA2;for(const key of ["MA2_PLANNER","MA2_PLANNER_REMINDERS","MA2_AUTO_NOTIFICATIONS"])if(key in before)process.env[key]=before[key];else delete process.env[key]}
 });
