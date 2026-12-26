@@ -1,3 +1,4 @@
+import { expiryAlertPlatforms } from "@/lib/stock/profile-occupancy";
 import { alexaOrderEvent, alexaRouting, pendingOrderChannels, readAlexaDestinations } from "./alexa-routing";
 import { requestDetailsHeading } from "@/lib/customer/service-request";
 import { extractVoiceMonkeyQuotaUntil } from "./quota";
@@ -309,13 +310,14 @@ async function createStockReviewAlert(settings: NotifySettings) {
   const db=await admin();
   const counts=new Map<string,number>();
   const {opsDB}=await import("@/lib/workspace/operations.server");
-  const {data,error}=await opsDB().from("stock_items").select("platform,stock_kind")
-    .is("business_id",null).or(`expires_on.lte.${today},status.eq.expired`)
-    .in("status",["available","assigned","expiring","expired"])
-    .neq("account_type","split_parent").not("renewal_status","in",'("Sin suscripción","Baja anticipada","No renovó","No renovó · Validar cuenta","Pendiente de recuperación")');
+  // Include child references even when the child is active or closed. A parent
+  // can use "expired" as a container marker without being a sellable unit.
+  const {data,error}=await opsDB().from("stock_items")
+    .select("id,parent_stock_id,platform,status,account_type,renewal_status,expires_on")
+    .is("business_id",null)
+    .or(`parent_stock_id.not.is.null,expires_on.lt.${today},status.eq.expired`);
   if(error) throw error;
-  for(const row of data||[]){
-    const label=String(row.platform).trim();
+  for(const label of expiryAlertPlatforms(data || [],today)){
     counts.set(label,(counts.get(label)||0)+1);
   }
   if(!counts.size) return 0;

@@ -97,3 +97,9 @@ test('closures preserve revenue, pending validation stays out of expiry, renewed
  const x=stockDashboardSummary([...rows,row('fresh')],'2026-12-25');
  assert.deepEqual([x.expired,x.available,x.sold,x.sales,x.revenue],[0,1,1,5,150]);
 });
+
+test("a review with an old date stays out of expired stock while preserving the sale",()=>{
+ const summary=stockDashboardSummary([row('x',{status:'review',expires_on:'2026-12-21',delivered_on:'2026-12-01',sale_price:70})],'2026-12-25');
+ assert.equal(summary.expired,0);
+ assert.equal(summary.revenue,70);
+});

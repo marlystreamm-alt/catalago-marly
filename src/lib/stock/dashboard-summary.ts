@@ -23,7 +23,7 @@ export function stockDashboardSummary(rows: DashboardStock[], today: string, min
   const allUnits = current.filter(r => !parents.has(r.id));
   const units = allUnits.filter(r => !isStockClosure(r.renewal_status) && !pendingValidation(r.renewal_status));
   const saleUnits = [...allUnits, ...rows.filter(r => r.archived_sale)];
-  const expired = (r: DashboardStock) => r.status === 'expired' || Boolean(r.expires_on && r.expires_on < today);
+  const expired = (r: DashboardStock) => r.status !== 'review' && (r.status === 'expired' || Boolean(r.expires_on && r.expires_on < today));
   const isAvailable = (r: DashboardStock) => r.status === 'available' && !expired(r);
   const canRenew = (r: DashboardStock) => r.status !== "available" && r.status !== "review"
     && !["Sin suscripción","Baja anticipada"].includes(r.renewal_status || "");

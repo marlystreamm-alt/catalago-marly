@@ -24,3 +24,23 @@ export function stockExpiryQueueState(unit: ProfileState, expiredByDate: boolean
   if (unit.status === "expired" || expiredByDate) return "expired";
   return "active";
 }
+
+// The dashboard and the scheduled alert both receive snake_case stock rows.
+export function expiryAlertPlatforms(rows: {
+  id: string; platform: string; status: string; renewal_status: string | null;
+  expires_on: string | null; parent_stock_id: string | null; account_type: string;
+}[], today: string) {
+  const parents = new Set(rows.map(x => x.parent_stock_id));
+  return rows.filter(x => x.account_type !== "split_parent" && !parents.has(x.id) &&
+    ["assigned","expiring","available","expired"].includes(x.status) &&
+    stockExpiryQueueState({status:x.status, renewalStatus:x.renewal_status},
+      Boolean(x.expires_on && x.expires_on < today)) === "expired"
+  ).map(x => x.platform.trim());
+}
+
+export function matchesExpiryFilter(unit: ProfileState, tone: string, filter: string) {
+  const state = stockExpiryQueueState(unit, tone === "expired");
+  if (state === "closed") return false;
+  if (filter === "review") return state === "review" || state === "expired";
+  return filter === "all" || (filter === "expired" ? state === "expired" : tone === filter);
+}
