@@ -1,3 +1,4 @@
+import { CustomerInvitation } from "./customer-invitation";
 import { walletPost } from "@/lib/workspace/operations.functions";
 import { customerCreditMode } from "@/lib/customer/credit-mode.functions";
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
@@ -84,6 +85,8 @@ export function UnifiedClients({records,entries,reload,onAssign,onWallet}:{recor
     }}><option value="automatic">Automático</option><option value="manual">Manual</option></select>
   </label>}
  {section==="access"&&data&&h.accounts.length===0&&record.status==="active"&&<div className="space-y-2">
+   <CustomerInvitation key={record.id+":"+record.version} client={record} disabled={busy||Boolean(temporary)}/>
+   <details className="seller-disclosure"><summary>Otras formas de dar acceso</summary><div className="seller-disclosure-body space-y-2">
    <p className="text-xs text-muted-foreground">Se generará una contraseña temporal para entregarla al cliente.</p>
    <form className="flex flex-wrap gap-2" onSubmit={event=>{
      event.preventDefault();
@@ -101,6 +104,7 @@ export function UnifiedClients({records,entries,reload,onAssign,onWallet}:{recor
      const r=await customerManageGenerateAccess({data:{code:getSavedCode(),clientId:record.id}});
      setTemporary(r);toast.success("Acceso generado");
    })}>Generar correo de acceso</Button>
+   </div></details>
  </div>}
  {section==="access"&&h.accounts.map(a=><details open key={a.id} className="seller-disclosure"><summary><span className="min-w-0 flex-1 text-sm font-semibold">🌎 Acceso web</span><span className="seller-badge">{a.active?"Activo":"Suspendido"}</span></summary><div className="seller-disclosure-body space-y-2">{!(temporary&&!temporary.email&&temporary.id===a.id)&&<><p className="text-sm break-all">{a.email}</p></>}{a.must_change&&<p className="text-xs">Cambio de contraseña pendiente</p>}{temporary&&!temporary.email&&temporary.id===a.id&&<AccessSheet email={a.email} password={temporary.password} reference={record.clientReference||temporary.reference} phone={record.data.whatsapp} onHide={()=>setTemporary(null)}/>} 
 

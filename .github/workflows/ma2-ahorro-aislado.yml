@@ -1,0 +1,28 @@
+name: MA2 ahorro - validacion aislada
+on:
+  push:
+    branches:
+      - prep/ma2-ahorro-produccion-20261225
+      - audit/ma2-integracion-20261225
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ma2-ahorro-aislado
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/prepare-guides.mjs
+      - run: node --test tests/*.test.mjs
+      - run: npm run build
+        env:
+          SUPABASE_URL: https://dqynxsayqpwhjtfuonyd.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: build-only-placeholder

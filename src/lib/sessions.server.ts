@@ -42,7 +42,11 @@ export async function createServerSession(
   return { token, expiresAt };
 }
 
-export async function requireServerSession(token: string, ownerBusinessId?: string) {
+export async function requireServerSession(
+  token: string,
+  ownerBusinessId?: string,
+  { trackActivity = true } = {},
+) {
   if (!token || token.length < 20) throw new InvalidAdminSessionError("Sesión no válida, vuelve a entrar");
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const tokenHash = await hashSessionToken(token);
@@ -58,7 +62,7 @@ export async function requireServerSession(token: string, ownerBusinessId?: stri
   }
 
   const lastUsed = new Date(data.last_used_at).getTime();
-  if (!Number.isFinite(lastUsed) || Date.now() - lastUsed > 5 * 60 * 1000) {
+  if (trackActivity && (!Number.isFinite(lastUsed) || Date.now() - lastUsed > 5 * 60 * 1000)) {
     void supabaseAdmin
       .from("admin_sessions")
       .update({ last_used_at: new Date().toISOString() })

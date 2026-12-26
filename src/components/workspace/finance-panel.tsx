@@ -108,7 +108,17 @@ export function FinancePanel({summaryContent}:{summaryContent?:React.ReactNode}=
  useEffect(()=>{const timer=setInterval(()=>setClock(financeClock()),15000);return ()=>clearInterval(timer);},[]);
  const run=async(fn:()=>Promise<Snapshot>)=>{if(busy)return false;setBusy(true);setError("");try{const next=await fn();setData(next);if(!account&&next.accounts.length)setAccount(next.accounts[0].id);return true;}catch(e){const msg=e instanceof Error?e.message:"No se pudo completar";setError(msg);toast.error(msg);return false;}finally{setBusy(false);}};
  const code=()=>getSavedCode();useEffect(()=>{void run(()=>financeLoad({data:{code:code()}}));},[]);
- useEffect(()=>{if(busy || (tab !== 'pending' && !(tab === 'cuts' && clock.reconciling)))return;let active=true;const timer=setInterval(()=>{void financeLoad({data:{code:getSavedCode()}}).then(next=>{if(active)setData(next)}).catch(()=>{});},30000);return ()=>{active=false;clearInterval(timer)};},[clock.reconciling,busy,tab]);
+ useEffect(()=>{if(busy || (tab !== 'pending' && !(tab === 'cuts' && clock.reconciling)))return;let active=true, loading=false, missed=false;
+   const poll=()=>{
+     if(document.hidden){missed=true;return;}
+     if(loading)return;
+     missed=false; loading=true;
+     void financeLoad({data:{code:getSavedCode()}}).then(next=>{if(active)setData(next)}).catch(()=>{}).finally(()=>{loading=false});
+   };
+   const resume=()=>{if(!document.hidden&&missed)poll()};
+   const timer=setInterval(poll,30000);
+   document.addEventListener("visibilitychange",resume);
+   return ()=>{active=false;clearInterval(timer);document.removeEventListener("visibilitychange",resume)};},[clock.reconciling,busy,tab]);
  if(!data)return <section className="seller-card"><p>{error||"Cargando finanzas…"}</p><Button disabled={busy} onClick={()=>void run(()=>financeLoad({data:{code:code()}}))}>Actualizar</Button></section>;
  const totals=cashTotals(data.moves,from,to),period=(date:string)=>date>=from&&date<=to,orders=data.orders.filter(o=>period(o.date)),recargas=data.sources.filter(s=>(s.key.startsWith("recharge:")||s.legacyKeys?.length)&&period(s.date)).reduce((n,s)=>n+s.amount,0),pendingDebts=data.debts.filter(d=>!data.moves.some(m=>!m.voided_at&&m.source_key===`debt:${d.id}`));
  // The first confirmed cut is the fixed start of the reconciliation view.

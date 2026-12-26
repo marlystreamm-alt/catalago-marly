@@ -23,17 +23,19 @@ export const stockAdminRestoreDeleted=createServerFn({method:"POST"}).validator(
   return Number(result.data);
 });
 export const stockAdminList=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code}).parse(d)).handler(async({data}):Promise<StockItem[]>=>{await adminGate(data.code); return (await import("./stock.server")).listStock(null);});
-export const stockAdminReleasedSales=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code}).parse(d)).handler(async({data}):Promise<StockItem[]>=>{
+export const stockAdminReleasedSales=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code,referencesOnly:z.boolean().optional()}).parse(d)).handler(async({data}):Promise<StockItem[]>=>{
   await adminGate(data.code);
   const {opsDB}=await import("@/lib/workspace/operations.server");
   const {rowToStock}=await import("./stock.server");
   const rows:StockItem[]=[];
-  for(let from=0;;from+=1000){const result=await opsDB().from("ma2_released_stock_sales").select("*").is("business_id",null).order("id").range(from,from+999);if(result.error)throw new Error("No se pudo consultar el historial de ventas");for(const row of result.data||[])rows.push({...await rowToStock({...row,status:"expired",renewal_status:"Liberada"}),originalStockId:String(row.stock_id||"")});if((result.data?.length||0)<1000)break;}
+  for(let from=0;;from+=1000){const result=await opsDB().from("ma2_released_stock_sales").select(data.referencesOnly?"id,stock_id,related_order_id":"*").is("business_id",null).order("id").range(from,from+999);if(result.error)throw new Error("No se pudo consultar el historial de ventas");for(const row of result.data||[])rows.push({...await rowToStock({...row,...(row.stock_snapshot || {}),status:"expired",renewal_status:"Liberada"}),originalStockId:String(row.stock_id||"")});if((result.data?.length||0)<1000)break;}
   return rows;
 });
-export const stockAdminRenewal=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code,id:z.string().uuid(),version:z.string().min(1).max(100),expiresOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),moveId:z.string().uuid().optional()}).parse(d)).handler(async({data})=>{
+export const stockAdminRenewal=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code,id:z.string().uuid(),version:z.string().min(1).max(100),expiresOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),moveId:z.string().uuid().optional(), payment:z.object({
+  id:z.string().uuid(),account:z.string().uuid(),cents:z.number().int().min(1).max(100000000),paidOn:z.string().date(),
+}).optional()}).parse(d)).handler(async({data})=>{
   await adminGate(data.code);
-  return (await import("./stock.server")).updateMainRenewal(data.id,data.version,data.expiresOn,data.moveId);
+  return (await import("./stock.server")).updateMainRenewal(data.id,data.version,data.expiresOn,data.moveId,data.payment);
 });
 export const stockAdminCorrectDeliveryExpiry = createServerFn({ method: "POST" })
   .validator((data: unknown) => z.object({
@@ -106,7 +108,12 @@ export const stockAdminDeliver = createServerFn({ method: "POST" })
     code, ...deliverySchema.shape,
     requestId: z.string().uuid().optional(),
     deferDocument: z.boolean().optional(),
+    clientMonths: z.number().int().min(1).max(36).optional(),
     paymentMethod: z.enum(STOCK_SALE_PAYMENT_METHODS).optional(),
+    receipt: z.discriminatedUnion("kind", [
+      z.object({kind:z.literal("new"), account:z.string().uuid()}),
+      z.object({kind:z.literal("existing"), moveId:z.string().uuid()}),
+    ]).optional(),
   }).parse(data))
   .handler(async ({ data }) => {
     await adminGate(data.code);
@@ -242,4 +249,88 @@ export const stockAdminMarkProviderSupport = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await adminGate(data.code);
     return (await import("./stock.server")).markProviderSupport(data.id, data.version);
+  });
+
+export const stockAdminCancelAssignment=createServerFn({method:"POST"})
+  .validator((d:unknown)=>z.object({code,accessRecovered:z.literal(true),id:z.string().uuid(),version:z.string().min(1).max(100)}).parse(d))
+  .handler(async({data})=>{
+    await adminGate(data.code);
+    const {opsDB}=await import("@/lib/workspace/operations.server");
+    const db=opsDB();
+    const {data:item,error}=await db.from("stock_items").select("protected_delivery_id")
+      .eq("id",data.id).is("business_id",null).eq("updated_at",data.version).single();
+    if(error||!item) throw Error("Actualiza el inventario.");
+    const doc=item.protected_delivery_id;
+    const previous=doc ? await (await import("@/lib/deliveries/deliveries.server")).getDeliveryRow(doc) : null;
+    let encrypted: string|null=null;
+    let members: Record<string,string>|null=null;
+    if(doc){
+      const {data:rows,error:readError}=await db.from("stock_items")
+        .select("id,business_id,updated_at,platform,account_type,username,password_cipher,profile_name,profile_pin,panel_url,panel_username,panel_password_cipher,client_name,client_whatsapp,related_order_id,protected_delivery_id")
+        .eq("protected_delivery_id",doc).is("business_id",null);
+      if(readError || !rows?.length || !previous) throw Error("Revisa la entrega.");
+      const stock=await import("./stock.server");
+      const ds=await import("@/lib/deliveries/deliveries.server");
+      const payload=await ds.decryptPayload<import("../deliveries/types").ProtectedDeliveryPrivate>(String(previous.detail));
+      if(payload.id!==doc || payload.businessId) throw Error("Revisa el documento.");
+      if(rows.length===1 && (payload.notes.includes("\n\n") &&
+         (payload.notes.includes("\nUsuario: ") || payload.history.some(h=>h.detail==="Combo desde inventario"))))
+        throw Error("Revisa las unidades vinculadas.");
+      if(rows.length>1){
+        const {removeComboMember}=await import("./combo-block");
+        const units=await Promise.all(rows.map(stock.rowToStock));
+        members=Object.fromEntries(units.map(u=>[u.id,u.updatedAt]));
+        encrypted=await ds.encryptPayload(removeComboMember(payload,units,data.id));
+      }else{
+        encrypted=await stock.stockRevocationPayload(doc,"Asignación cancelada",previous);
+      }
+    }
+    const result=await db.rpc("ma2_cancel_assignment",{p_id:data.id,p_version:data.version,
+      p_document:encrypted,p_previous:previous?.detail??null,p_members:members,p_access_recovered:data.accessRecovered});
+    if(result.error||result.data!=="available")throw Error("Revisa la vigencia, los accesos compartidos y el estado de la asignación.");
+    return true;
+  });
+
+export const stockAdminStillWorking = createServerFn({ method: "POST" })
+  .validator((value: unknown) => z.object({
+    code, id: z.string().uuid(), version: z.string().min(1).max(100),
+  }).parse(value))
+  .handler(async ({ data }) => {
+    await adminGate(data.code);
+    const { opsDB } = await import("@/lib/workspace/operations.server");
+    const { error } = await opsDB().rpc("ma2_stock_still_working", {
+      p_id: data.id, p_version: data.version,
+    });
+    if (error) throw new Error(error.message);
+    return { ok: true as const };
+  });
+
+export const stockAdminReactivateStored = createServerFn({method:"POST"})
+  .validator((value:unknown)=>z.object({
+    code,id:z.string().uuid(),version:z.string().min(1).max(100),
+    username:z.string().trim().min(1).max(250),password:z.string().min(1).max(1000),
+    provider:z.string().trim().max(160),months:z.number().int().min(1).max(36),day:z.string().date(),
+    panelUrl:z.string().trim().max(2000),panelUsername:z.string().trim().max(250),panelPassword:z.string().max(1000),
+    costCents:z.number().int().min(0).max(100000000),account:z.string().uuid().optional(),receipt:z.string().uuid(),
+    accessRemoved:z.literal(true),
+  }).parse(value))
+  .handler(async ({data})=>{
+    await adminGate(data.code);
+    const [{opsDB},{expiresAfterMonths},{encryptPayload},{stockRevocationPayload}] = await Promise.all([
+      import("@/lib/workspace/operations.server"),import("./duration"),import("@/lib/deliveries/deliveries.server"),import("./stock.server"),
+    ]);
+    const db=opsDB();
+    const row=await db.from("stock_items").select("protected_delivery_id")
+      .eq("id",data.id).eq("updated_at",data.version).is("business_id",null).maybeSingle();
+    if(row.error || !row.data) throw new Error("La cuenta cambió. Actualiza Almacenamiento.");
+    const result=await db.rpc("ma2_reactivate_stored_stock",{
+      p_id:data.id,p_version:data.version,p_email:data.username,p_password:await encryptPayload({password:data.password}),
+      p_provider:data.provider,p_months:data.months,p_day:data.day,p_expiry:expiresAfterMonths(data.day,data.months),
+      p_panel_url:data.panelUrl,p_panel_user:data.panelUsername,
+      p_panel_password:data.panelPassword ? await encryptPayload({password:data.panelPassword}) : "",
+      p_receipt:data.receipt,p_cost:data.costCents,p_account:data.account || null,
+      p_document:await stockRevocationPayload(row.data.protected_delivery_id,"Acceso anterior retirado antes de reactivar"),
+    });
+    if(result.error) throw new Error(result.error.message);
+    return {ok:true as const};
   });

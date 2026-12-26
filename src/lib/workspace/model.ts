@@ -13,6 +13,7 @@ export const MODULES = [
   "requests",
 ] as const;
 export type Module = (typeof MODULES)[number];
+export const CUSTOMER_RECORD_MODULES = ["reports", "questions", "requests", "codes", "documents"] as const;
 export type Payload = Record<string, string>;
 
 export function isActaOrder(product: string) {

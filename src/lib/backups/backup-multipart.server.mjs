@@ -46,16 +46,26 @@ export function recoverBackup(manifest, parts) {
 }
 
 export async function sendMultipartBackup(payload,config,send=sendBackup, includeEvidence=false) {
-  const {parts,manifest} = packBackup(payload);
+  // Leave headroom for nested base64 and receiver processing on recovery.
+  const {parts,manifest} = packBackup(payload,config.partSize ?? MAX_PART);
   if (!isDeepStrictEqual(recoverBackup(manifest,parts),payload)) throw new Error('Local recovery failed');
   const files = [];
+  async function transmit(value,part) {
+    try { return await send(value,config); }
+    catch(error) {
+      console.warn("ma2_backup_transfer_failed",{part,total:parts.length});
+      throw error;
+    }
+  }
   for (const part of parts) {
-    const receipt = await send(part,config);
+    const receipt = await transmit(part,part.index);
+    if (!receipt?.id) throw new Error("Missing part receipt");
     files.push({index:part.index,id:receipt.id,name:receipt.name});
   }
   if (new Set(files.map(f=>f.id)).size !== files.length) throw new Error('Duplicate file receipt');
   // Manifest is the last file. A partial upload has no completion manifest.
-  const complete = await send({...manifest,files},config);
+  const complete = await transmit({...manifest,files},"manifest");
+  if (!complete?.id || files.some(file => file.id === complete.id)) throw new Error("Invalid manifest receipt");
   if (!includeEvidence) return complete;
   const manifestHash = sha(Buffer.from(JSON.stringify({ ...manifest, files, receipt: complete })));
   return { ...complete, parts: files, manifestHash };

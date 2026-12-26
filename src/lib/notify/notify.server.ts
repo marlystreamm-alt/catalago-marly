@@ -1,3 +1,4 @@
+import { expiryAlertPlatforms } from "@/lib/stock/profile-occupancy";
 import { alexaOrderEvent, alexaRouting, pendingOrderChannels, readAlexaDestinations } from "./alexa-routing";
 import { requestDetailsHeading } from "@/lib/customer/service-request";
 import { extractVoiceMonkeyQuotaUntil } from "./quota";
@@ -124,20 +125,25 @@ export function rowToSettings(row: Row | null): NotifySettings {
   };
 }
 
-export async function loadSettingsRow(): Promise<Row | null> {
+export async function loadSettingsRow(plannerOnly=false): Promise<Row | null> {
   const db = await admin();
-  const { data } = await db.from("notification_settings").select("*").eq("id", 1).maybeSingle();
+  const table=db.from("notification_settings");
+  const {data}=plannerOnly
+    ? await table.select("enabled,channel_push,quiet_start,quiet_end,auto_off_midnight,timezone").eq("id",1).maybeSingle()
+    : await table.select("*").eq("id",1).maybeSingle();
+  if(plannerOnly&&!data)throw Error("Configuración de agenda no disponible");
   return (data as Row) ?? null;
 }
 
-export async function loadSettings(): Promise<NotifySettings> {
-  return rowToSettings(await loadSettingsRow());
+export async function loadSettings(plannerOnly=false): Promise<NotifySettings> {
+  return rowToSettings(await loadSettingsRow(plannerOnly));
 }
 
 /** Procesa recordatorios y escalaciones pendientes desde una tarea del servidor. */
 export async function runPendingReminders() {
   try { await (await import("@/lib/stock/stock.server")).expireStockReviews(); }
   catch (error) { console.error("No se pudieron actualizar cuentas sin renovación", error); }
+  if(process.env.MA2_AUTO_NOTIFICATIONS!=="enabled")return {skipped:true,sent:0,escalated:0};
   const settings = await loadSettings();
   if (!settings.enabled || !withinSchedule(settings)) {
     return { skipped: true, sent: 0, escalated: 0 };
@@ -267,7 +273,7 @@ async function sendMorningStockNotice(settings: NotifySettings) {
   const rows = [];
   for (let from = 0; ; from += batchSize) {
     const result = await db.from("stock_items")
-      .select("id,platform,status,parent_stock_id,expires_on,delivered_on,cost,sale_price")
+      .select("id,platform,status,parent_stock_id,expires_on,delivered_on,cost,sale_price,renewal_status")
       .is("business_id", null).order("id").range(from, from + batchSize - 1);
     if (result.error) throw result.error;
     rows.push(...result.data);
@@ -295,7 +301,14 @@ async function sendMorningStockNotice(settings: NotifySettings) {
       url: "/?panel=1",
       tag: "martgor-morning-stock",
     }) : "Avisos al teléfono desactivados";
-    await notifyAlexaEvent("morning_stock", body);
+    let summary = "";
+    if (process.env.MA2_PLANNER === "enabled" && process.env.MA2_PLANNER_ALEXA === "enabled" && alexaRouting(settings,"morning_stock").any) {
+      try {
+        const pending = await db.from("ma2_planner").select("id",{count:"exact",head:true}).eq("due",today).eq("done",false);
+        if (!pending.error && pending.count) summary = " Agenda de hoy. " + (await import("@/lib/planner/period")).spokenCount(pending.count);
+      } catch { console.warn("planner_summary_unavailable"); }
+    }
+    await notifyAlexaEvent("morning_stock", body + summary);
   } finally {
     await db.from("notification_log").update({
       status: result.startsWith("Push enviado") ? "completed" : "failed",
@@ -309,13 +322,14 @@ async function createStockReviewAlert(settings: NotifySettings) {
   const db=await admin();
   const counts=new Map<string,number>();
   const {opsDB}=await import("@/lib/workspace/operations.server");
-  const {data,error}=await opsDB().from("stock_items").select("platform,stock_kind")
-    .is("business_id",null).or(`expires_on.lte.${today},status.eq.expired`)
-    .in("status",["available","assigned","expiring","expired"])
-    .neq("account_type","split_parent").not("renewal_status","in",'("Sin suscripción","Baja anticipada")');
+  // Include child references even when the child is active or closed. A parent
+  // can use "expired" as a container marker without being a sellable unit.
+  const {data,error}=await opsDB().from("stock_items")
+    .select("id,parent_stock_id,platform,status,account_type,renewal_status,expires_on")
+    .is("business_id",null)
+    .or(`parent_stock_id.not.is.null,expires_on.lt.${today},status.eq.expired`);
   if(error) throw error;
-  for(const row of data||[]){
-    const label=String(row.platform).trim();
+  for(const label of expiryAlertPlatforms(data || [],today)){
     counts.set(label,(counts.get(label)||0)+1);
   }
   if(!counts.size) return 0;
@@ -367,6 +381,7 @@ async function createCyberDocsRenewalAlerts(settings: NotifySettings) {
       "id,cyberdocs_order_id,client_name,service_name,expires_on,renewal_warning_days,renewal_alerted_for",
     )
     .eq("status", "completed")
+    .or('renewal_status.is.null,renewal_status.not.in.("No renovó","Sin suscripción","Baja anticipada","No renovó · Validar cuenta")')
     .not("expires_on", "is", null)
     .gte("expires_on", today)
     .lte("expires_on", horizonDate)
@@ -556,11 +571,15 @@ async function sendPush(order: CloudOrder, repeat: boolean) {
 
 /** A backup alert uses the configured destinations without creating an order. */
 export async function notifyBackupFailure({ urgent = false } = {}) {
+  // Keep the existing critical backup channel unless explicitly disabled.
+  if(process.env.MA2_AUTO_NOTIFICATIONS==="disabled")return false;
   const settings = await loadSettings();
   if (!settings.enabled) return false;
   const body = "Los intentos de respaldo de Martgor terminaron sin una copia verificada. Revisa el semáforo en MA².";
   const [alexa, push] = await Promise.allSettled([
-    notifyAlexaEvent("backup_failure", body, urgent),
+    settings.channelAlexa || settings.channelAlexaApp
+      ? notifyAlexaEvent("backup_failure", body, urgent)
+      : Promise.resolve({ ok: false, skipped: true }),
     settings.channelPush ? sendPushPayload({
       title: "Urgente · Respaldo de Martgor",
       body,
@@ -571,12 +590,13 @@ export async function notifyBackupFailure({ urgent = false } = {}) {
   const alexaSent = alexa.status === "fulfilled" && alexa.value.ok && !alexa.value.skipped;
   const phoneSent = push.status === "fulfilled" && push.value.startsWith("Push enviado a ");
   console.info("martgor_backup_final_notice", { phoneSent, alexaSent });
-  return phoneSent && alexaSent;
+  return settings.channelPush ? phoneSent : alexaSent;
 }
 
 async function sendPushPayload(message: { title: string; body: string; url: string; tag: string }, createKeys = true) {
+  if(process.env.MA2_AUTO_NOTIFICATIONS!=="enabled" && (message.tag!=="martgor-backup-failure" || process.env.MA2_AUTO_NOTIFICATIONS==="disabled"))return "Push desactivado";
   const db = await admin();
-  const { data, error } = await db.from("push_subscriptions").select("*").eq("active", true);
+  const { data, error } = await db.from("push_subscriptions").select("endpoint,p256dh,auth").eq("active", true);
   if (error) throw new Error("No se pudieron consultar los dispositivos registrados.");
   const subs = (data ?? []) as Row[];
   if (!subs.length) return "Sin dispositivos registrados";
@@ -617,6 +637,7 @@ async function sendPushPayload(message: { title: string; body: string; url: stri
 /* --------------------------------- Correo ---------------------------------- */
 
 async function sendEmail(order: CloudOrder, settings: NotifySettings, repeat: boolean) {
+  if(process.env.MA2_AUTO_NOTIFICATIONS!=="enabled")return "Avisos desactivados";
   const resendKey = process.env["RESEND_API_KEY"];
   if (!settings.email) return "Falta el correo del administrador";
   if (!resendKey) return "Correo no configurado (falta RESEND_API_KEY)";
@@ -641,6 +662,7 @@ async function sendEmail(order: CloudOrder, settings: NotifySettings, repeat: bo
 /* -------------------------------- WhatsApp --------------------------------- */
 
 async function sendWhatsapp(order: CloudOrder, settings: NotifySettings, repeat: boolean) {
+  if(process.env.MA2_AUTO_NOTIFICATIONS!=="enabled")return "Avisos desactivados";
   if (!settings.whatsappNumber) return "Falta el número de WhatsApp";
   // MA² queda preparado para cambiar de proveedor sin tocar el resto del sistema.
   // Por ahora WhatsApp se mantiene opcional; Alexa, Alexa app y correo funcionan aparte.
@@ -724,6 +746,7 @@ export async function sendAlexaText(
   text: string,
   config: AlexaDispatchConfig,
 ): Promise<{ ok: boolean; message: string }> {
+  if(process.env.MA2_AUTO_NOTIFICATIONS!=="enabled"||process.env.MA2_ALEXA!=="enabled")return {ok:false,message:"Alexa desactivada"};
   const message = text.trim();
   const token = config.token.trim();
   const device = config.device.trim();
@@ -840,6 +863,7 @@ export async function sendAlexaText(
 
 /** Dispara una Rutina Trigger de Voice Monkey, separada del anuncio hablado del Echo. */
 export async function sendAlexaAppTrigger(settings: NotifySettings) {
+  if(process.env.MA2_AUTO_NOTIFICATIONS!=="enabled"||process.env.MA2_ALEXA!=="enabled")return {ok:false,message:"Alexa desactivada"};
   if (!settings.channelAlexaApp) return { ok: true, message: "Alexa app desactivada" };
   const quotaUntil = await currentVoiceMonkeyQuotaUntil();
   if (quotaUntil) return { ok: false, message: `Alexa app omitida por cuota mensual de Voice Monkey hasta ${quotaUntil}` };
@@ -903,6 +927,7 @@ export async function testCyberDocsAlexa() {
 
 /** Aviso de Alexa para eventos que no son pedidos (directorio, pago, suspensión, etc.). */
 export async function notifyAlexaEvent(event: AlexaEventKey, text: string, urgent = false) {
+  if(process.env.MA2_AUTO_NOTIFICATIONS!=="enabled"||process.env.MA2_ALEXA!=="enabled")return {ok:true,skipped:true,message:"Alexa desactivada"};
   const settings = await loadSettings();
   const urgentBackup = urgent && event === "backup_failure";
   const routes = urgentBackup
@@ -1045,6 +1070,7 @@ export async function notifyOrder(
   repeat = false,
   kind: NotifyKind = repeat ? "recordatorio" : "nuevo",
 ): Promise<string[]> {
+  if(process.env.MA2_AUTO_NOTIFICATIONS!=="enabled")return [];
   const quotaUntil = settings.channelAlexaApp ? await currentVoiceMonkeyQuotaUntil() : null;
   const dispatchSettings = quotaUntil ? { ...settings, channelAlexaApp: false } : settings;
   const attempt = order.notifyAttempts + 1;
@@ -1190,4 +1216,37 @@ export async function requireAdminCode(credential: string) {
       return { mustChangePassword: Boolean(row?.["admin_must_change"]) };
     },
   });
+}
+
+// Push acceptance is recorded only for the current lease. Unconfirmed jobs remain retryable.
+export async function plannerReminders(){
+  if(process.env.MA2_AUTO_NOTIFICATIONS!=="enabled"||process.env.MA2_PLANNER!=="enabled"||
+     process.env.MA2_PLANNER_REMINDERS!=="enabled")return;
+  const settings=await loadSettings(true);
+  if(!settings.enabled||!settings.channelPush||!withinSchedule(settings))return;
+  const db=await admin();
+  const {data,error}=await db.rpc("ma2_claim_reminders");
+  if(error)throw Error("Agenda no disponible");
+  const batch=data?.[0];
+  if(!batch)return;
+  let accepted=false;
+  try{
+    const result=await sendPushPayload({title:"Agenda MA²",body:"Consulta los pendientes de tu agenda.",url:"/?panel=1",tag:"ma2-agenda"},false);
+    accepted=/^Push enviado a [1-9]\d* dispositivo\(s\)$/.test(result);
+  }finally{
+    // Retry only the receipt, never the push. A stale claim cannot update a newer lease.
+    for(let attempt=0;attempt<2;attempt++){
+      try{
+        const ack=await db.rpc("ma2_finish_reminders",{p_claim:batch.claim,p_accepted:accepted});
+        if(!ack.error){
+          if(ack.data===batch.qty)break;
+          throw new RangeError("Lote vencido o incompleto");
+        }
+      }catch(error){
+        if(error instanceof RangeError)throw error;
+      }
+      if(attempt===1)throw Error("No se pudo confirmar el lote");
+    }
+  }
+  if(!accepted)throw Error("Aviso sin confirmar");
 }

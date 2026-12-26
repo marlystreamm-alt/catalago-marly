@@ -4,10 +4,10 @@ import { opsDB, hashToken } from "@/lib/workspace/operations.server";
 import { decryptPayload } from "@/lib/deliveries/deliveries.server";
 import { parseBankNotice, authenticatedBankHeader } from "./parser";
 import type { RechargeSettings } from "./settings";
-export async function readConfig() {
+export async function readConfig(scope:"admin"|"scan"|"portal"="admin") {
   const { data, error } = await opsDB()
     .from("ma2_recharge_config")
-    .select("*")
+    .select(scope==="portal"?"settings":scope==="scan"?"settings,version,uid_validity,last_uid,started_at,tested_signature,password_cipher":"*")
     .eq("id", 1)
     .maybeSingle();
   if (error) throw new Error("No se pudo cargar la configuración de recargas");
@@ -57,7 +57,7 @@ export async function testMailbox(row: any) {
   }
 }
 export async function scanRechargeMail() {
-  const row = await readConfig();
+  const row = await readConfig("scan");
   if (!row?.settings.enabled) return { enabled: false, processed: 0 };
   const now = new Date();
   const { data: claim, error: claimError } = await opsDB()
@@ -82,7 +82,10 @@ export async function scanRechargeMail() {
       if (!mailbox) throw new Error("No se pudo abrir la bandeja");
       const validity = String(mailbox.uidValidity);
       let cursor = validity === row.uid_validity ? Number(row.last_uid) : 0;
-      const ids = await client.search(
+      // With an unchanged mailbox and no new UID there is nothing to search.
+      // Never skip settlement retries or lease release on an empty inbox.
+      const ids = validity === row.uid_validity && Number.isSafeInteger(cursor) &&
+        cursor > 0 && mailbox.uidNext === cursor + 1 ? [] : await client.search(
         { since: new Date(row.started_at), uid: `${cursor + 1}:*` },
         { uid: true },
       );

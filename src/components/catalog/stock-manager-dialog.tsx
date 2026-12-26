@@ -1,17 +1,20 @@
 import { ReportAccountButton } from "@/components/workspace/support-panel";
+import { financeListAccounts, financeRenewalPaymentsLoad } from "@/lib/workspace/finance.functions";
+import type { RenewalPayment } from "@/lib/stock/stock.server";
+import { platformCatalogAdd, platformCatalogLoad } from "@/lib/stock/platform-catalog.functions";
 import { deliveryDateLabel } from "@/lib/stock/delivery-sort";
 import { DeliveryDates } from "@/components/workspace/delivery-dates";
 import { WhatsAppNotice } from "@/components/workspace/delivery-card";
 import { ReleaseStockForm, RenewStockForm } from "@/components/workspace/stock-validity-form";
-import { isParamountProfile, providerValidity, releaseBlock } from "@/lib/stock/validity";
-import { isMicrosoftInvitation, stockCredentialsText } from "@/lib/stock/delivery-panel";
+import { isParamountProfile, providerValidationStatus, providerValidity, releaseBlock } from "@/lib/stock/validity";
+import { isMicrosoftInvitation, stockCredentialsText, credentialsWhatsAppUrl } from "@/lib/stock/delivery-panel";
 import { fileToAttachment } from "@/lib/deliveries/read-attachment";
-import { opsLoad } from "@/lib/workspace/operations.functions";
+import { opsStockOptions } from "@/lib/workspace/operations.functions";
 import { ContactPhoneInput } from "@/components/workspace/contact-phone-input";
 import { phoneNumber, validWhatsApp, validFullName, transferReferenceMessage } from "@/lib/workspace/model";
 import { pricingLoad } from "@/lib/customer/pricing.functions";
 import { pricingKey, type PriceRow } from "@/lib/customer/pricing";
-import { MASTER_PLANS, stockPlatform, groupPlatforms, platformFamily } from "@/lib/stock/master-products";
+import { MASTER_PLANS, stockPlatform, groupPlatforms, platformCatalogKey, platformFamily } from "@/lib/stock/master-products";
 import {stockRevertPlan} from "@/lib/stock/revert";
 import { duplicateComplete } from "@/lib/stock/duplicate";
 import { parseStockBulkLine } from "@/lib/stock/bulk";
@@ -21,7 +24,7 @@ import { daysRemaining } from '@/lib/stock/traffic-light';
 import { ToolFrame } from '@/components/workspace/tool-frame';
 import { ClientPicker } from "@/components/workspace/client-picker";
 import { ProfileOccupancy } from "@/components/workspace/profile-occupancy";
-import { isStockClosure, profileSlot } from "@/lib/stock/profile-occupancy";
+import { pendingValidation, isStockClosure, profileSlot, stockExpiryQueueState } from "@/lib/stock/profile-occupancy";
 import { StockPlatformMark } from "@/components/workspace/stock-platform-mark";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -77,6 +80,7 @@ import {
   stockAdminHistory,
   stockAdminList,
   stockAdminSave,
+  stockAdminStillWorking,
   stockAdminProtectedLink,
   stockAdminReview,
   stockAdminRenewal,
@@ -234,8 +238,16 @@ export function StockManagerDialog({
   whatsappTemplate?: string;
 }) {
   const admin = !ownerToken;
-  const availablePlatformOptions=admin?adminPlatformOptions:platformOptions;
-  const options=availablePlatformOptions.flatMap(group=>group.options);
+  const [catalogPlatforms,setCatalogPlatforms]=useState<string[]>([]);
+  const [addPlatformOpen,setAddPlatformOpen]=useState(false);
+  const [platformName,setPlatformName]=useState("");
+  const [platformSaving,setPlatformSaving]=useState(false);
+  const groups=admin?adminPlatformOptions:platformOptions;
+  const baseOptions=groups.flatMap(group=>group.options);
+  const customOptions:PlatformOption[]=catalogPlatforms.filter(name=>!baseOptions.some(option=>stockPlatform(option.platform).key===stockPlatform(name).key))
+    .map(name=>({id:"catalog-"+platformCatalogKey(name),platform:name,label:name}));
+  const availablePlatformOptions=customOptions.length ? [...groups,{label:"Catálogo de plataformas",options:customOptions}] : groups;
+  const options:PlatformOption[]=availablePlatformOptions.flatMap(group=>group.options);
   const can = (key: string) => admin || Boolean(ownerFeatures?.[key]);
   const code = getSavedCode();
 
@@ -264,7 +276,7 @@ export function StockManagerDialog({
     if (formOpen) setDatesOpen(form.renewalStatus === "Reposición de proveedor");
   }, [formOpen, form.id, form.renewalStatus]);
   const [panelOpen, setPanelOpen] = useState(false);
-  useEffect(() => { if (formOpen) setPanelOpen(Boolean(form.panelUrl || form.panelUsername || form.panelPassword)); }, [formOpen, form.id]);
+  useEffect(() => { if (formOpen) setPanelOpen(false); }, [formOpen, form.id]);
   const formRef = useRef<HTMLDivElement | null>(null);
 
   const [toolsItem, setToolsItem] = useState<StockItem | null>(null);
@@ -286,45 +298,72 @@ export function StockManagerDialog({
   const [clientLoadError, setClientLoadError] = useState(false);
   const [clientsLoading, setClientsLoading] = useState(false);
   const deliveryOpen = Boolean(deliver);
-  useEffect(() => {
-    if (!deliveryOpen || !admin) return;
-    let active = true;
-    void opsLoad({ data: { code } })
-      .then(result => {
-        if (!active) return;
-        setRegisteredClients(result.records
-          .filter(r => r.module === "clients" && r.status === "active" && (!r.data.shopId || r.data.shopId === "main"))
-          .map(r => ({
-            id: r.id, name: r.title, whatsapp: r.data.whatsapp || "", email: r.data.email || "",
-            clientReference: r.clientReference, priceTier: r.priceTier,
-          })));
-      })
-      .catch(() => { if (active) setClientLoadError(true); })
-      .finally(() => { if (active) setClientsLoading(false); });
-    return () => { active = false; };
-  }, [deliveryOpen, admin, code]);
   const [deliverWhatsapp, setDeliverWhatsapp] = useState("");
   const [deliverStockExpires, setDeliverStockExpires] = useState("");
+  const [serviceMonths, setServiceMonths] = useState(1);
   const deliveryDay = deliver ? businessToday() : "";
   const deliveryExpiry = deliver
-    ? deliverStockExpires || customerExpiryAtDelivery(deliveryDay, deliver.durationMonths || 1)
+    ? deliverStockExpires || customerExpiryAtDelivery(deliveryDay, serviceMonths)
     : "";
   const providerShortfall = providerCoverageEndsEarly(deliver?.providerExpiresOn, deliveryExpiry);
   const [deliverSalePrice, setDeliverSalePrice] = useState("");
-  useEffect(()=>{
-    if(!admin || (!formOpen && !deliveryOpen))return;
-    let active=true;
-    void pricingLoad({data:{code}}).then(rows=>{if(active)setPrices(rows);}).catch(()=>{});
-    void opsLoad({ data: { code } }).then(result => {
-      if (!active) return;
-      const suppliers = result.records.filter(record => record.module === "providers");
-      setProviderCredits(Object.fromEntries(suppliers.map(record =>
-        [record.title.trim().toLowerCase(), Number(record.data.credit || 0)])));
-      setStockProviderNames([...new Set(suppliers.filter(record => record.status === "active")
-        .map(record => record.title.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")));
-    }).catch(() => {});
+  const [receiptAccount, setReceiptAccount] = useState("");
+  const [receiptMove, setReceiptMove] = useState("");
+  const [receiptMode, setReceiptMode] = useState<"new"|"existing">("new");
+  const [receiptAccounts, setReceiptAccounts] = useState<Awaited<ReturnType<typeof financeListAccounts>>>();
+  const [receiptMoves, setReceiptMoves] = useState<Awaited<ReturnType<typeof financeRenewalPaymentsLoad>>>();
+  const [receiptError, setReceiptError] = useState("");
+  const paidDelivery = admin && deliveryOpen && Number(deliverSalePrice) > 0;
+  useEffect(() => {
+    if (!paidDelivery) return;
+    let active = true;
+    if (receiptMode==="new") {
+      void financeListAccounts({ data:{code} }).then(rows => {
+        if (active) {setReceiptAccounts(rows); if(rows.length===1) setReceiptAccount(rows[0].id);}
+      }).catch(() => {if(active) setReceiptError("No se pudieron cargar las cuentas de Finanzas.");});
+    } else {
+      void financeRenewalPaymentsLoad({ data:{code} }).then(rows => {
+        if(active) setReceiptMoves(rows);
+      }).catch(() => {if(active) setReceiptError("No se pudieron cargar los ingresos existentes.");});
+    }
+    return () => {active=false;};
+  },[code, paidDelivery, receiptMode]);
+  const stockOptionsOpen = formOpen || deliveryOpen;
+  useEffect(() => {
+    if (!admin || !formOpen) return;
+    let active = true;
+    setAddPlatformOpen(false);
+    setPlatformName("");
+    void platformCatalogLoad({data:{code}}).then(names=>{if(active)setCatalogPlatforms(names);})
+      .catch(()=>{if(active) toast.error("No se pudo consultar el catálogo de plataformas.");});
     return ()=>{active=false;};
-  },[admin,formOpen,deliveryOpen,code]);
+  },[admin,code,formOpen]);
+
+  useEffect(() => {
+    if (!admin || !stockOptionsOpen) return;
+    let active = true;
+    void pricingLoad({ data: { code } }).then(rows => {
+      if (active) setPrices(rows);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [admin, stockOptionsOpen, code]);
+  useEffect(() => {
+    if (!admin || !stockOptionsOpen) return;
+    let active = true;
+    void opsStockOptions({ data: { code, includeClients: deliveryOpen } }).then(result => {
+      if (!active) return;
+      if (deliveryOpen) setRegisteredClients(result.clients);
+      setProviderCredits(Object.fromEntries(result.providers.map(provider =>
+        [provider.title.trim().toLowerCase(), provider.credit])));
+      setStockProviderNames([...new Set(result.providers.filter(provider => provider.status === "active")
+        .map(provider => provider.title.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")));
+    }).catch(() => {
+      if (active && deliveryOpen) setClientLoadError(true);
+    }).finally(() => {
+      if (active && deliveryOpen) setClientsLoading(false);
+    });
+    return () => { active = false; };
+  }, [admin, stockOptionsOpen, deliveryOpen, code]);
   const formPrice=prices.find(row=>row.key===pricingKey(form.platform,form.stockKind,form.durationMonths || 1));
   useEffect(()=>{
     if(!formOpen || form.id || !formPrice)return;
@@ -339,6 +378,7 @@ export function StockManagerDialog({
     else if(selectedClient?.priceTier==="reseller")setDeliverSalePrice("");
   },[deliver,deliveryPrice,selectedClient?.priceTier,clientChoice]);
   const deliveryRequestId=useRef("");
+  const sending = useRef(false);
   const [protect, setProtect] = useState(true);
   const [accessPassword, setAccessPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -371,38 +411,39 @@ export function StockManagerDialog({
   }, [open, load, admin, whatsappTemplate, initialEdit]);
 
   const daysUntil = (value: string | null) => daysRemaining(value,businessToday());
-  const availableIds=useMemo(()=>{const parents=new Set(items.map(x=>x.parentStockId));return new Set(items.filter(x=>x.status==="available"&&(!admin || (!isStockClosure(x.renewalStatus)&&x.renewalStatus!=="Pendiente de recuperación"&&!x.supportCaseId))&&x.accountType!=="split_parent"&&!parents.has(x.id)&&(!x.expiresOn||x.expiresOn>=businessToday())&&(Boolean(x.username&&x.password)||isMicrosoftInvitation(x))).map(x=>x.id));},[items,admin]);
+  const availableIds=useMemo(()=>{const parents=new Set(items.map(x=>x.parentStockId));const byId=new Map(items.map(x=>[x.id,x]));return new Set(items.filter(x=>x.status==="available"&&!x.familyHoldCaseId&&!byId.get(x.parentStockId||"")?.familyHoldCaseId&&!pendingValidation(x.renewalStatus)&&!isStockClosure(x.renewalStatus)&&(!admin || (!isStockClosure(x.renewalStatus)&&x.renewalStatus!=="Pendiente de recuperación"&&!x.supportCaseId))&&x.accountType!=="split_parent"&&!parents.has(x.id)&&(!x.expiresOn||x.expiresOn>=businessToday())&&(!admin || !providerValidity(x,x.parentStockId ? byId.get(x.parentStockId):undefined) || providerValidity(x,x.parentStockId ? byId.get(x.parentStockId):undefined)>=businessToday())&&(Boolean(x.username&&x.password)||isMicrosoftInvitation(x))).map(x=>x.id));},[items,admin]);
 
   // Converted parents use expired as a non-sellable sentinel, not a validity date.
   const parentIds = useMemo(() => new Set(items.map(x => x.parentStockId).filter(Boolean)), [items]);
   const isContainer = (x: StockItem) => parentIds.has(x.id) || x.accountType === "split_parent";
-  const isExpired = (x: StockItem) => (admin && isStockClosure(x.renewalStatus)) || (!isContainer(x) && x.status === "expired") || Boolean(x.expiresOn && x.expiresOn < businessToday());
-  const availableUnits=items.filter(x=>x.status==="available"&&!isContainer(x)&&!isExpired(x));
+  const queueState = (x: StockItem) => stockExpiryQueueState(x, Boolean(x.expiresOn && x.expiresOn < businessToday()));
+  const isExpired = (x: StockItem) => !isContainer(x) && queueState(x)==="expired";
+  const availableUnits=items.filter(x=>x.status==="available"&&!pendingValidation(x.renewalStatus)&&!isStockClosure(x.renewalStatus)&&!isContainer(x)&&!isExpired(x));
   const providers=Array.from(new Set(items.map(x=>x.provider?.trim()).filter(Boolean))).sort((a,b)=>a.localeCompare(b,"es"));
   const dataGapCounts = {
     profileName: items.filter(x=>x.stockKind==="profile"&&!x.profileName?.trim()).length,
     profilePin: items.filter(x=>x.stockKind==="profile"&&!x.profilePin?.trim()).length,
-    providerExpiry: items.filter(x=>!isContainer(x)&&!x.providerExpiresOn).length,
-    clientExpiry: items.filter(x=>!isContainer(x)&&(["assigned","expiring"].includes(x.status)||Boolean(x.clientName||x.deliveredOn))&&!x.expiresOn).length,
+    providerExpiry: items.filter(x=>!isContainer(x)&&!isStockClosure(x.renewalStatus)&&!x.providerExpiresOn).length,
+    clientExpiry: items.filter(x=>!isContainer(x)&&!isStockClosure(x.renewalStatus)&&(["assigned","expiring"].includes(x.status)||Boolean(x.clientName||x.deliveredOn))&&!x.expiresOn).length,
   };
   const duplicateCandidates = useMemo(() => admin ? items.filter(item => Boolean(duplicateComplete(items, item))) : [], [items, admin]);
-  const needsReview = (x: StockItem) => x.status === "review" && (!isExpired(x) || x.renewalStatus === "Pendiente de recuperación");
-  const soldItems = items.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x));
+  const needsReview = (x: StockItem) => !isContainer(x) && (queueState(x)==="review" || (admin && queueState(x)==="active" && Boolean(providerValidationStatus(providerValidity(x,items.find(parent=>parent.id===x.parentStockId)),x.providerVerifiedOn,businessToday()))));
+  const soldItems = items.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x) && !needsReview(x) && !isStockClosure(x.renewalStatus));
   const renewalItems = useMemo(
-    () => items.filter((x) => ["assigned", "expiring"].includes(x.status) && x.expiresOn && (daysUntil(x.expiresOn) ?? 999) <= 7),
+    () => items.filter((x) => !isContainer(x) && !isExpired(x) && !needsReview(x) && ["assigned", "expiring"].includes(x.status) && !isStockClosure(x.renewalStatus) && x.expiresOn && (daysUntil(x.expiresOn) ?? 999) <= 7),
     [items],
   );
-  const expiredCount = items.filter(isExpired).length;
+  const expiredCount = items.filter(x => isExpired(x) && !isStockClosure(x.renewalStatus)).length;
 
   const tabItems = useMemo(() => {
-    let base = [...items];
-    if (stockTab === "available") base = base.filter((x) => compact&&!initialClient?x.status==="available"&&!isContainer(x)&&!isExpired(x)&&(availability==="all"||(availability==="ready"?availableIds.has(x.id):!availableIds.has(x.id))):admin?availableIds.has(x.id):x.status==="available");
-    if (stockTab === "sold") base = base.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x));
+    let base = items.filter(x=>!isContainer(x)&&!isStockClosure(x.renewalStatus));
+    if (stockTab === "available") base = base.filter((x) => compact&&!initialClient?x.status==="available"&&!pendingValidation(x.renewalStatus)&&!isStockClosure(x.renewalStatus)&&!isContainer(x)&&!isExpired(x)&&(availability==="all"||(availability==="ready"?availableIds.has(x.id):!availableIds.has(x.id))):admin?availableIds.has(x.id):availableUnits.includes(x));
+    if (stockTab === "sold") base = base.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x) && !needsReview(x) && !isStockClosure(x.renewalStatus));
     if (stockTab === "review") base = base.filter(needsReview);
     if (stockTab === "expiring")
-      base = base.filter((x) => (!admin || !isStockClosure(x.renewalStatus)) && ["assigned", "expiring"].includes(x.status) && x.expiresOn && (daysUntil(x.expiresOn) ?? 999) <= 7 && (daysUntil(x.expiresOn) ?? -1) >= 0);
+      base = base.filter((x) => !isContainer(x) && !needsReview(x) && ["assigned", "expiring"].includes(x.status) && x.expiresOn && (daysUntil(x.expiresOn) ?? 999) <= 7 && (daysUntil(x.expiresOn) ?? -1) >= 0);
     if (stockTab === "expired")
-      base = base.filter(isExpired);
+      base = base.filter(x => isExpired(x) && !isStockClosure(x.renewalStatus));
     const needle = q.trim().toLowerCase();
     const activeSiblings = new Map<string, number>();
     if (admin && stockTab === "available") {
@@ -703,13 +744,13 @@ export function StockManagerDialog({
     }
   }
 
-  async function saveRenewal(item: StockItem, expiresOn: string, moveId?: string) {
+  async function saveRenewal(item: StockItem, expiresOn: string, moveId?: string, payment?: RenewalPayment) {
     if (busy) return false;
     setBusy(true);
     try {
       const data = { id: item.id, version: item.updatedAt, expiresOn };
       if (ownerToken) await stockOwnerRenewal({ data: { ...data, token: ownerToken } });
-      else await stockAdminRenewal({ data: { ...data, code: getSavedCode(), moveId } });
+      else await stockAdminRenewal({ data: { ...data, code: getSavedCode(), moveId, payment } });
       await load();
       setToolsItem(null);
       setValidityAction(null);
@@ -773,6 +814,17 @@ export function StockManagerDialog({
     setValidityAction({ item, kind: "release" });
   }
 
+  async function stillWorking(item: StockItem) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await stockAdminStillWorking({data:{code,id:item.id,version:item.updatedAt}});
+      setToolsItem(null);await load();onValidityChanged?.();
+      toast.success("Acceso verificado");
+    } catch(cause) {toast.error(err(cause));}
+    finally{setBusy(false);}
+  }
+
   async function resolveReview(x: StockItem, action: "nonrenewal" | "release" | "expire", expiresOn?: string, accessRecovered?: boolean) {
     if (busy || !can("stock_edit")) return false;
     if (action === "release" && ownerToken) {
@@ -814,40 +866,62 @@ export function StockManagerDialog({
     setRegisteredClients(initialClient ? [initialClient] : []);
     setClientLoadError(false);
     setClientsLoading(admin);
+    setReceiptAccount(receiptAccounts?.length===1 ? receiptAccounts[0].id : "");
+    setReceiptMove("");setReceiptMode("new");setReceiptError("");
     setDeliverStockExpires("");
+    setServiceMonths(item.durationMonths || 1);
     setDeliverSalePrice(item.salePrice ? String(item.salePrice) : "");
     setToolsItem(null);
   }
 
   async function send() {
-    if (!deliver) return;
+    if (!deliver || sending.current) return;
     if (!can("stock_assign")) return toast.error("No tienes permiso para entregar stock");
     if (!validWhatsApp(deliverWhatsapp)) return toast.error("Escribe un número de WhatsApp válido con lada");
     if (!admin && protect && (accessPassword.length < 4 || accessPassword !== confirmPassword)) return toast.error("Revisa la contraseña de protección");
     const incomplete = !validFullName(deliverClient);
-    if (incomplete && !confirm("Faltan datos del cliente (nombre completo). ¿Confirmas que deseas guardar la asignación con los datos disponibles?")) return;
-    if(admin){const price=Number(deliverSalePrice);if(!Number.isFinite(price)||price<0)return toast.error("Escribe un precio de venta válido.");if(!confirm(`¿Confirmar entrega por ${price.toFixed(2)}?`))return;}
+    if (admin && (clientChoice === "manual" || !deliverClient.trim())) return toast.error("Selecciona o agrega un cliente.");
+    if (!admin && incomplete && !confirm("Faltan datos del cliente (nombre completo). ¿Confirmas que deseas guardar la asignación con los datos disponibles?")) return;
+    if(admin){const price=Number(deliverSalePrice);if(!deliverSalePrice.trim()||!Number.isFinite(price)||price<0)return toast.error("Escribe un precio de venta válido.");}
+    const receipt = paidDelivery ? receiptMode==="new"
+      ? {kind:"new" as const,account:receiptAccount} : {kind:"existing" as const,moveId:receiptMove} : undefined;
+    if (receipt && !(receipt.kind==="new" ? receipt.account : receipt.moveId))
+      return toast.error("Selecciona la cuenta receptora o el ingreso ya registrado.");
+    sending.current = true;
+    const whatsapp = admin && !demo && can("stock_view_password") ? window.open("about:blank", "_blank") : null;
+    if (whatsapp) whatsapp.opener = null;
     setBusy(true);
     try {
       const payload = {
         itemId: deliver.id, deferDocument: admin, clientId: admin && clientChoice !== "manual" ? clientChoice : undefined, clientName: deliverClient.trim() || (admin ? "" : phoneNumber(deliverWhatsapp)), clientWhatsapp: phoneNumber(deliverWhatsapp), acceptIncomplete: incomplete,
         stockExpiresOn: deliverStockExpires || null, salePrice: Number(deliverSalePrice) || 0,
-        relatedOrderId: "".trim(), accessPassword: protect ? accessPassword : "",
+        relatedOrderId: "", accessPassword: protect ? accessPassword : "",
         expiresAt: iso(Math.max(1, days)), maxViews: Number(views) > 0 ? Number(views) : null, notes: deliver.notes, attachment: deliveryAttachment, images: deliveryImages,
       };
       const res = ownerToken ? await stockOwnerDeliver({ data: { token: ownerToken, ...payload } }) : await stockAdminDeliver({
-        data: { code, ...payload, requestId: deliveryRequestId.current },
+        data: { code, ...payload, requestId: deliveryRequestId.current, receipt, clientMonths: serviceMonths },
       });
       if ("completionError" in res && res.completionError) {
         toast.warning(String(res.completionError));
+        whatsapp?.close();
         return;
       }
       if (admin) {
-        const text = stockCredentialsText(deliver);
-        setDeliveryResult({link:"", text, phone:phoneNumber(res.whatsapp || deliverWhatsapp), item:deliver, password:"", ficha:""});
+        const text = "shareText" in res ? String(res.shareText || "") : stockCredentialsText(deliver);
+        const phone = phoneNumber(res.whatsapp || deliverWhatsapp);
         setDeliver(null);
         toast.success("Entrega registrada");
-        await load();
+        const url = credentialsWhatsAppUrl(phone, text);
+        let opened = false;
+        if (whatsapp && !whatsapp.closed && url) {
+          try { whatsapp.location.replace(url); opened = true; }
+          catch { whatsapp.close(); }
+        } else whatsapp?.close();
+        if (!opened && !onDelivered && !demo && can("stock_view_password")) {
+          setDeliveryResult({link:"", text, phone, item:deliver, password:"", ficha:""});
+        }
+        if (onDelivered) onDelivered();
+        else await load();
         return;
       }
       const link = `${window.location.origin}/e/${res.id}?t=${encodeURIComponent(res.token)}`;
@@ -861,7 +935,10 @@ export function StockManagerDialog({
       toast.success("Entrega registrada");
       setDeliver(null); setAccessPassword(""); setConfirmPassword(""); setDeliverSalePrice(""); setDeliveryAttachment(null); setProtect(true);
       await load();
-    } catch (e) { toast.error(err(e)); } finally { setBusy(false); }
+    } catch (e) {
+      whatsapp?.close();
+      toast.error(err(e));
+    } finally { sending.current = false; setBusy(false); }
   }
 
   const statusDot = (x: StockItem) => {
@@ -879,8 +956,8 @@ export function StockManagerDialog({
   };
 
   const countTab = (tab: StockTab) => {
-    if (tab === "all") return items.length;
-    if (tab === "available") return admin?availableIds.size:items.filter((x) => x.status === "available").length;
+    if (tab === "all") return items.filter(x=>!isContainer(x)&&!isStockClosure(x.renewalStatus)).length;
+    if (tab === "available") return admin?availableIds.size:availableUnits.length;
     if (tab === "sold") return soldItems.length;
     if (tab === "expiring") return renewalItems.filter((x) => (daysUntil(x.expiresOn) ?? -1) >= 0).length;
     if (tab === "review") return items.filter(needsReview).length;
@@ -895,7 +972,6 @@ export function StockManagerDialog({
               {!isContainer(form)&&<div><Label>Precio de venta</Label><Input type="number" min={0} step="0.01" value={form.salePrice || ""} onChange={(e) => setForm({ ...form, salePrice: Number(e.target.value) || 0 })} /></div>}
               {admin&&!isContainer(form)&&formPrice&&<p className="col-span-2 text-xs text-muted-foreground">Tarifas guardadas · Público: {formPrice.retailCents==null?"Sin precio":`$${formPrice.retailCents/100}`} · Revendedor: {formPrice.resellerCents==null?"Sin precio":`$${formPrice.resellerCents/100}`}</p>}
               {form.id && !isContainer(form) && form.status !== "available" ? <><div><Label>Cliente</Label><Input value={form.clientName} onChange={(e) => setForm({ ...form, clientName: e.target.value })} /></div><div><Label>WhatsApp</Label><Input value={form.clientWhatsapp} onChange={(e) => setForm({ ...form, clientWhatsapp: e.target.value })} /></div><div><Label>Pedido relacionado</Label><Input value={form.relatedOrderId} onChange={(e) => setForm({ ...form, relatedOrderId: e.target.value })} /></div></> : null}
-              <div className="col-span-2"><Label>Notas privadas</Label><Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></div>
   </>);
   const stockDateFields = (
                 <div className="seller-disclosure-body grid grid-cols-2 gap-2">
@@ -939,28 +1015,51 @@ export function StockManagerDialog({
             {form.parentStockId?<div ref={formRef} className="grid gap-3 sm:grid-cols-2"><p className="sm:col-span-2 text-xs text-muted-foreground">El correo, contraseña, proveedor y panel se editan desde la cuenta principal.</p><div><Label>Nombre del perfil</Label><Input value={form.profileName||""} onChange={e=>setForm({...form,profileName:e.target.value})}/></div><div><Label>PIN del perfil</Label><Input value={form.profilePin} onChange={e=>setForm({...form,profilePin:e.target.value})}/></div><div><Label>Vigencia del perfil</Label><Input type="date" value={form.expiresOn||""} onChange={e=>setForm({...form,expiresOn:e.target.value||null})}/></div><div><Label>Precio de venta</Label><Input type="number" min={0} step="0.01" value={form.salePrice||""} onChange={e=>setForm({...form,salePrice:Number(e.target.value)||0})}/></div>{form.clientName&&<p className="sm:col-span-2 text-sm">Cliente: {form.clientName}</p>}</div>:<div ref={formRef} className="grid min-w-0 grid-cols-2 gap-2.5">
               <div className="min-w-0">
                 <Label htmlFor="stock-platform-plan">{admin ? "Plataforma" : "Plataforma y plan"}</Label>
-                <Select value={selectedPlatform(form,options)} onValueChange={value=>setForm(current=>{
+                <Select value={form.platform ? selectedPlatform(form,options) : ""} onValueChange={value=>{
+                  if (value==="add-platform") {setAddPlatformOpen(true);return;}
+                  setAddPlatformOpen(false);
                   const option = options.find(item=>item.id===value);
+                  setForm(current=>{
                   if (!option) return {...current,platform:""};
                   const stockKind = current.id || splitOnSave ? current.stockKind : option.kind || (admin ? "complete" : current.stockKind);
                   return {...current,platform:option.platform,durationMonths:option.months||current.durationMonths,
                     stockKind,accountType: stockKind===current.stockKind ? current.accountType : stockKind==="profile"?"Perfil":"Completa"};
-                })}>
-                  <SelectTrigger id="stock-platform-plan"><SelectValue /></SelectTrigger>
+                  });
+                }}>
+                  <SelectTrigger id="stock-platform-plan"><SelectValue placeholder="Seleccionar plataforma" /></SelectTrigger>
                   <SelectContent>
                     {availablePlatformOptions.map(group=><SelectGroup key={group.label}>
                       <SelectLabel>{group.label}</SelectLabel>
                       {group.options.map(option=><SelectItem key={option.id} value={option.id}
                         disabled={Boolean(form.id && option.kind && option.kind!==form.stockKind)}>{option.label}</SelectItem>)}
                     </SelectGroup>)}
-                    <SelectItem value="manual">Otra plataforma (manual)</SelectItem>
+                    {(!admin || form.id) && <SelectItem value="manual">{admin ? "Nombre registrado" : "Otra plataforma (manual)"}</SelectItem>}
+                    <SelectItem value="add-platform" disabled={!admin}>Agregar plataforma</SelectItem>
                   </SelectContent>
                 </Select>
-                {selectedPlatform(form,options)==="manual" && <Input className="mt-2" value={form.platform}
+                {selectedPlatform(form,options)==="manual" && (!admin || form.id) && <Input className="mt-2" value={form.platform}
                   onChange={e=>setForm({...form,platform:e.target.value})} placeholder="Nombre exacto del servicio" />}
+                {admin && addPlatformOpen && <div className="mt-2 grid gap-2 rounded-lg border p-2">
+                  <Input value={platformName} onChange={event=>setPlatformName(event.target.value)} maxLength={100} placeholder="Nombre de la plataforma" />
+                  <Button type="button" className="min-h-11" disabled={platformSaving || platformName.trim().length<2} onClick={async()=>{
+                    setPlatformSaving(true);
+                    try {
+                      const name=await platformCatalogAdd({data:{code,name:platformName}});
+                      setCatalogPlatforms(current=>current.includes(name)?current:[...current,name]);
+                      setForm(current=>{
+                        const equivalent=baseOptions.find(option=>platformCatalogKey(option.platform)===platformCatalogKey(name)
+                          && (!option.kind || option.kind===current.stockKind)
+                          && (!option.months || option.months===(current.durationMonths||1)));
+                        return {...current,platform:equivalent?.platform || name};
+                      });
+                      setPlatformName("");setAddPlatformOpen(false);
+                    } catch(cause){toast.error(err(cause));}
+                    finally{setPlatformSaving(false);}
+                  }}>Guardar plataforma</Button>
+                </div>}
               </div>
               {admin && <div className="min-w-0">
-                <Label htmlFor="stock-duration">Duración</Label>
+                <Label htmlFor="stock-duration">Duración del proveedor</Label>
                 <Select value={String(form.durationMonths || 1)} onValueChange={months => setForm(current => ({ ...current, durationMonths: Number(months) }))}>
                   <SelectTrigger id="stock-duration"><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -989,7 +1088,7 @@ export function StockManagerDialog({
               <div className="col-span-2 space-y-2">
                 <Button type="button" variant="outline" className="w-full justify-between" aria-expanded={panelOpen}
                   onClick={() => setPanelOpen(value => !value)}>
-                  Agregar panel <ChevronDown className={panelOpen ? "size-4 rotate-180" : "size-4"} aria-hidden="true" />
+                  Datos del panel <ChevronDown className={panelOpen ? "size-4 rotate-180" : "size-4"} aria-hidden="true" />
                 </Button>
                 {panelOpen && <div className="grid gap-2 rounded-xl border p-2">
                   <label className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2 text-sm font-medium">
@@ -1005,7 +1104,7 @@ export function StockManagerDialog({
                 </div>}
               </div>
               ) : (
-                <div className="col-span-2 space-y-3"><Button type="button" variant="outline" className="w-full justify-between" aria-expanded={panelOpen} onClick={() => setPanelOpen(v => !v)}><span>＋ Agregar panel</span><span>{panelOpen ? "⌃" : "⌄"}</span></Button>{panelOpen ? <div className="grid gap-3 rounded-xl border p-3 sm:grid-cols-3"><div><Label>🔗 Link</Label><Input value={form.panelUrl} onChange={(e) => setForm({ ...form, panelUrl: e.target.value })} /></div><div><Label>👤 Usuario</Label><Input value={form.panelUsername} onChange={(e) => setForm({ ...form, panelUsername: e.target.value })} /></div><div><Label>🔑 Contraseña</Label><Input type={showPass && can("stock_view_password") ? "text" : "password"} value={form.panelPassword} onChange={(e) => setForm({ ...form, panelPassword: e.target.value })} /></div></div> : null}</div>
+                <div className="col-span-2 space-y-3"><Button type="button" variant="outline" className="w-full justify-between" aria-expanded={panelOpen} onClick={() => setPanelOpen(v => !v)}><span>Datos del panel</span><span>{panelOpen ? "⌃" : "⌄"}</span></Button>{panelOpen ? <div className="grid gap-3 rounded-xl border p-3 sm:grid-cols-3"><div><Label>🔗 Link</Label><Input value={form.panelUrl} onChange={(e) => setForm({ ...form, panelUrl: e.target.value })} /></div><div><Label>👤 Usuario</Label><Input value={form.panelUsername} onChange={(e) => setForm({ ...form, panelUsername: e.target.value })} /></div><div><Label>🔑 Contraseña</Label><Input type={showPass && can("stock_view_password") ? "text" : "password"} value={form.panelPassword} onChange={(e) => setForm({ ...form, panelPassword: e.target.value })} /></div></div> : null}</div>
               )}
               {!bulkMode && form.stockKind==="profile" && !isContainer(form) ? <><div><Label>Nombre del perfil</Label><Input value={form.profileName||""} placeholder="Ej. Perfil 1" onChange={(e) => setForm({ ...form, profileName: e.target.value })} /></div><div><Label>PIN del perfil</Label><Input value={form.profilePin} onChange={(e) => setForm({ ...form, profilePin: e.target.value })} /></div></> : null}
               {!admin && <h3 className="ma2-stock-band col-span-2 flex items-center gap-2 text-sm font-semibold">
@@ -1082,7 +1181,7 @@ export function StockManagerDialog({
                   </Button>
                 )}
               </div>
-              <div className="min-w-0 space-y-1"><Label htmlFor="stock-origin">{admin ? "Origen" : "Origen de adquisición"}</Label>
+              <div className="min-w-0 space-y-1"><Label htmlFor="stock-origin">{admin ? "Proveedor" : "Origen de adquisición"}</Label>
                 <Input id="stock-origin" list={admin ? "ma2-stock-provider-names" : undefined}
                   placeholder="Proveedor o creación propia" value={form.provider} onChange={event => setForm({ ...form, provider: event.target.value })} />
                 {admin && <datalist id="ma2-stock-provider-names">
@@ -1202,7 +1301,7 @@ export function StockManagerDialog({
                 const linkGroup=rootId.startsWith("links:");
                 const groupKey=(x:StockItem)=>isMicrosoftProduct(x.platform)&&!x.parentStockId&&!isContainer(x)?`links:${x.durationMonths}`:x.parentStockId||x.id;
                 const root=linkGroup?undefined:items.find(x=>x.id===rootId);
-                const children=items.filter(x=>linkGroup?groupKey(x)===rootId:x.parentStockId===rootId).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
+                const children=items.filter(x=>!isStockClosure(x.renewalStatus)&&(linkGroup?groupKey(x)===rootId:x.parentStockId===rootId)).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
                 const matched=tabItems.filter(x=>groupKey(x)===rootId);
                 const profileHeader = (account: StockItem, profiles: StockItem[]) => <>
                   <StockPlatformMark name={account.platform} kind="profile" months={account.durationMonths} />
@@ -1218,7 +1317,7 @@ export function StockManagerDialog({
                 const units=children.length&&!linkGroup?matched.filter(x=>x.id!==rootId):matched;
                 const renderUnit=(x:StockItem)=>{
                 const d = daysUntil(x.expiresOn);
-                const statusText = x.renewalStatus === "Pendiente de recuperación" ? x.renewalStatus : x.renewalStatus==="Baja anticipada" ? "Baja anticipada" : isExpired(x) ? "Caducada" : isContainer(x) ? "Dividida en perfiles · vigente" : x.status==="available"&&admin&&!availableIds.has(x.id)?"Datos incompletos":x.status === "review" ? "Validar cuenta" : ["assigned", "expiring"].includes(x.status) && d !== null && d <= 7 && d >= 0 ? `Por vencer · ${d === 0 ? "hoy" : `${d}d`}` : STOCK_STATUS_LABELS[x.status];
+                const statusText = x.renewalStatus === "Pendiente de recuperación" ? x.renewalStatus : x.renewalStatus==="Baja anticipada" ? "Baja anticipada" : isExpired(x) ? "Caducada" : isContainer(x) ? "Dividida en perfiles · vigente" : needsReview(x) ? "Validar cuenta" : x.status==="available"&&admin&&!availableIds.has(x.id)?"Revisar datos o vigencia":x.status === "review" ? "Validar cuenta" : ["assigned", "expiring"].includes(x.status) && d !== null && d <= 7 && d >= 0 ? `Por vencer · ${d === 0 ? "hoy" : `${d}d`}` : STOCK_STATUS_LABELS[x.status];
                 const platform = <><StockPlatformMark name={x.platform} kind={x.stockKind} months={x.durationMonths} /><span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{stockPlatform(x.platform).label}</span>
                   <span className="flex flex-wrap items-center gap-1 text-xs font-medium text-muted-foreground"><span className={x.stockKind==="profile"?"inline-flex rounded-full bg-sky-100 px-2 py-0.5 text-sky-800 dark:bg-sky-950 dark:text-sky-200":"inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-violet-800 dark:bg-violet-950 dark:text-violet-200"}>{isMicrosoftProduct(x.platform)?"Links":x.stockKind==="profile"?"Perfiles":"Completa"}</span>{!isMicrosoftProduct(x.platform)&&x.stockKind==="profile"&&(x.profileName||(x.parentStockId?`Perfil ${children.findIndex(child=>child.id===x.id)+1}`:""))}{x.clientName?` · ${x.clientName}`:""}</span>
@@ -1258,7 +1357,7 @@ export function StockManagerDialog({
                     const ready=availableIds.has(x.id);
                     const assigned=!isExpired(x)&&["assigned","expiring"].includes(x.status);
                     const days=daysUntil(x.expiresOn);
-                    const label=isExpired(x)?"Baja / vencido":ready?"Disponible":assigned?(days!==null&&days<=7?"Por vencer":"Asignado"):x.status==="available"?"Datos incompletos":STOCK_STATUS_LABELS[x.status];
+                    const label=isExpired(x)?"Vencido":ready?"Disponible":assigned?(days!==null&&days<=7?"Por vencer":"Asignado"):x.status==="available"?"Datos incompletos":STOCK_STATUS_LABELS[x.status];
                     const dot=ready?"bg-emerald-500":x.status==="available"&&!isExpired(x)?"bg-amber-500":statusDot(x);
                     return <div key={x.id} className="flex min-w-0 items-center gap-2 border-b px-2 py-2 last:border-b-0">
                       <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${dot}`}/>
@@ -1274,7 +1373,7 @@ export function StockManagerDialog({
                     const assigned=children.filter(x=>!isExpired(x)&&["assigned","expiring"].includes(x.status)).length;
                     const expired=children.filter(isExpired).length;
                     const other=children.length-available-assigned-expired;
-                    return <details key={rootId} className="seller-disclosure !rounded-none !border-x-0 !border-t-0"><summary><span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-primary"><Link2 className="size-4"/></span><span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-1.5"><strong className="text-sm">Microsoft 365{(children[0]?.durationMonths ?? 1)>1?` · ${children[0].durationMonths} meses`:""}</strong><span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-950 dark:text-sky-200">Links</span></span><span className="mt-1 block text-xs"><span className="font-semibold text-emerald-700 dark:text-emerald-300">{available} disponibles</span> · <span className="text-sky-700 dark:text-sky-300">{assigned} asignados</span>{expired>0?` · ${expired} bajas/vencidos`:""}{other>0?` · ${other} por revisar`:""}</span></span></summary><div className="seller-disclosure-body space-y-1">{children.map(x=>simpleRow(x,true))}</div></details>;
+                    return <details key={rootId} className="seller-disclosure !rounded-none !border-x-0 !border-t-0"><summary><span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-primary"><Link2 className="size-4"/></span><span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-1.5"><strong className="text-sm">Microsoft 365{(children[0]?.durationMonths ?? 1)>1?` · ${children[0].durationMonths} meses`:""}</strong><span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-950 dark:text-sky-200">Links</span></span><span className="mt-1 block text-xs"><span className="font-semibold text-emerald-700 dark:text-emerald-300">{available} disponibles</span> · <span className="text-sky-700 dark:text-sky-300">{assigned} asignados</span>{expired>0?` · ${expired} vencidos`:""}{other>0?` · ${other} por revisar`:""}</span></span></summary><div className="seller-disclosure-body space-y-1">{children.map(x=>simpleRow(x,true))}</div></details>;
                   }
                   if(!root||!children.length){
                     if (matched.every(x => x.stockKind === "profile")) return matched.map(renderUnit);
@@ -1315,8 +1414,9 @@ export function StockManagerDialog({
               onConfirm={(date, accessRecovered) => resolveReview(validityAction.item, "release", date, accessRecovered)} />
             : <RenewStockForm expiresOn={validityAction.item.expiresOn}
               providerExpiresOn={providerValidity(validityAction.item, items.find(item => item.id === validityAction.item.parentStockId))}
-              durationMonths={validityAction.item.durationMonths || 1}
-              onConfirm={(date, moveId) => saveRenewal(validityAction.item, date, moveId)} />}
+              durationMonths={validityAction.item.customerDurationMonths || validityAction.item.durationMonths || 1}
+              salePrice={validityAction.item.salePrice}
+              onConfirm={(date, moveId, payment) => saveRenewal(validityAction.item, date, moveId, payment)} />}
           </DialogContent>
         </Dialog>}
         {admin && moveProfile && <Dialog open onOpenChange={open => { if (!open && !busy) setMoveProfile(null); }}>
@@ -1378,6 +1478,11 @@ export function StockManagerDialog({
                 <DialogDescription className={admin ? "sr-only" : undefined}>Acciones y datos privados de esta cuenta.</DialogDescription>
               </DialogHeader>
               {admin ? <>
+                {needsReview(toolsItem) && !toolsItem.supportCaseId && !toolsItem.familyHoldCaseId && <div className="flex flex-wrap gap-2">
+                  <Button className="min-h-11" disabled={busy} onClick={()=>void stillWorking(toolsItem)}>Sigue funcionando</Button>
+                  <Button className="min-h-11" variant="outline" disabled={busy} onClick={()=>void resolveReview(toolsItem,"expire")}>Sin suscripción</Button>
+                </div>}
+
                 <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)] gap-1.5 text-center">
                   <div className="ma2-stock-summary"><span>{isMicrosoftInvitation(toolsItem) ? "Link de invitación" : "Usuario / Correo"}</span><strong className="ma2-account-address">{toolsItem.username || "Sin registrar"}</strong></div>
                   <div className="ma2-stock-summary"><span>Vigencia del proveedor</span><strong>{deliveryDateLabel(providerValidity(toolsItem, items.find(item => item.id === toolsItem.parentStockId))) || "Sin fecha"}</strong></div>
@@ -1468,7 +1573,7 @@ export function StockManagerDialog({
                 ) : <Button size="sm" onClick={() => void informClient(toolsItem)}><BellRing className="mr-1 size-3.5" />Informar al cliente</Button>)}
                 {!["Sin suscripción", "Baja anticipada"].includes(toolsItem.renewalStatus) && <Button size="sm" variant="outline" onClick={() => void setRenewalStatus(toolsItem, "Quiere renovar")}>Quiere renovar</Button>}<Button size="sm" variant="outline" disabled={busy || ["Sin suscripción", "Baja anticipada"].includes(toolsItem.renewalStatus)} onClick={() => void renew(toolsItem)}>Renovó</Button>
                 {(toolsItem.status === "review" || isExpired(toolsItem)) && <Button size="sm" variant="outline" onClick={() => openRelease(toolsItem)}>Liberar</Button>}
-                {toolsItem.renewalStatus !== "Sin suscripción" && <Button size="sm" variant="destructive" onClick={() => void resolveReview(toolsItem,"expire")}>Sin suscripción</Button>}</> : null}
+                {toolsItem.renewalStatus !== "Sin suscripción" && (!admin || !needsReview(toolsItem)) && <Button size="sm" variant="destructive" onClick={() => void resolveReview(toolsItem,"expire")}>Sin suscripción</Button>}</> : null}
 
                 {!admin && can("stock_edit") && !isContainer(toolsItem) && toolsItem.status !== "expired" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void earlyCancel(toolsItem)}>Baja anticipada</Button> : null}
                 {!admin && can("stock_delete") ? <Button size="sm" variant="ghost" className="text-destructive" onClick={() => void remove(toolsItem.id)}><Trash2 className="mr-1 size-3.5" />Eliminar</Button> : null}
@@ -1535,11 +1640,11 @@ export function StockManagerDialog({
                         setDeliverWhatsapp(client?.whatsapp || "");
                       }} />
                     {(clientsLoading || clientLoadError) && <p role="status" className="text-xs text-muted-foreground">
-                      {clientsLoading ? "Cargando clientes…" : "No se pudo cargar el registro. Puedes capturar los datos manualmente."}
+                      {clientsLoading ? "Cargando clientes…" : "No se pudieron cargar los clientes. Puedes agregar uno con su WhatsApp."}
                     </p>}
                   </div>
                 )}
-                <div><Label>Nombre (opcional)</Label><Input value={deliverClient} readOnly={admin && clientChoice !== "manual"} onChange={(e) => { setDeliverClient(e.target.value); }} /></div>
+                {!admin && <><div><Label>Nombre (opcional)</Label><Input value={deliverClient} readOnly={admin && clientChoice !== "manual"} onChange={(e) => { setDeliverClient(e.target.value); }} /></div>
                 <div><Label>WhatsApp (obligatorio)</Label><ContactPhoneInput value={deliverWhatsapp} disabled={clientsLoading || (admin && clientChoice !== "manual")} onChange={value=>{
                   setDeliverWhatsapp(value);
                   const matches = validWhatsApp(value)
@@ -1552,12 +1657,36 @@ export function StockManagerDialog({
                     if (clientChoice !== "manual") { setDeliverClient(""); }
                     setClientChoice("manual");
                   }
-                }} onName={name=>{if(!deliverClient.trim())setDeliverClient(name);}}/></div>
+                }} onName={name=>{if(!deliverClient.trim())setDeliverClient(name);}}/></div></>}
+                {admin && <label className="seller-field sm:col-span-2">Duración del servicio
+                  <select className="buyer-select min-h-11" value={serviceMonths} onChange={event => {setServiceMonths(Number(event.target.value));setDeliverStockExpires("");}}>
+                    {Array.from(new Set([1, 2, 3, 6, 12, serviceMonths])).sort((a,b)=>a-b).map(months =>
+                      <option key={months} value={months}>{months} {months === 1 ? "mes" : "meses"}</option>)}
+                  </select>
+                </label>}
                 <div className="min-w-0 space-y-1 sm:col-span-2">
                   <Label htmlFor="delivery-sale-price">Precio de venta</Label>
                   <Input id="delivery-sale-price" type="number" inputMode="decimal" min={0} step="0.01"
-                    value={deliverSalePrice} onChange={event => setDeliverSalePrice(event.target.value)} />
+                    value={deliverSalePrice} onChange={event => {setDeliverSalePrice(event.target.value);setReceiptMove("");}} />
                 </div>
+                {paidDelivery && <fieldset className="grid gap-2 sm:col-span-2">
+                  <legend className="text-sm font-medium">Ingreso de la venta</legend>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={receiptMode==="existing"} onChange={event=>{setReceiptMode(event.target.checked?"existing":"new");setReceiptError("");}} />
+                    El ingreso ya está registrado
+                  </label>
+                  {receiptMode==="existing"
+                    ? <select aria-label="Ingreso registrado" className="buyer-select min-h-11" value={receiptMove} onChange={event=>setReceiptMove(event.target.value)}>
+                        <option value="">{receiptMoves ? "Selecciona un ingreso del mismo importe" : "Cargando ingresos…"}</option>
+                        {receiptMoves?.filter(move=>Number(move.amount_cents)===Math.round(Number(deliverSalePrice)*100)).map(move=>
+                          <option key={move.id} value={move.id}>{deliveryDateLabel(move.occurred_on)} · {move.reference}</option>)}
+                      </select>
+                    : <select aria-label="Cuenta receptora" className="buyer-select min-h-11" value={receiptAccount} onChange={event=>setReceiptAccount(event.target.value)}>
+                        <option value="">{receiptAccounts ? "Selecciona la cuenta receptora" : "Cargando cuentas…"}</option>
+                        {receiptAccounts?.map(account=><option key={account.id} value={account.id}>{account.name}</option>)}
+                      </select>}
+                  {receiptError && <p role="alert" className="text-xs">{receiptError}</p>}
+                </fieldset>}
                 <div className="min-w-0 space-y-2 sm:col-span-2">
                   <DeliveryDates deliveredOn={deliveryDay} expiresOn={deliveryExpiry}
                     deliveryLabel="Fecha de entrega" expiryLabel="Vencimiento del cliente" />
@@ -1581,7 +1710,7 @@ export function StockManagerDialog({
               </div>
               <div className={admin ? "flex gap-2 [&>button:first-child]:flex-1" : "flex gap-2"}>
                 <Button onClick={() => void send()} disabled={busy || (clientsLoading)}>
-                  <PackageCheck className="size-4" aria-hidden="true" /> Confirmar entrega
+                  <PackageCheck className="size-4" aria-hidden="true" /> {admin ? "Entregar" : "Confirmar entrega"}
                 </Button>
                 <Button variant="outline" onClick={() => setDeliver(null)}>Cancelar</Button>
               </div>

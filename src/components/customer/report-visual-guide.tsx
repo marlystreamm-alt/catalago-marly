@@ -1,3 +1,4 @@
+import { guidePreview } from "@/lib/guide-preview";
 import { useEffect, useState } from "react";
 import {
   AlertTriangle, BookOpen, CreditCard, Download, Globe, Image as ImageIcon, ListChecks, LockKeyhole,
@@ -72,8 +73,8 @@ export function ReportVisualGuide({ slug, service, appearance, ma2 = false }: { 
         <div className={ma2 ? "grid items-center gap-2 rounded-xl bg-secondary p-2.5 min-[370px]:grid-cols-[minmax(0,1fr)_auto]" : ""}>
           {ma2 && <h3 className="col-span-full flex items-center gap-2 text-sm font-semibold"><AlertTriangle className="size-4 text-primary" aria-hidden="true" />Guía de incidencias</h3>}
           {currentImage ? (
-            <img src={currentImage} alt={help.imageAlt} onError={() => setUseDefault(true)}
-              className={ma2 ? "mx-auto block max-h-56 w-auto max-w-full rounded-xl border bg-card object-contain" : "block max-h-[32rem] w-full rounded-xl border bg-card object-contain"} />
+            <picture><source type="image/webp" srcSet={guidePreview(currentImage)} /><img loading="lazy" decoding="async" src={currentImage} alt={help.imageAlt} onError={() => setUseDefault(true)}
+              className={ma2 ? "mx-auto block max-h-56 w-auto max-w-full rounded-xl border bg-card object-contain" : "block max-h-[32rem] w-full rounded-xl border bg-card object-contain"} /></picture>
           ) : <IncidentFlyer cases={cases} />}
           <Dialog>
             <DialogTrigger asChild>
@@ -87,7 +88,7 @@ export function ReportVisualGuide({ slug, service, appearance, ma2 = false }: { 
                 <DialogTitle>Guía de incidencias</DialogTitle>
                 <DialogDescription>{service || "Ayuda para preparar tu reporte"}</DialogDescription>
               </DialogHeader>
-              {currentImage && <img src={currentImage} alt={help.imageAlt} className="h-auto w-full rounded-xl border" />}
+              {currentImage && <picture><source type="image/webp" srcSet={guidePreview(currentImage)} /><img loading="lazy" decoding="async" src={currentImage} alt={help.imageAlt} className="h-auto w-full rounded-xl border" /></picture>}
               {ma2 ? <Button variant="outline" asChild>
                 <a href={originalGuide} download="guia-de-incidencias-ma2.png"><Download className="size-4" /> Descargar PNG original</a>
               </Button> : <IncidentFlyer cases={cases} showDetails />}

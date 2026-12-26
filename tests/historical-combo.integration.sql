@@ -15,7 +15,7 @@ begin
   insert into stock_items(id,platform,account_type,stock_kind,status,username,password_cipher,client_whatsapp,
     updated_at,delivered_on,expires_on,sale_price,related_order_id,cost)
   values (complete,'QA Disney','Completa','complete','assigned','qa-a','fixture','528440000001',moment,day-1,day+30,50,prior::text,5),
-    (profile,'QA ViX','Perfil','profile','available','qa-b','fixture','',moment,null,null,0,null,8);
+    (profile,'QA ViX','Perfil','profile','available','qa-b','fixture','',moment,null,null,0,'',8);
   units := jsonb_build_array(
     jsonb_build_object('id',complete,'existing',true,'version',moment,'kind','complete','platform','QA Disney','months',1,'expires',day+30,'gift',false),
     jsonb_build_object('id',profile,'existing',true,'version',moment,'kind','profile','platform','QA ViX','months',12,'expires',day+364,'gift',false),

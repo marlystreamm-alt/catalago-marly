@@ -38,7 +38,7 @@ export const webOrderList = createServerFn({ method: "POST" }).validator((v: unk
   const requestIds = (requests.data || []).filter((r: any)=>r.catalog_id==="store-ma2").map((r: any)=>r.id);
   const debits = requestIds.length ? await db.from("ma2_wallet_entries").select("request_id").eq("kind","purchase").in("request_id",requestIds) : { data: [], error: null };
   if (debits.error) throw new Error("No se pudo consultar el pago de los pedidos");
-  const paidRequests = new Set((debits.data || []).map(r=>String(r.request_id)));
+  const paidRequests = new Set((debits.data || []).map((r:{request_id:string})=>String(r.request_id)));
   return {
     paid: (paid.data || []).map((r: any) => {
       const c = clients.find(x => x.id === r.client_id);

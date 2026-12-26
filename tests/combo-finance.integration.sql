@@ -5,6 +5,7 @@ declare
   profile uuid := gen_random_uuid();
   complete uuid := gen_random_uuid();
   receipt uuid := gen_random_uuid();
+  account uuid := gen_random_uuid();
   move uuid := gen_random_uuid();
   v timestamptz := now();
   today date := (now() at time zone 'America/Monterrey')::date;
@@ -26,8 +27,9 @@ begin
     and finance_sale_cents=9000 and finance_sale_stock=complete and finance_sale_on=today)<>1 then
     raise exception 'El combo necesita un único folio con su total';
   end if;
-  insert into public.ma2_finance_moves(id,kind,occurred_on,amount_cents,reference,source_key)
-    values(move,'expense',today,4000,'Pago de prueba','bank-mail:expense:qa');
+  insert into public.ma2_finance_accounts(id,name,opening_cents) values(account,account::text,10000);
+  insert into public.ma2_finance_moves(id,account_id,kind,occurred_on,amount_cents,category,reference,source_key)
+    values(move,account,'expense',today,4000,'Inventario','Pago de prueba','bank-mail:expense:qa');
   perform public.ma2_link_stock_purchase_expense(complete,move);
   perform public.ma2_link_stock_purchase_expense(complete,move);
   if (select count(*) from public.ma2_finance_moves where id=move and stock_purchase_for=complete

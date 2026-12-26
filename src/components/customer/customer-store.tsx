@@ -418,13 +418,16 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
               e.preventDefault();
               void action(async () => {
                 if (mode === "register") {
-                  await customerSignUp({ data: { slug, email, password, name, whatsapp: wa } });
+                  const registration=await customerSignUp({ data: { slug, email, password, name, whatsapp: wa } });
+                  if("verifyEmail" in registration && registration.verifyEmail){
+                    setPassword("");openRecovery("Confirma tu correo. Solicita el enlace y elige tu contraseña definitiva.");return;
+                  }
                 } else {
                   const result = await customerSignIn({ data: { slug, email, password } });
                   if (!result.ok) {
                     setPassword("");
                     setShowLoginPassword(false);
-                    openRecovery("Llegaste al límite de 5 intentos. Recupera tu contraseña para volver a entrar.");
+                    openRecovery("verifyEmail" in result && result.verifyEmail ? "Verifica tu correo antes de consultar tus compras. Solicita el enlace." : "Llegaste al límite de 5 intentos. Recupera tu contraseña para volver a entrar.");
                     return;
                   }
                   if (result.role === "admin") {

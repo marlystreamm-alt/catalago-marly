@@ -5,6 +5,7 @@ declare
   root_b uuid := gen_random_uuid();
   source uuid := gen_random_uuid();
   target uuid := gen_random_uuid();
+  customer uuid;
   sale uuid := gen_random_uuid();
   version_at timestamptz := now();
   today date := (now() at time zone 'America/Monterrey')::date;
@@ -16,8 +17,10 @@ begin
     parent_stock_id,client_name,related_order_id,expires_on,delivered_on,sale_price,profile_pin)
   values(source,'QA Disney','profile','Perfil','assigned','first','old-fixture',version_at,root_a,'Cliente QA',sale::text,today+14,today-5,90,'1111'),
     (target,'QA Disney','profile','Perfil','available','second','new-fixture',version_at,root_b,'','',today+45,null,0,'9999');
-  insert into public.ma2_customer_orders(id,expires_on,stock_id,detail)
-  values(sale,today+14,source,'{"username":"first","password_cipher":"old-fixture","profilePin":"1111","other":"kept"}');
+  insert into public.ma2_ops_records(id,module,title,status,payload_cipher)
+    values(gen_random_uuid(),'clients','QA perfil','active','fixture') returning id into customer;
+  insert into public.ma2_customer_orders(id,client_id,title,amount_cents,expires_on,stock_id,detail)
+  values(sale,customer,'QA perfil',9000,today+14,source,'{"username":"first","password_cipher":"old-fixture","profilePin":"1111","other":"kept"}');
 
   perform public.ma2_move_profile_assignment(source,version_at,target,version_at,null,null);
   if not exists(select 1 from public.stock_items where id=source and parent_stock_id=root_b and status='assigned'

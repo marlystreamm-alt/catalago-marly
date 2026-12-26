@@ -1,6 +1,7 @@
 import { opsClient } from "./client-picker";
 import { MainStockPlatformImages } from "./stock-platform-mark";
 import { ReportAccountProvider, SupportPanel } from "./support-panel";
+import { Agenda } from "./agenda";
 import { UnifiedClients } from "./unified-clients";
 import { WebOrders } from "@/components/customer/web-orders";
 import { RechargePanel } from "@/components/recharges/recharge-panel";
@@ -162,7 +163,7 @@ export function SellerLayout({
   const groups=availableSections?NAV_GROUPS.filter(group=>isVisible(group.main)).map(group=>({
     ...group,children:group.children.filter(isVisible),
   })):NAV_GROUPS;
-  const parent = section==="shop"||section==="combos"?"inventory":NAV_GROUPS.find((group) => group.children.includes(section))?.main ?? "home";
+  const parent = section==="shop"?"inventory":NAV_GROUPS.find((group) => group.children.includes(section))?.main ?? "home";
   const navButton=(id:Section,label?:string)=>{const item=SECTIONS.find(s=>s[0]===id)!;return <button key={id} onClick={()=>go(id)} className={`w-full ${id===section?"active":""}`} aria-current={id===section?"page":undefined}><span aria-hidden="true">{item[1]}</span>{label||item[2]}</button>;};
   const nav = (
     <>
@@ -284,7 +285,7 @@ export function SellerLayout({
           <div>
             <div className="flex items-center gap-2">
               {section !== "home" && (
-                <Button type="button" variant="ghost" size="icon" className="shrink-0"
+                <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0"
                   aria-label="Regresar" title="Regresar" onClick={() => go(parent)}>
                   <ArrowLeft className="size-5" />
                 </Button>
@@ -292,8 +293,8 @@ export function SellerLayout({
               <h1>{section === "home" ? `Resumen de ${name}` : selected[2]}</h1>
             </div>
           </div>
-          {section !== "home" && (
-            <Button type="button" variant="ghost" size="icon" className="ml-auto shrink-0"
+          {section !== "home" && parent !== "home" && (
+            <Button type="button" variant="ghost" size="icon" className="ml-auto size-11 shrink-0"
               aria-label="Cerrar apartado" title="Cerrar apartado" onClick={() => go("home")}>
               <X className="size-5" />
             </Button>
@@ -505,7 +506,11 @@ export function SellerWorkspace() {
   if (section === "home")
     content = (
     <div className="space-y-4">
+      <Agenda />
       <QuickFinance openFinance={() => navigate("finance")} />
+      <Button asChild variant="outline" className="min-h-11">
+        <a href="/verificar-respaldo">Verificar respaldo</a>
+      </Button>
       {summary && (
       <SellerHome
         stock={summary}
