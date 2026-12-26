@@ -1,7 +1,7 @@
-import { startBackup } from "../../src/lib/backups/background.server.mjs";
+import { scheduledBackup } from "../../src/lib/backups/backup-cycle.server.mjs";
 import { supabaseAdmin } from "../../src/integrations/supabase/client.server.ts";
 
 export default function (_request, context) {
-  return startBackup("retry", context, supabaseAdmin);
+  return scheduledBackup("retry", context, supabaseAdmin);
 }
 export const config = { schedule: "30 9 * * *" };

@@ -91,7 +91,7 @@ const menus = await moduleAt("src/lib/menus/menus.server.ts", {
   "@/integrations/supabase/client.server": menusDB,
 });
 
-test("paused pilot has no public catalog while another store keeps its contact", async () => {
+test("public catalog response suppresses pilot contact fields while retaining another store's contact", async () => {
   const makeBusiness = (id, slug) => ({
     id, slug, service_kind: "store", active: true, strict_modules: true,
     features: { catalog_module: true, show_whatsapp: true },
@@ -109,7 +109,9 @@ test("paused pilot has no public catalog while another store keeps its contact",
   };
   const pilot = await menus.loadPublicMenu("piloto-catalogo");
   const other = await menus.loadPublicMenu("otro-catalogo");
-  assert.equal(pilot, null);
+  assert.equal(pilot.business.features.show_whatsapp, false);
+  assert.equal(pilot.business.whatsapp, "");
+  assert.deepEqual(pilot.items.map(row => [row.id, row.whatsapp, row.whatsappMessage]), [["1", "", ""]]);
   assert.equal(other.business.whatsapp, "5555550000");
   assert.equal(other.items[0].whatsapp, "5555550001");
 });

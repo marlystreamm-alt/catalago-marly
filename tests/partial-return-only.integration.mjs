@@ -1,0 +1,23 @@
+import test,{mock} from "node:test";
+import assert from "node:assert/strict";
+import { CUSTOMER_INVITATIONS_PERMITTED } from "../src/lib/customer/invitation-release-policy.ts";
+test("return artifact refuses issue, redemption and confirmation even when hosting flag is enabled",async()=>{
+ assert.equal(CUSTOMER_INVITATIONS_PERMITTED,false);
+ process.env.MA2_INVITATIONS="enabled";
+ const client={id:crypto.randomUUID(),module:"clients",status:"active",version:1,data:{shopId:"main",email:"test@example.test",whatsapp:"8100000000"}};
+ let writes=0;
+ const q={select:()=>q,eq:()=>q,gt:()=>q,maybeSingle:async()=>({data:{expires_at:"2027-01-01T00:00:00.000Z"}})};
+ mock.module("@tanstack/react-start",{namedExports:{createServerFn:()=>({handler:fn=>fn,validator:parse=>({handler:fn=>({data})=>fn({data:parse(data)})})})}});
+ mock.module("@tanstack/react-start/server",{namedExports:{setResponseHeader:()=>{},setCookie:()=>{throw Error("Unexpected cookie");},getCookie:()=>{throw Error("Unexpected cookie");},deleteCookie:()=>{throw Error("Unexpected cookie");}}});
+ mock.module("../src/lib/workspace/operations.server.ts",{namedExports:{readRecord:async()=>client,hashToken:()=>{throw Error("Unexpected hash");},opsDB:()=>({from:()=>q,rpc:()=>{writes++;throw Error("Unexpected write");}})}});
+ mock.module("../src/lib/notify/notify.server.ts",{namedExports:{requireAdminCode:async()=>({})}});
+ mock.module("../src/lib/customer/customer.server.ts",{namedExports:{customerThrottle:()=>{throw Error("Unexpected throttle");}}});
+ mock.module("../src/lib/customer/main-admin.server.ts",{namedExports:{mainAdminEmail:()=>"admin@example.test"}});
+ const {manageCustomerInvitation,activateCustomerInvitation}=await import("../src/lib/customer/invitation.functions.ts");
+ const {customerConfirmInvitation}=await import("../src/lib/customer/identity.functions.ts");
+ const data={code:"fake",clientId:client.id,version:1,action:"issue"};
+ assert.equal((await manageCustomerInvitation({data})).paused,true);
+ assert.equal(await activateCustomerInvitation({data:{email:client.data.email,password:"Prueba123456",token:"a".repeat(64)}}),"invalid");
+ await assert.rejects(customerConfirmInvitation({data:{accessToken:"x".repeat(80),requestId:crypto.randomUUID()}}),/pausadas/);
+ assert.equal(writes,0);
+});

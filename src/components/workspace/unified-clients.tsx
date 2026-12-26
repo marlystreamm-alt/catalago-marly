@@ -1,3 +1,4 @@
+import { ClientReports } from "./client-reports";
 import { CustomerInvitation } from "./customer-invitation";
 import { walletPost } from "@/lib/workspace/operations.functions";
 import { customerCreditMode } from "@/lib/customer/credit-mode.functions";
@@ -40,6 +41,7 @@ export function UnifiedClients({records,entries,reload,onAssign,onWallet}:{recor
  {error&&<p role="alert" className="text-sm text-destructive">{error} · <Button size="sm" variant="outline" onClick={()=>void refresh()}>Reintentar</Button></p>}
  {!data&&!error&&<p className="text-xs text-muted-foreground">Cargando historial y origen de clientes…</p>}
  {unlinked>0&&<p className="text-xs text-muted-foreground">{unlinked} pedidos sin cliente identificado. Se conservan en Pedidos; revisa su WhatsApp para vincularlos.</p>}
+ {data&&<ClientReports records={displayRecords} histories={histories} entries={displayEntries}/>}
  <ResourcePanel module="clients" records={displayRecords} entries={displayEntries} reload={refreshAll} onAssign={onAssign} onWallet={onWallet}
  clientOrigin={data?record=>[...(histories.get(record.id)?.origins||[])]:undefined}
  clientActivity={data?record=>recentClientAssignment(record.createdAt,histories.get(record.id)?.rows||[],businessToday()):undefined}

@@ -1,12 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { setResponseHeader } from "@tanstack/react-start/server";
+import { setCookie, setResponseHeader, getCookie, deleteCookie } from "@tanstack/react-start/server";
 import { requireAdminCode } from "@/lib/notify/notify.server";
 import { hashToken, opsDB, readRecord } from "@/lib/workspace/operations.server";
-import { validWhatsApp, phoneNumber } from "@/lib/workspace/model";
+import { proofCookie, proofOptions, sealInvitation, readInvitation } from "./invitation-proof.server";
 import { customerThrottle } from "./customer.server";
 import { CUSTOMER_IDENTITY_CALLBACK } from "./identity-policy";
 import { mainAdminEmail } from "./main-admin.server";
 import { eligibleIdentityEmail } from "./identity-policy";
+import { CUSTOMER_INVITATIONS_PERMITTED } from "./invitation-release-policy";
 import { invitationLink, inviteDestination } from "./invitation";
 import type { InvitationAction, ActivationForm } from "./invitation.functions";
 
@@ -28,7 +29,7 @@ export async function manageInvitation(input: InvitationAction): Promise<InviteS
     if (r.error) throw new Error("No se pudo cancelar la invitación.");
     return empty;
   }
-  if(process.env.MA2_INVITATIONS!=="enabled") return {...empty,paused:true};
+  const paused = !CUSTOMER_INVITATIONS_PERMITTED || process.env.MA2_INVITATIONS!=="enabled";
   const phone = inviteDestination(client);
   if (!phone || client.version !== input.version)
     throw new Error("Actualiza la ficha y verifica el WhatsApp del cliente.");
@@ -41,8 +42,9 @@ export async function manageInvitation(input: InvitationAction): Promise<InviteS
       .gt("expires_at", new Date().toISOString())
       .maybeSingle();
     if (r.error) throw new Error("No se pudo consultar la invitación.");
-    return { ...empty, expiresAt: r.data?.expires_at || "" };
+    return { ...empty, paused, expiresAt: r.data?.expires_at || "" };
   }
+  if (paused) return {...empty,paused:true};
   const token = randomBytes(32).toString("hex");
   const r = await db.rpc("ma2_issue_customer_invite", {
     p_client: client.id,
@@ -57,10 +59,9 @@ export async function manageInvitation(input: InvitationAction): Promise<InviteS
 type Result = "invalid" | "occupied" | "sent";
 export async function redeemInvitation(input: ActivationForm): Promise<Result> {
   setResponseHeader("Cache-Control", "private, no-store");
-  if(process.env.MA2_INVITATIONS!=="enabled")return "invalid";
+  if(!CUSTOMER_INVITATIONS_PERMITTED || process.env.MA2_INVITATIONS!=="enabled")return "invalid";
   const key = await digest(input.token);
   await customerThrottle("customer-activation", key, 6);
-  if (!validWhatsApp(input.whatsapp)) return "invalid";
   if (!eligibleIdentityEmail(input.email, mainAdminEmail())) return "occupied";
   const db = opsDB();
   const invitation = await db
@@ -76,14 +77,20 @@ export async function redeemInvitation(input: ActivationForm): Promise<Result> {
   if (
     !client ||
     client.version !== invitation.data.client_version ||
-    inviteDestination(client) !== phoneNumber(input.whatsapp)
+    !inviteDestination(client)
   )
     return "invalid";
   await customerThrottle("customer-recovery",input.email,3);
-  const existing=await db.from("ma2_customer_accounts").select("id")
-    .is("business_id",null).eq("email",input.email).maybeSingle();
-  if(existing.error||existing.data)return "occupied";
+  // The bearer link identifies the existing contact; the customer chooses the email.
+  // Refuse already-claimed contacts/addresses before requesting a provider email.
+  // The confirmation RPC independently enforces both unique keys under lock.
+  const [existingContact, existingEmail] = await Promise.all([
+    db.from("ma2_customer_accounts").select("id").eq("client_id",client.id).maybeSingle(),
+    db.from("ma2_customer_accounts").select("id").is("business_id",null).eq("email",input.email).maybeSingle(),
+  ]);
+  if(existingContact.error||existingContact.data||existingEmail.error||existingEmail.data)return "occupied";
   const requestId=crypto.randomUUID();
+  const proof = await sealInvitation(requestId, input.email, input.password);
   const pending=await db.from("ma2_activation_requests").upsert({
     client_id:client.id,token_hash:key,request_id:requestId,email:input.email,
     expires_at:new Date(Date.now()+900000).toISOString()
@@ -93,5 +100,38 @@ export async function redeemInvitation(input: ActivationForm): Promise<Result> {
     shouldCreateUser:true,emailRedirectTo:CUSTOMER_IDENTITY_CALLBACK+"?confirmar="+requestId
   }});
   if(sent.error)throw Error("No se pudo solicitar la verificación");
+  setCookie(proofCookie, proof, proofOptions);
   return "sent";
+}
+
+
+// A verified mailbox is bound only to the request created by the bearer-link
+// exchange. Never find a customer by the chosen email or link a different record.
+export async function confirmInvitation(data:{accessToken:string;requestId:string;password?:string}) {
+  setResponseHeader("Cache-Control", "private, no-store");
+  if(!CUSTOMER_INVITATIONS_PERMITTED || process.env.MA2_INVITATIONS!=="enabled")throw Error("Activaciones pausadas");
+  const identity=await (await import("./identity.server")).verifiedCustomerIdentity(data.accessToken,"otp");
+  const db=opsDB();
+  const pending=await db.from("ma2_activation_requests").select("client_id,email")
+    .eq("request_id",data.requestId).eq("email",identity.email).gt("expires_at",new Date().toISOString()).maybeSingle();
+  if(pending.error || !pending.data || pending.data.email!==identity.email)
+    throw Error("Este enlace venció o no coincide. Solicita otro desde tu invitación.");
+  const client=await readRecord(pending.data.client_id).catch(()=>null);
+  if(!client || !inviteDestination(client))
+    throw Error("Este enlace venció o no coincide. Solicita otro desde tu invitación.");
+  const proof=await readInvitation(getCookie(proofCookie)||"",data.requestId,identity.email);
+  // In a different browser, the verified mailbox owner must supply the credential.
+  if(!proof && !data.password)return {status:"password" as const};
+  await customerThrottle("customer-activation-confirm",identity.email,5);
+  const p=await import("./password.server");
+  const salt=proof?.salt ?? p.customerSalt();
+  const hash=proof?.hash ?? await p.customerHash(data.password!,salt);
+  // The RPC atomically checks invitation digest, correct current contact version,
+  // expiry, unique contact/email, and OTP session, then consumes the invitation.
+  const activation=await db.rpc("ma2_confirm_activation",{
+    p_request:data.requestId,p_email:identity.email,p_session:identity.sessionId,p_hash:hash,p_salt:salt
+  });
+  if(activation.error||!activation.data)throw Error("Este enlace venció o no coincide. Solicita otro desde tu invitación.");
+  if(proof)deleteCookie(proofCookie,{path:"/",secure:true,httpOnly:true,sameSite:"lax"});
+  return {status:"done" as const};
 }

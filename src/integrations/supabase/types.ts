@@ -8,12 +8,6 @@ export type Database = {
   };
   public: {
     Tables: {
-      ma2_planner: {
-        Row: {id:string;due:string;done:boolean;created_at:string;payload_cipher:string;series_id:string|null;reminder:string|null;notified_at:string|null};
-        Insert: {id:string;due:string;done?:boolean;created_at?:string;payload_cipher:string;series_id?:string|null;reminder?:string|null;notified_at?:string|null};
-        Update: {done?:boolean;notified_at?:string|null};
-        Relationships: [];
-      };
       admin_sessions: {
         Row: {
           actor_name: string;
@@ -1124,7 +1118,6 @@ export type Database = {
       };
       notification_log: {
         Row: {
-          recovery_revision: string | null
           attempt: number;
           channel: string;
           created_at: string;
@@ -1135,7 +1128,6 @@ export type Database = {
           status: string;
         };
         Insert: {
-          recovery_revision?: string | null
           attempt?: number;
           channel?: string;
           created_at?: string;
@@ -1146,7 +1138,6 @@ export type Database = {
           status?: string;
         };
         Update: {
-          recovery_revision?: string | null
           attempt?: number;
           channel?: string;
           created_at?: string;
@@ -1738,8 +1729,6 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
-      ma2_claim_reminders: {Args: Record<never, never>; Returns: {claim:string;qty:number}[]};
-      ma2_finish_reminders: {Args:{p_claim:string;p_accepted:boolean}; Returns:number};
       ma2_stock_convert_profiles: {
         Args: { p_id: string; p_business: string | null; p_count: number };
         Returns: number;

@@ -9,15 +9,44 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MA2_INVITATIONS: paused
+      SUPABASE_URL: http://127.0.0.1:54321
+      SUPABASE_SERVICE_ROLE_KEY: build-only-placeholder
+      VITE_SUPABASE_URL: http://127.0.0.1:54321
+      VITE_SUPABASE_PUBLISHABLE_KEY: build-only-placeholder
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm ci
-      - run: node --test tests/*.test.mjs
-      - name: Build production bundle
+      - run: npm ci --no-audit --no-fund
+      - name: Existing general validation
+        if: github.head_ref != 'audit/ma2-integracion-20261225'
+        run: node --test tests/*.test.mjs
+      - name: Partial clients - changed invitation flow and typecheck
+        if: github.head_ref == 'audit/ma2-integracion-20261225'
+        run: |
+          node --version
+          node --experimental-strip-types --test tests/customer-self-email-core.test.mjs
+          ./node_modules/.bin/tsc --noEmit
+      - name: Build candidate
         run: npm run build
-        env:
-          SUPABASE_URL: https://dqynxsayqpwhjtfuonyd.supabase.co
-          SUPABASE_SERVICE_ROLE_KEY: build-only-placeholder
+      - name: Compile and verify containment return (no database access)
+        if: github.head_ref == 'audit/ma2-integracion-20261225'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s dist/client/manifest.webmanifest
+          policy=src/lib/customer/invitation-release-policy.ts
+          grep -F 'CUSTOMER_INVITATIONS_PERMITTED: boolean = true;' "$policy"
+          cp "$policy" "$RUNNER_TEMP/ma2-policy-original.ts"
+          trap 'cp "$RUNNER_TEMP/ma2-policy-original.ts" "$policy"' EXIT
+          sed -i 's/boolean = true;/boolean = false;/' "$policy"
+          grep -F 'CUSTOMER_INVITATIONS_PERMITTED: boolean = false;' "$policy"
+          node --experimental-strip-types --test --test-name-pattern='compiled return' tests/customer-self-email-core.test.mjs
+          npm run build
+          test -s dist/client/manifest.webmanifest

@@ -39,6 +39,7 @@ export const customerSignUp = createServerFn({ method: "POST" })
     await c.customerThrottle("signup", store.slug + ":" + data.email, 5);
     if(!store.id&&data.email===(await import("./main-admin.server")).mainAdminEmail())throw new Error("No se pudo crear la cuenta. Si ya tienes acceso, inicia sesión.");
     if(!store.id&&((await import("./identity-policy")).isCyberdocLogin(data.email)||(await import("./identity-policy")).isGeneratedAccessEmail(data.email)))throw new Error("Este correo está reservado para accesos administrados.");
+    if(!store.id)await (await import("./registration-guard.server")).requireNewMainContact(data.email,data.whatsapp);
     const p = await import("./password.server"),
       salt = p.customerSalt();
     const payload = await (
@@ -124,44 +125,49 @@ export const customerSignOut = createServerFn({ method: "POST" })
   });
 async function readCustomerDashboard(ctx: Awaited<ReturnType<typeof import("./customer.server").customerContext>>) {
   const [c, s] = await Promise.all([server(), ops()]);
-  const ordersQuery = s.opsDB().from("ma2_customer_orders")
+  const {allPages,ownHistoricalServices}=await import("./own-history.server");
+  const ordersQuery = () => s.opsDB().from("ma2_customer_orders")
     .select("id,title,amount_cents,expires_on,created_at")
     .eq("client_id", ctx.client.id)
-    .order("created_at", { ascending: false })
-    .limit(100);
-  const scopedOrders = ctx.shop.id
-    ? ordersQuery.eq("business_id", ctx.shop.id)
-    : ordersQuery.is("business_id", null);
+    .order("created_at", { ascending: false }).order("id");
+  const scopedOrders = () => ctx.shop.id
+    ? ordersQuery().eq("business_id", ctx.shop.id)
+    : ordersQuery().is("business_id", null);
   const [entries, orders, records, reportSettings] = await Promise.all([
     s.walletEntries(ctx.client.id),
-    scopedOrders,
+    allPages<{id:string;title:string;amount_cents:number;expires_on:string|null;created_at:string}>(offset=>scopedOrders().range(offset,offset+499)),
     c.customerRecords(ctx.client.id, !ctx.shop.id),
     ctx.shop.id ? null : import("@/lib/reports/settings.server").then((settings) => settings.loadReportSettings()).catch(() => null),
   ]);
-  if (orders.error) throw new Error("No se pudieron cargar tus compras");
-  const webRequestIds = ctx.shop.id ? [] : entries.filter(entry=>entry.kind==="purchase" && entry.note.startsWith("Pedido web por encargo · ")).slice(0,100).map(entry=>entry.request_id);
+
+  const webRequestIds = ctx.shop.id ? [] : entries.filter(entry=>entry.kind==="purchase" && entry.note.startsWith("Pedido web por encargo · ")).map(entry=>entry.request_id);
   const webOrders = [];
-  if (webRequestIds.length) {
+  for(let at=0;at<webRequestIds.length;at+=100) {
+    const batch=webRequestIds.slice(at,at+100);
     const db = s.opsDB();
     const [requests, fulfillment] = await Promise.all([
-      db.from("orders").select("id, service_name, total, status").eq("catalog_id","store-ma2").in("id",webRequestIds).order("created_at",{ascending:false}),
-      db.from("cyberdocs_orders").select("notification_order_id,status").eq("source_key","web_catalog").in("notification_order_id",webRequestIds),
+      db.from("orders").select("id, service_name, total, status, created_at").eq("catalog_id","store-ma2").in("id",batch).order("created_at",{ascending:false}),
+      db.from("cyberdocs_orders").select("notification_order_id,status,delivered_on,expires_on").eq("source_key","web_catalog").in("notification_order_id",batch),
     ]);
     if (requests.error || fulfillment.error) throw new Error("No se pudieron cargar tus pedidos por encargo");
-    const status = new Map((fulfillment.data || []).map((r:{notification_order_id:string;status:string})=>[r.notification_order_id,r.status]));
-    webOrders.push(...(requests.data || []).map((r:{id:string;service_name:string;total:number;status:string})=>({id:String(r.id),title:String(r.service_name),total:Number(r.total),status:String(status.get(r.id) || (r.status==="atendido"?"completed":"new"))})));
+    const fulfillmentById = new Map<string,{notification_order_id:string;status:string;delivered_on:string|null;expires_on:string|null}>((fulfillment.data || []).map((r:{notification_order_id:string;status:string;delivered_on:string|null;expires_on:string|null})=>[r.notification_order_id,r] as const));
+    webOrders.push(...(requests.data || []).map((r:{id:string;service_name:string;total:number;status:string;created_at:string})=>{const f=fulfillmentById.get(r.id);return {id:String(r.id),title:String(r.service_name),total:Number(r.total),status:String(f?.status || (r.status==="atendido"?"completed":"new")),createdAt:r.created_at,deliveredOn:f?.delivered_on||null,expiresOn:f?.expires_on||null};}));
   }
   const reportableServices = ctx.shop.id ? [] : await (
     await import("@/lib/reports/assigned-services.server")
   ).mainAssignedReportServices(ctx.client.id, records, entries).catch(() => []);
   const comboUnits = ctx.shop.id || !records.some(record => record.data.comboStockIds) ? [] : await (await import("./combo-access.server")).assignedComboUnits(ctx.client.id, records);
-  const paidIds = new Set((orders.data || []).map((order: { id: string }) => order.id));
+  const paidIds = new Set(orders.map(order => order.id));
   const comboPurchases = comboUnits.filter(unit => !paidIds.has(unit.row.related_order_id)).map(({ row, gift, combo }) => ({
     id: String(row.id), title: String(row.platform) + " · " + String(row.account_type), gift, combo,
     expiresOn: String(row.expires_on), deliveredOn: String(row.delivered_on),
   }));
+  const history=await ownHistoricalServices(ctx.client.id,ctx.shop.id,records, new Set([...paidIds,...webOrders.map(o=>o.id),...records.filter(r=>r.data.comboStockIds).map(r=>r.id)]),[...paidIds]);
+  const historicReceiptIds=new Set(history.priorDeliveries.map(r=>r.orderId));
+  const activeReceiptIds=new Set(history.priorDeliveries.filter(r=>r.status==="Entregada"&&reportableServices.some(service=>service.id===r.id)).map(r=>r.orderId));
   const now = Date.now();
   return {
+    ...history,
     comboPurchases,
     shop: ctx.shop,
     reportSettings,
@@ -172,12 +178,12 @@ async function readCustomerDashboard(ctx: Awaited<ReturnType<typeof import("./cu
     priceTier: !ctx.shop.id && ctx.account.price_tier === "reseller" ? "reseller" as const : "retail" as const,
     mustChange: Boolean(ctx.account.must_change),
     ...s.totals(entries),
-    entries: entries.slice(0, 100).map(({ id, amount_cents, kind, created_at }) => ({
+    entries: entries.map(({ id, amount_cents, kind, created_at }) => ({
       id, amount_cents, kind, created_at,
       note: ({ purchase: "Compra", recharge: "Recarga", credit: "Crédito", repayment: "Abono", payment: "Pago", refund: "Reembolso" } as Record<string, string>)[kind] || "Movimiento de saldo",
     })),
     webOrders,
-    orders: orders.data as {
+    orders: orders as {
       id: string;
       title: string;
       amount_cents: number;
@@ -200,8 +206,8 @@ async function readCustomerDashboard(ctx: Awaited<ReturnType<typeof import("./cu
         title: r.title,
         status: r.status,
         message: r.data.message || "",
-        reply: r.data.reply || "",
-        deliveryUrl: r.data.deliveryUrl || "",
+        reply: historicReceiptIds.has(r.id)&&!activeReceiptIds.has(r.id)?"":r.data.reply || "",
+        deliveryUrl: historicReceiptIds.has(r.id)&&!activeReceiptIds.has(r.id)?"":r.data.deliveryUrl || "",
         isCombo: Boolean(r.data.comboStockIds),
         orderId: r.data.orderId || "",
         purchaseTitle: r.data.purchaseTitle || "",
@@ -623,7 +629,7 @@ export const customerRechargeLoad = createServerFn({ method: "POST" })
           : null,
         requests: [] as import("@/lib/recharges/settings").RechargeRequest[],
       };
-    const cfg = await (await import("@/lib/recharges/mail.server")).readConfig("portal"),
+    const cfg = await (await import("@/lib/recharges/mail.server")).readConfig(),
       { paymentDetails } = await import("@/lib/recharges/settings");
     const r = await s
       .opsDB()

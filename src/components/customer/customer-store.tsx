@@ -69,7 +69,7 @@ import { pricingKey } from "@/lib/customer/pricing";
 import { groupProducts } from "@/lib/customer/group-products";
 import { money, phoneNumber, STATUS, validWhatsApp } from "@/lib/workspace/model";
 import {customerIdentityOptions,customerRequestRecovery} from "@/lib/customer/identity.functions";
-import {isCyberdocLogin} from "@/lib/customer/identity-policy";
+import {isManagedAccessEmail} from "@/lib/customer/identity-policy";
 import {
   customerBootstrap,
   customerSignUp,
@@ -507,8 +507,8 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                 Olvidé mi contraseña
               </Button>
             )}
-            {!shop.id&&mode==="login"&&!isCyberdocLogin(email)&&identityOptions.google&&<Button type="button" variant="outline" className="w-full" disabled={busy} onClick={()=>void action(async()=>{await (await import("@/lib/customer/identity-client")).startCustomerGoogle();})}>Continuar con Google</Button>}
-            {!shop.id&&isCyberdocLogin(email)&&<p className="text-xs text-muted-foreground">Acceso Cyberdoc. Conserva tu correo y contraseña; no está habilitada la recuperación automática.</p>}
+            {!shop.id&&mode==="login"&&!isManagedAccessEmail(email)&&identityOptions.google&&<Button type="button" variant="outline" className="w-full" disabled={busy} onClick={()=>void action(async()=>{await (await import("@/lib/customer/identity-client")).startCustomerGoogle();})}>Continuar con Google</Button>}
+            {!shop.id&&isManagedAccessEmail(email)&&<p className="text-xs text-muted-foreground">Acceso administrado por MA². Conserva tu correo y contraseña; para recuperar el acceso, contacta a soporte.</p>}
             {support && <a
               className="block text-sm text-primary underline"
               href={support}
@@ -581,7 +581,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                   <article className="violet">
                     <Package />
                     <span>Compras</span>
-                    <strong>{data.orders.length + data.webOrders.length}</strong>
+                    <strong>{data.orders.length + data.webOrders.length + data.priorDeliveries.length + data.comboPurchases.length}</strong>
                     <button onClick={() => setTab("compras")}>Ver mis entregas →</button>
                   </article>
                 </div>
@@ -673,6 +673,13 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
             ) : null}
             {tab === "compras" ? (
               <div className="space-y-3">
+                {data.priorDeliveries.map(service=>{const receipt=data.records.find(r=>r.id===service.orderId&&r.module==="requests"&&r.status==="completed");const active=service.status==="Entregada"&&data.reportableServices.some(r=>r.id===service.id);return <article key={"prior:"+service.id} className="seller-card space-y-2">
+                  <div className="flex justify-between gap-2"><h3 className="font-bold">{service.title}</h3>{service.amount!==null&&<strong>{money(service.amount)}</strong>}</div>
+                  <p className="text-sm text-muted-foreground">{service.status}</p>
+                  <DeliveryDates deliveredOn={service.deliveredOn} expiresOn={service.expiresOn}/>
+                  {active&&<div className="flex gap-2 flex-wrap">{receipt?.deliveryUrl&&<Button size="sm" asChild><a href={receipt.deliveryUrl} target="_blank" rel="noopener noreferrer">Abrir entrega</a></Button>}{receipt?.reply&&<Button size="sm" variant="outline" onClick={()=>void copyText(receipt.reply)}>Copiar entrega</Button>}<Button size="sm" variant="outline" onClick={()=>{setReportKind("reports");setReportOrder(service.id);setReportTitle(("Falla en "+service.title).slice(0,160));setTab("reportes");}}>Solicitar garantía</Button></div>}
+                </article>;})}
+                {data.replacements.map(r=><article key={"replacement:"+r.report_id} className="seller-card"><h3 className="font-bold">Reposición · {data.orders.find(o=>o.id===r.purchase_id)?.title||"Compra"}</h3><p className="text-sm">Cambio de cuenta sin cobro · {new Date(r.created_at).toLocaleDateString("es-MX")}</p></article>)}
                 {data.comboPurchases.map(service => <article key={service.id} className="seller-card grid gap-2">
                   <h3 className="font-bold">{service.title}{service.gift ? " 🎁" : ""}</h3>
                   <p className="text-sm text-muted-foreground">{service.combo}{service.gift ? " · Obsequio" : ""}</p>
@@ -699,7 +706,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                       </div>
                       <strong className="shrink-0">{money(order.total)}</strong>
                     </div>
-                    {order.status === "completed" && <div className="grid gap-2 sm:flex">
+                    <DeliveryDates deliveredOn={order.deliveredOn} expiresOn={order.expiresOn}/>{order.status === "completed" && <div className="grid gap-2 sm:flex">
                       <Button size="sm" disabled={busy} onClick={() => void action(async () => {
                         setShowPassword(false);
                         setDelivery(await customerWebDelivery({ data: { slug, orderId: order.id } }));
@@ -713,7 +720,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                       }}>Reportar falla</Button>
                     </div>}
                   </article>
-                ))}{data.records.filter(r=>r.module==="requests"&&r.status==="completed"&&!r.isCombo).map(r=><article key={r.id} className="seller-card space-y-2"><h3 className="font-bold">{r.title}</h3><p className="text-sm text-muted-foreground">Entrega registrada</p>{r.deliveryUrl&&<Button asChild size="sm"><a href={r.deliveryUrl} target="_blank" rel="noopener noreferrer">Abrir documento</a></Button>}{r.reply&&<Button variant="outline" size="sm" onClick={()=>void copyText(r.reply)}>Copiar datos de entrega</Button>}</article>)}
+                ))}{data.records.filter(r=>r.module==="requests"&&r.status==="completed"&&!r.isCombo&&!data.priorDeliveries.some(s=>s.orderId===r.id)).map(r=><article key={r.id} className="seller-card space-y-2"><h3 className="font-bold">{r.title}</h3><p className="text-sm text-muted-foreground">Entrega registrada</p>{r.deliveryUrl&&<Button asChild size="sm"><a href={r.deliveryUrl} target="_blank" rel="noopener noreferrer">Abrir documento</a></Button>}{r.reply&&<Button variant="outline" size="sm" onClick={()=>void copyText(r.reply)}>Copiar datos de entrega</Button>}</article>)}
                 {data.records
                   .filter((r) => ["documents", "codes"].includes(r.module))
                   .map((r) => (
@@ -785,7 +792,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                       </div>
                     </article>
                   ))
-                ) : data.webOrders.length || data.comboPurchases.length ? null : (
+                ) : data.webOrders.length || data.comboPurchases.length || data.priorDeliveries.length ? null : (
                   <p className="seller-card text-muted-foreground">
                     Tus compras y entregas aparecerán aquí.
                   </p>
@@ -1151,8 +1158,8 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
             <form className="space-y-4" onSubmit={async (event) => {
               event.preventDefault();
               if (recoveryBusy) return;
-              if (isCyberdocLogin(recoveryEmail)) {
-                setRecoveryError("Para una cuenta de Cyberdoc, contacta a soporte para recuperar el acceso.");
+              if (isManagedAccessEmail(recoveryEmail)) {
+                setRecoveryError("Este acceso lo administra MA². Contacta a soporte para recuperar tu acceso sin crear otra cuenta.");
                 return;
               }
               setRecoveryBusy(true);

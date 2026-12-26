@@ -22,7 +22,7 @@ const activation = z.object({
     .email()
     .max(254)
     .transform((value) => value.toLowerCase()),
-  whatsapp: z.string().trim().max(25),
+  password: z.string().min(10).max(128).refine(v => /[a-záéíóúñ]/i.test(v) && /[0-9]/.test(v)),
 });
 export type ActivationForm = z.infer<typeof activation>;
 export const activateCustomerInvitation = createServerFn({ method: "POST" })

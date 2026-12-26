@@ -1,4 +1,3 @@
-import { commercialPilotsPaused } from "@/lib/menus/pilot";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
@@ -97,7 +96,6 @@ export const directoryRequestMenuExtra = createServerFn({ method: "POST" })
 export const directoryRequestPilot = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ lookupCode: z.string().min(5), serviceId: z.string().min(1), spaceType: z.enum(["catalog","menu","directory"]) }).parse(d))
   .handler(async ({ data }) => {
-    if(commercialPilotsPaused) throw new Error("Las pruebas comerciales están suspendidas.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const lookup = data.lookupCode.trim().toUpperCase();
     const { data: row, error } = await supabaseAdmin.from("directory_menu_requests").select("id,directory_status,directory_service_id,business_name").eq("lookup_code", lookup).maybeSingle();
@@ -113,7 +111,6 @@ export const directoryRequestPilot = createServerFn({ method: "POST" })
 export const directoryAdminStartPilot = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ code: adminCode, id: z.string().uuid(), endsOn: z.string().min(10).max(10) }).parse(d))
   .handler(async ({ data }) => {
-    if(commercialPilotsPaused) throw new Error("Las pruebas comerciales están suspendidas.");
     await gate(data.code);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: req, error } = await supabaseAdmin.from("directory_menu_requests").select("*").eq("id", data.id).maybeSingle();

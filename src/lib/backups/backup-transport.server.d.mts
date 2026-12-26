@@ -17,5 +17,5 @@ export function sendBackup(
 export function requestBackupReceiver(
   url: string,
   body: unknown,
-  options: { request?: typeof fetch; signal: AbortSignal; redirectSignal?: AbortSignal },
+  options: { request?: typeof fetch; signal: AbortSignal; redirectSignal?: AbortSignal | (() => AbortSignal) },
 ): Promise<Response>;

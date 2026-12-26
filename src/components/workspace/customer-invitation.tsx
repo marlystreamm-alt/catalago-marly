@@ -61,9 +61,9 @@ export function CustomerInvitation({ client, disabled }: { client: OpsRecord; di
       </p>
     );
 
-  if(paused)return <p>Invitaciones pausadas</p>;
+
   const run = async (action: "issue" | "revoke") => {
-    if (busy || disabled) return;
+    if (busy || disabled || (action === "issue" && paused)) return;
     setBusy(true);
     setError("");
     setMessage("");
@@ -105,10 +105,11 @@ export function CustomerInvitation({ client, disabled }: { client: OpsRecord; di
       <div>
         <h3 className="font-semibold text-sm">Registro con su propio correo</h3>
         <p className="text-sm text-muted-foreground mt-1">
-          Conserva su saldo y las compras de esta ficha. Verifica el WhatsApp{" "}
-          <b className="break-all">+{phone}</b> antes de enviar.
+          El cliente elige y verifica su propio correo. Conserva su saldo y las compras de esta ficha. Envía el enlace únicamente al WhatsApp del titular{" "}
+          <b className="break-all">+{phone}</b>. No lo reenvíes: da acceso a esta ficha después de verificar el correo.
         </p>
       </div>
+      {paused && <p role="status">Invitaciones pausadas. Los accesos existentes se conservan.</p>}
       {expires ? (
         <p className="text-sm" role="status">
           Invitación pendiente hasta el{" "}
@@ -123,7 +124,7 @@ export function CustomerInvitation({ client, disabled }: { client: OpsRecord; di
       <Button
         className="w-full min-h-11 h-auto whitespace-normal"
         type="button"
-        disabled={busy || disabled}
+        disabled={busy || disabled || paused}
         onClick={() =>
           link
             ? window.location.assign(credentialsWhatsAppUrl(phone, invitationText(link)))

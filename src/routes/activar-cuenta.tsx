@@ -1,12 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { CheckCircle, LockKeyhole, MessageCircle } from "lucide-react";
+import { CheckCircle, LockKeyhole } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { activateCustomerInvitation } from "@/lib/customer/invitation.functions";
 import { activationPath, invitationToken } from "@/lib/customer/invitation";
 import { mainStoreLink } from "@/lib/catalog/links";
-import { validWhatsApp } from "@/lib/workspace/model";
 
 export const Route = createFileRoute("/activar-cuenta")({
   ssr: false,
@@ -25,7 +24,7 @@ function ActivateCustomer() {
   const [token, setToken] = useState("");
   const [screen, setScreen] = useState<"loading" | "form" | "missing" | "login">("loading");
   const [email, setEmail] = useState("");
-  const [whatsapp, setWhatsApp] = useState("");
+  const [password, setPassword] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -49,18 +48,18 @@ function ActivateCustomer() {
     event.preventDefault();
     if (!token || pending) return;
     setError("");
-    if (!validWhatsApp(whatsapp)) {
-      setError("Escribe tu WhatsApp con lada.");
+    if (!/[a-záéíóúñ]/i.test(password) || !/[0-9]/.test(password)) {
+      setError("Incluye letras y números en tu contraseña.");
       return;
     }
     setPending(true);
     try {
       const status = await activateCustomerInvitation({
-        data: { token, email: email.trim(), whatsapp: whatsapp.trim() },
+        data: { token, email: email.trim(), password },
       });
       if (status === "invalid") {
         setError(
-          "Revisa el WhatsApp de tu invitación. Si el enlace venció, se canceló o ya fue usado, inicia sesión o solicita uno nuevo.",
+          "La invitación no está disponible. Inicia sesión o solicita un enlace nuevo.",
         );
         return;
       }
@@ -72,7 +71,7 @@ function ActivateCustomer() {
       }
       setToken("");
       setEmail("");
-      setWhatsApp("");
+      setPassword("");
       setScreen("login");
     } catch {
       setError(
@@ -100,23 +99,13 @@ function ActivateCustomer() {
                 </p>
               </div>
               <form className="space-y-4" onSubmit={activate}>
-                <label className="seller-field">
-                  <span className="inline-flex items-center gap-2">
-                    <MessageCircle className="size-4" />
-                    WhatsApp donde recibiste el enlace
-                  </span>
-                  <Input
-                    required
-                    autoComplete="tel"
-                    placeholder="Número con lada"
-                    type="tel"
-                    maxLength={25}
-                    value={whatsapp}
-                    onChange={(e) => setWhatsApp(e.target.value)}
-                  />
-                </label>
                 <label className="seller-field">Correo personal
                   <Input type="email" autoComplete="email" required value={email} onChange={e=>setEmail(e.target.value)}/>
+                </label>
+                <label className="seller-field">Contraseña
+                  <Input type="password" autoComplete="new-password" required minLength={10} maxLength={128}
+                    value={password} onChange={e=>setPassword(e.target.value)}/>
+                  <span className="text-sm">Usa al menos 10 caracteres con letras y números.</span>
                 </label>
                 {error && (
                   <p role="alert" className="text-sm text-destructive">
@@ -134,7 +123,7 @@ function ActivateCustomer() {
               <CheckCircle className="size-7 text-primary" />
               <h1 className="font-bold text-xl">Revisa tu correo</h1>
               <p>
-                Abre el último enlace en los próximos 15 minutos y elige tu contraseña. Si no llega, vuelve a abrir la invitación.
+                Abre el último enlace en este navegador en los próximos 15 minutos para activar tu cuenta. Si no llega, vuelve a abrir la invitación.
               </p>
             </>
           ) : (
@@ -149,7 +138,7 @@ function ActivateCustomer() {
           {screen !== "loading" && (
             <a
               className="text-primary block py-2 text-sm text-center font-semibold"
-              href={mainStoreLink()}
+              href={mainStoreLink("cuenta")}
             >
               {screen === "form" ? "Ya tengo cuenta · Iniciar sesión" : "Iniciar sesión"}
             </a>
