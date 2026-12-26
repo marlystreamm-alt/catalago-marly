@@ -243,3 +243,21 @@ export const stockAdminMarkProviderSupport = createServerFn({ method: "POST" })
     await adminGate(data.code);
     return (await import("./stock.server")).markProviderSupport(data.id, data.version);
   });
+
+export const stockAdminCancelAssignment=createServerFn({method:"POST"})
+  .validator((d:unknown)=>z.object({code,id:z.string().uuid(),version:z.string().min(1).max(100)}).parse(d))
+  .handler(async({data})=>{
+    await adminGate(data.code);
+    const {opsDB}=await import("@/lib/workspace/operations.server");
+    const db=opsDB();
+    const {data:item,error}=await db.from("stock_items").select("protected_delivery_id")
+      .eq("id",data.id).is("business_id",null).eq("updated_at",data.version).single();
+    if(error||!item) throw Error("Actualiza el inventario.");
+    const doc=item.protected_delivery_id;
+    const previous=doc ? await (await import("@/lib/deliveries/deliveries.server")).getDeliveryRow(doc) : null;
+    const encrypted=doc ? await (await import("./stock.server")).stockRevocationPayload(doc,"Asignación cancelada",previous) : null;
+    const result=await db.rpc("ma2_cancel_assignment",{p_id:data.id,p_version:data.version,
+      p_document:encrypted,p_previous:previous?.detail??null});
+    if(result.error||result.data!=="available")throw Error("Revisa la vigencia, los accesos compartidos y el estado de la asignación.");
+    return true;
+  });

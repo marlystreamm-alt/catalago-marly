@@ -267,7 +267,7 @@ async function sendMorningStockNotice(settings: NotifySettings) {
   const rows = [];
   for (let from = 0; ; from += batchSize) {
     const result = await db.from("stock_items")
-      .select("id,platform,status,parent_stock_id,expires_on,delivered_on,cost,sale_price")
+      .select("id,platform,status,parent_stock_id,expires_on,delivered_on,cost,sale_price,renewal_status")
       .is("business_id", null).order("id").range(from, from + batchSize - 1);
     if (result.error) throw result.error;
     rows.push(...result.data);
@@ -312,7 +312,7 @@ async function createStockReviewAlert(settings: NotifySettings) {
   const {data,error}=await opsDB().from("stock_items").select("platform,stock_kind")
     .is("business_id",null).or(`expires_on.lte.${today},status.eq.expired`)
     .in("status",["available","assigned","expiring","expired"])
-    .neq("account_type","split_parent").not("renewal_status","in",'("Sin suscripción","Baja anticipada")');
+    .neq("account_type","split_parent").not("renewal_status","in",'("Sin suscripción","Baja anticipada","No renovó","No renovó · Validar cuenta","Pendiente de recuperación")');
   if(error) throw error;
   for(const row of data||[]){
     const label=String(row.platform).trim();
@@ -367,6 +367,7 @@ async function createCyberDocsRenewalAlerts(settings: NotifySettings) {
       "id,cyberdocs_order_id,client_name,service_name,expires_on,renewal_warning_days,renewal_alerted_for",
     )
     .eq("status", "completed")
+    .or('renewal_status.is.null,renewal_status.not.in.("No renovó","Sin suscripción","Baja anticipada","No renovó · Validar cuenta")')
     .not("expires_on", "is", null)
     .gte("expires_on", today)
     .lte("expires_on", horizonDate)

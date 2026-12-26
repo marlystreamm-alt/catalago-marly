@@ -90,3 +90,10 @@ test('stock minimum defaults to two units when no per-store setting exists',()=>
  assert.equal(s.minimumPerPlatform,2);
  assert.equal(suggestedPurchaseQuantity(1,s.minimumPerPlatform),1);
 });
+
+test('closures preserve revenue, pending validation stays out of expiry, renewed remains sold',()=>{
+ const values=['No renovó','Sin suscripción','Baja anticipada','No renovó · Validar cuenta','Renovado'];
+ const rows=values.map((renewal_status,i)=>row(String(i),{renewal_status,status:i===4?'assigned':'expired',expires_on:i===4?'2027-01-18':'2026-12-18',sale_price:30,delivered_on:'2026-12-01'}));
+ const x=stockDashboardSummary([...rows,row('fresh')],'2026-12-25');
+ assert.deepEqual([x.expired,x.available,x.sold,x.sales,x.revenue],[0,1,1,5,150]);
+});

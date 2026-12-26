@@ -21,7 +21,7 @@ import { daysRemaining } from '@/lib/stock/traffic-light';
 import { ToolFrame } from '@/components/workspace/tool-frame';
 import { ClientPicker } from "@/components/workspace/client-picker";
 import { ProfileOccupancy } from "@/components/workspace/profile-occupancy";
-import { isStockClosure, profileSlot } from "@/lib/stock/profile-occupancy";
+import { pendingValidation, isStockClosure, profileSlot } from "@/lib/stock/profile-occupancy";
 import { StockPlatformMark } from "@/components/workspace/stock-platform-mark";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -366,13 +366,13 @@ export function StockManagerDialog({
   }, [open, load, admin, whatsappTemplate, initialEdit]);
 
   const daysUntil = (value: string | null) => daysRemaining(value,businessToday());
-  const availableIds=useMemo(()=>{const parents=new Set(items.map(x=>x.parentStockId));return new Set(items.filter(x=>x.status==="available"&&(!admin || (!isStockClosure(x.renewalStatus)&&x.renewalStatus!=="Pendiente de recuperación"&&!x.supportCaseId))&&x.accountType!=="split_parent"&&!parents.has(x.id)&&(!x.expiresOn||x.expiresOn>=businessToday())&&(Boolean(x.username&&x.password)||isMicrosoftInvitation(x))).map(x=>x.id));},[items,admin]);
+  const availableIds=useMemo(()=>{const parents=new Set(items.map(x=>x.parentStockId));return new Set(items.filter(x=>x.status==="available"&&!pendingValidation(x.renewalStatus)&&!isStockClosure(x.renewalStatus)&&(!admin || (!isStockClosure(x.renewalStatus)&&x.renewalStatus!=="Pendiente de recuperación"&&!x.supportCaseId))&&x.accountType!=="split_parent"&&!parents.has(x.id)&&(!x.expiresOn||x.expiresOn>=businessToday())&&(Boolean(x.username&&x.password)||isMicrosoftInvitation(x))).map(x=>x.id));},[items,admin]);
 
   // Converted parents use expired as a non-sellable sentinel, not a validity date.
   const parentIds = useMemo(() => new Set(items.map(x => x.parentStockId).filter(Boolean)), [items]);
   const isContainer = (x: StockItem) => parentIds.has(x.id) || x.accountType === "split_parent";
-  const isExpired = (x: StockItem) => (admin && isStockClosure(x.renewalStatus)) || (!isContainer(x) && x.status === "expired") || Boolean(x.expiresOn && x.expiresOn < businessToday());
-  const availableUnits=items.filter(x=>x.status==="available"&&!isContainer(x)&&!isExpired(x));
+  const isExpired = (x: StockItem) => !isContainer(x) && !pendingValidation(x.renewalStatus) && !isStockClosure(x.renewalStatus) && ( (!isContainer(x) && x.status === "expired") || Boolean(x.expiresOn && x.expiresOn < businessToday()));
+  const availableUnits=items.filter(x=>x.status==="available"&&!pendingValidation(x.renewalStatus)&&!isStockClosure(x.renewalStatus)&&!isContainer(x)&&!isExpired(x));
   const providers=Array.from(new Set(items.map(x=>x.provider?.trim()).filter(Boolean))).sort((a,b)=>a.localeCompare(b,"es"));
   const dataGapCounts = {
     profileName: items.filter(x=>x.stockKind==="profile"&&!x.profileName?.trim()).length,
@@ -381,21 +381,21 @@ export function StockManagerDialog({
     clientExpiry: items.filter(x=>!isContainer(x)&&(["assigned","expiring"].includes(x.status)||Boolean(x.clientName||x.deliveredOn))&&!x.expiresOn).length,
   };
   const duplicateCandidates = useMemo(() => admin ? items.filter(item => Boolean(duplicateComplete(items, item))) : [], [items, admin]);
-  const needsReview = (x: StockItem) => x.status === "review" && (!isExpired(x) || x.renewalStatus === "Pendiente de recuperación");
-  const soldItems = items.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x) && !isStockClosure(x.renewalStatus));
+  const needsReview = (x: StockItem) => !isContainer(x) && !isStockClosure(x.renewalStatus) && (pendingValidation(x.renewalStatus) || x.status === "review" && !isExpired(x));
+  const soldItems = items.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x) && !needsReview(x) && !isStockClosure(x.renewalStatus));
   const renewalItems = useMemo(
-    () => items.filter((x) => ["assigned", "expiring"].includes(x.status) && !isStockClosure(x.renewalStatus) && x.expiresOn && (daysUntil(x.expiresOn) ?? 999) <= 7),
+    () => items.filter((x) => !isContainer(x) && !isExpired(x) && !needsReview(x) && ["assigned", "expiring"].includes(x.status) && !isStockClosure(x.renewalStatus) && x.expiresOn && (daysUntil(x.expiresOn) ?? 999) <= 7),
     [items],
   );
   const expiredCount = items.filter(x => isExpired(x) && !isStockClosure(x.renewalStatus)).length;
 
   const tabItems = useMemo(() => {
-    let base = [...items];
-    if (stockTab === "available") base = base.filter((x) => compact&&!initialClient?x.status==="available"&&!isContainer(x)&&!isExpired(x)&&(availability==="all"||(availability==="ready"?availableIds.has(x.id):!availableIds.has(x.id))):admin?availableIds.has(x.id):x.status==="available");
-    if (stockTab === "sold") base = base.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x) && !isStockClosure(x.renewalStatus));
+    let base = items.filter(x=>!isStockClosure(x.renewalStatus));
+    if (stockTab === "available") base = base.filter((x) => compact&&!initialClient?x.status==="available"&&!pendingValidation(x.renewalStatus)&&!isStockClosure(x.renewalStatus)&&!isContainer(x)&&!isExpired(x)&&(availability==="all"||(availability==="ready"?availableIds.has(x.id):!availableIds.has(x.id))):admin?availableIds.has(x.id):availableUnits.includes(x));
+    if (stockTab === "sold") base = base.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x) && !needsReview(x) && !isStockClosure(x.renewalStatus));
     if (stockTab === "review") base = base.filter(needsReview);
     if (stockTab === "expiring")
-      base = base.filter((x) => (!admin || !isStockClosure(x.renewalStatus)) && ["assigned", "expiring"].includes(x.status) && x.expiresOn && (daysUntil(x.expiresOn) ?? 999) <= 7 && (daysUntil(x.expiresOn) ?? -1) >= 0);
+      base = base.filter((x) => !isContainer(x) && !needsReview(x) && ["assigned", "expiring"].includes(x.status) && x.expiresOn && (daysUntil(x.expiresOn) ?? 999) <= 7 && (daysUntil(x.expiresOn) ?? -1) >= 0);
     if (stockTab === "expired")
       base = base.filter(x => isExpired(x) && !isStockClosure(x.renewalStatus));
     const needle = q.trim().toLowerCase();
@@ -874,8 +874,8 @@ export function StockManagerDialog({
   };
 
   const countTab = (tab: StockTab) => {
-    if (tab === "all") return items.length;
-    if (tab === "available") return admin?availableIds.size:items.filter((x) => x.status === "available").length;
+    if (tab === "all") return items.filter(x=>!isStockClosure(x.renewalStatus)).length;
+    if (tab === "available") return admin?availableIds.size:availableUnits.length;
     if (tab === "sold") return soldItems.length;
     if (tab === "expiring") return renewalItems.filter((x) => (daysUntil(x.expiresOn) ?? -1) >= 0).length;
     if (tab === "review") return items.filter(needsReview).length;

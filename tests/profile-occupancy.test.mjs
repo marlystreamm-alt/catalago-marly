@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { isStockClosure, profileSlot } from "../src/lib/stock/profile-occupancy.ts";
 
 test("only a confirmed closure counts as a baja", () => {
-  for (const value of ["Sin suscripción", "  SIN SUSCRIPCION ", "Baja anticipada"]) {
+  for (const value of ["No renovó","Sin suscripción", "  SIN SUSCRIPCION ", "Baja anticipada"]) {
     assert.equal(isStockClosure(value), true);
   }
-  for (const value of ["Vencido", "No renovó", "Pendiente de recuperación", undefined]) {
+  for (const value of ["Vencido", "No renovó · Validar cuenta", "Pendiente de recuperación", undefined]) {
     assert.equal(isStockClosure(value), false);
   }
 });

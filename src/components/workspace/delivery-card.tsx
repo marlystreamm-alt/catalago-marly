@@ -135,7 +135,7 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
   credentials?: () => void;
   onMark?: () => void;
   validity?: { providerDate?: string; releaseBlocked?: string; busy: boolean;
-    renew?: () => void; release?: () => void; close?: () => void };
+    recover?: () => void; renew?: () => void; release?: () => void; close?: () => void };
   footer?: ReactNode;
   administration?: {
     copy?: () => void;
@@ -170,6 +170,7 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
           {(validity.release || validity.releaseBlocked) && <Button size="sm" className="delivery-release" disabled={validity.busy || !validity.release} onClick={validity.release}>Liberar</Button>}
           {validity.close && <Button size="sm" className="delivery-unsubscribe" disabled={validity.busy} onClick={validity.close}>Sin suscripción</Button>}
         </div>
+        {validity.recover && <Button size="sm" variant="outline" disabled={validity.busy} onClick={validity.recover}>Cancelar asignación y recuperar cuenta</Button>}
         {validity.releaseBlocked && <p className="text-xs text-muted-foreground">{validity.releaseBlocked}</p>}
       </>}
       {footer && <div className="delivery-report-action">{footer}</div>}

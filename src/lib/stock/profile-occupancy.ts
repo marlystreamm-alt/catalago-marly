@@ -7,8 +7,11 @@ export function isStockClosure(status?: string | null) {
   );
 }
 
+export const pendingValidation = (value?: string|null) =>
+  /^(no renov[oó]\s*·\s*validar cuenta|pendiente de recuperaci[oó]n)$/i.test(value?.trim() || "");
+
 export function profileSlot(unit: ProfileState, eligible: boolean): ProfileSlot {
-  if (unit.renewalStatus === "Pendiente de recuperación") return "recovery";
+  if (pendingValidation(unit.renewalStatus)) return "recovery";
   if (isStockClosure(unit.renewalStatus)) return "blocked";
   if (["assigned", "expiring"].includes(unit.status)) return "assigned";
   return eligible && unit.status === "available" && !unit.supportCaseId ? "available" : "blocked";

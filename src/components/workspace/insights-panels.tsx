@@ -1,4 +1,4 @@
-import { isStockClosure } from "@/lib/stock/profile-occupancy";
+import { pendingValidation, isStockClosure } from "@/lib/stock/profile-occupancy";
 import { stockCredentialsText } from "@/lib/stock/delivery-panel";
 import { ReportAccountButton } from "./support-panel";
 import { DeliveryCard } from "./delivery-card";
@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { InventoryFilterMenu } from "./inventory-filter-menu";
 import { Input } from "@/components/ui/input";
-import { stockAdminHistory, stockAdminList, stockAdminRenewal, stockAdminReactivate, stockAdminVerifyFamily, stockAdminVerifyUnit, stockAdminReleasedSales } from "@/lib/stock/stock.functions";
+import { stockAdminCancelAssignment, stockAdminHistory, stockAdminList, stockAdminRenewal, stockAdminReactivate, stockAdminVerifyFamily, stockAdminVerifyUnit, stockAdminReleasedSales } from "@/lib/stock/stock.functions";
 import { businessToday, expiresAfterMonths } from "@/lib/stock/duration";
 import { compareDeliveries, deliveryDateKey, deliveryDateLabel, newestDeliveryFirst } from "@/lib/stock/delivery-sort";
 import { daysRemaining, renewalTone, TONE_CLASSES, DEFAULT_RENEWAL_LIMITS, type RenewalLimits } from "@/lib/stock/traffic-light";
@@ -55,6 +55,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
   const [reactivating,setReactivating]=useState(false);
   const [editorStock, setEditorStock] = useState<StockItem | null>(null);
   const [editorOrder, setEditorOrder] = useState<OpsRecord | null>(null);
+  const [cancelTarget,setCancelTarget]=useState<StockItem|null>(null);
   const [dialog, setDialog] = useState<{title: string; content: ReactNode} | null>(null);
   const compactDeliveries = scope === "deliveries" || scope === "vigencias";
   const load = async () => {
@@ -101,12 +102,12 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
     );
   const tone=(r:StockItem)=>r.status==="expired" && !parents.has(r.id) && r.accountType!=="split_parent"?"expired":renewalTone(daysRemaining(r.expiresOn,today),limits);
   const countdownText=(expiresOn:string|null|undefined)=>{const remaining=daysRemaining(expiresOn||null,today);return remaining===null?"Sin vigencia":remaining===0?"Vence hoy":remaining<0?`Vencido hace ${Math.abs(remaining)} días`:`${remaining} días`;};
-  const isReview=(r:StockItem)=>r.status==="review"&&tone(r)!=="expired";
+  const isReview=(r:StockItem)=>pendingValidation(r.renewalStatus)||r.status==="review"&&tone(r)!=="expired";
   const isClosed=(r:StockItem)=>isStockClosure(r.renewalStatus);
   const needsValidation=(r:StockItem)=>!isClosed(r)&&(isReview(r)||tone(r)==="expired");
   const isDelivered=(r:StockItem)=>!isClosed(r)&&!needsValidation(r)&&Boolean(r.deliveredOn||r.clientName)&&r.status!=="available";
   const hasDelivery = (r: StockItem) => Boolean(r.deliveredOn || r.protectedDeliveryId || isDelivered(r));
-  const inScope=(r:StockItem)=>scope==="vigencias"?!pendingOrderIds.has(r.relatedOrderId)&&(needsValidation(r)||isDelivered(r)):scope==="review"?needsValidation(r):scope==="closed"?isClosed(r):scope==="deliveries"?!isClosed(r)&&!pendingOrderIds.has(r.relatedOrderId)&&(hasDelivery(r)||needsValidation(r)):true;
+  const inScope=(r:StockItem)=>!sales&&scope!=="closed"&&(isClosed(r)||r.status==="available"&&r.renewalStatus==="Acceso verificado"&&(!r.expiresOn||r.expiresOn>=today))?false:scope==="vigencias"?!pendingOrderIds.has(r.relatedOrderId)&&(needsValidation(r)||isDelivered(r)):scope==="review"?needsValidation(r):scope==="closed"?isClosed(r):scope==="deliveries"?!isClosed(r)&&!pendingOrderIds.has(r.relatedOrderId)&&(hasDelivery(r)||needsValidation(r)):true;
   const scoped=assigned.filter(inScope).filter(r=>!scope||scope==="closed"||(!parents.has(r.id)&&r.accountType!=="split_parent")).filter(r=>(!platform||platformFamily(r.platform)===platform)&&(kind==="all"||r.stockKind===kind));
   const rows = scoped.filter((r) => {
       if (sales) return Boolean(r.deliveredOn);
@@ -165,6 +166,15 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
     }
   }
   const representedManual=new Set(trackingItems.filter(row=>(inScope(row)||isClosed(row))&&!parents.has(row.id)&&row.accountType!=="split_parent").flatMap(row=>[row.relatedOrderId,row.protectedDeliveryId]).filter(Boolean));
+  for(const sale of releasedSales) if(sale.relatedOrderId)representedManual.add(sale.relatedOrderId);
+  for(const sale of releasedSales){
+    const combo=comboById.get(sale.relatedOrderId)||priorCombo(sale);
+    if(!combo||!sale.originalStockId)continue;
+    const closed=closedUnitsByCombo.get(combo.id) || new Set<string>();
+    closed.add(sale.originalStockId);
+    closedUnitsByCombo.set(combo.id,closed);
+    if(!groupedRows.get(combo.id)?.length && comboServices(combo).every(x=>closed.has(x.id)))groupedRows.delete(combo.id);
+  }
   const externalAliases = new Set(completedOrders.flatMap(order => [order.id, order.notificationOrderId, order.protectedDeliveryId]).filter(Boolean));
   const representedStock = new Set(trackingItems.filter(row => (inScope(row) || isClosed(row)) && !parents.has(row.id) && row.accountType !== "split_parent").map(row => row.id));
   const externalVigenciaOrders=scope==="vigencias"&&kind==="all"?completedOrders.filter(order=>
@@ -178,7 +188,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
     days === "all" || (days === "review" ? renewalTone(daysRemaining(expires ?? null, today), limits) === "expired"
       : renewalTone(daysRemaining(expires ?? null, today), limits) === days);
   const manualRows = scope === "deliveries" && kind === "all" ? manualRecords.filter(record =>
-    !representedManual.has(record.id) && !externalAliases.has(record.id) &&
+    !isStockClosure(record.data.renewalStatus) && !representedManual.has(record.id) && !externalAliases.has(record.id) &&
     matchesValidity(archivedByOrder.get(record.id)?.expiresOn || record.data.expiresOn) &&
     (!platform || platformFamily(record.data.platform || record.title) === platform) &&
     `${record.title} ${clientById.get(record.data.clientId)?.title || ""} ${clientById.get(record.data.clientId)?.data.whatsapp || ""}`
@@ -248,6 +258,15 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
     } catch (e) { toast.error(errorText(e)); return false; }
     finally { setBusy(false); }
   };
+  const cancelAssignment=async()=>{
+    if(!cancelTarget||busy)return;
+    setBusy(true);
+    try{
+      await stockAdminCancelAssignment({data:{code:getSavedCode(),id:cancelTarget.id,version:cancelTarget.updatedAt}});
+      setCancelTarget(null);
+      await load(); onChanged?.(); toast.success("Cuenta recuperada");
+    }catch(error){toast.error(errorText(error));}finally{setBusy(false);}
+  };
   const openRelease = (item: StockItem, date: string, blocked: string) => {
     if (blocked) return toast.error(blocked);
     setDialog({ title: "Liberar cuenta", content: <ReleaseStockForm date={date} paramount={isParamountProfile(item)} onConfirm={async (value, accessRecovered) => {
@@ -316,6 +335,14 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
       {editorOrder && <ResourcePanel key={editorOrder.id} module="requests" records={[...clients, editorOrder]} entries={[]}
         initialEdit={editorOrder} renderRows={() => null} onEditClose={() => setEditorOrder(null)}
         reload={async () => { await load(); onChanged?.(); }} />}
+      {cancelTarget && <Dialog open onOpenChange={open=>{if(!open&&!busy)setCancelTarget(null)}}>
+        <DialogContent><DialogHeader><DialogTitle>¿Estás seguro?</DialogTitle>
+          <DialogDescription>Cancelar asignación y recuperar cuenta · {cancelTarget.platform} {cancelTarget.profileName} · {cancelTarget.clientName}. Confirma que ya recuperaste el acceso y que funciona.</DialogDescription>
+        </DialogHeader><div className="flex justify-end gap-2">
+          <Button variant="outline" disabled={busy} onClick={()=>setCancelTarget(null)}>Cancelar</Button>
+          <Button disabled={busy} onClick={cancelAssignment}>Sí</Button>
+        </div></DialogContent>
+      </Dialog>}
       {dialog && <Dialog open onOpenChange={open => { if (!open) { if (dialog.title === "Editar pedido") { void load(); onChanged?.(); } setDialog(null); } }}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto">
           <DialogHeader><DialogTitle>{dialog.title}</DialogTitle>
@@ -391,7 +418,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
             credentials={web.credentials ? () => setDialog({ title: "Credenciales", content: <div className="flex flex-wrap gap-2">{web.credentials}</div> }) : undefined} />;
           if (external) {
             const daysLeft = daysRemaining(external.expiresOn, today);
-            const closed = ["No renovó", "Sin suscripción", "Baja anticipada"].includes(external.renewalStatus);
+            const closed = isStockClosure(external.renewalStatus);
             return <DeliveryCard key={id} deliveredOn={date} platform={external.serviceName} client={external.clientName} phone={external.whatsapp}
               expiry={external.expiresOn} countdown={closed ? external.renewalStatus : countdownText(external.expiresOn)} daysLeft={daysLeft}
               tone={TONE_CLASSES[renewalTone(daysLeft, limits)]} edit={() => openExternalOrder(external)}
@@ -472,6 +499,8 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                 credentials={closed ? undefined : () => webOrder?.credentials ? setDialog({ title: "Credenciales", content: <div className="flex flex-wrap gap-2">{webOrder.credentials}</div> }) : openCredentials(copy)}
                 onMark={linkedOrder ? () => markExternalNotice(linkedOrder) : canRenew ? () => void saveRenewal(r) : undefined}
                 validity={{ providerDate: verifiedUntil, releaseBlocked, busy,
+                  recover: !sales && !closed && !original.supportCaseId && original.deliveredOn && !pendingValidation(original.renewalStatus) &&
+                    ["assigned","expiring"].includes(original.status) && verifiedUntil>=today ? ()=>setCancelTarget(original) : undefined,
                   renew: canRenew ? () => setDialog({ title: "Confirmar renovación", content: <RenewStockForm
                     expiresOn={r.expiresOn} providerExpiresOn={verifiedUntil} durationMonths={r.durationMonths || 1}
                     onConfirm={async (value, moveId) => {
