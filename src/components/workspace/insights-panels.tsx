@@ -1,4 +1,4 @@
-import { pendingValidation, isStockClosure } from "@/lib/stock/profile-occupancy";
+import { stockExpiryQueueState, isStockClosure } from "@/lib/stock/profile-occupancy";
 import { stockCredentialsText } from "@/lib/stock/delivery-panel";
 import { ReportAccountButton } from "./support-panel";
 import { DeliveryCard } from "./delivery-card";
@@ -102,9 +102,10 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
     );
   const tone=(r:StockItem)=>r.status==="expired" && !parents.has(r.id) && r.accountType!=="split_parent"?"expired":renewalTone(daysRemaining(r.expiresOn,today),limits);
   const countdownText=(expiresOn:string|null|undefined)=>{const remaining=daysRemaining(expiresOn||null,today);return remaining===null?"Sin vigencia":remaining===0?"Vence hoy":remaining<0?`Vencido hace ${Math.abs(remaining)} días`:`${remaining} días`;};
-  const isReview=(r:StockItem)=>pendingValidation(r.renewalStatus)||r.status==="review"&&tone(r)!=="expired";
-  const isClosed=(r:StockItem)=>isStockClosure(r.renewalStatus);
-  const needsValidation=(r:StockItem)=>!isClosed(r)&&(isReview(r)||tone(r)==="expired");
+  const queueState=(r:StockItem)=>stockExpiryQueueState(r, daysRemaining(r.expiresOn,today)!==null && daysRemaining(r.expiresOn,today)!<0);
+  const isReview=(r:StockItem)=>queueState(r)==="review";
+  const isClosed=(r:StockItem)=>queueState(r)==="closed";
+  const needsValidation=(r:StockItem)=>["review","expired"].includes(queueState(r));
   const isDelivered=(r:StockItem)=>!isClosed(r)&&!needsValidation(r)&&Boolean(r.deliveredOn||r.clientName)&&r.status!=="available";
   const hasDelivery = (r: StockItem) => Boolean(r.deliveredOn || r.protectedDeliveryId || isDelivered(r));
   const inScope=(r:StockItem)=>!sales&&scope!=="closed"&&(isClosed(r)||r.status==="available"&&r.renewalStatus==="Acceso verificado"&&(!r.expiresOn||r.expiresOn>=today))?false:scope==="vigencias"?!pendingOrderIds.has(r.relatedOrderId)&&(needsValidation(r)||isDelivered(r)):scope==="review"?needsValidation(r):scope==="closed"?isClosed(r):scope==="deliveries"?!isClosed(r)&&!pendingOrderIds.has(r.relatedOrderId)&&(hasDelivery(r)||needsValidation(r)):true;
