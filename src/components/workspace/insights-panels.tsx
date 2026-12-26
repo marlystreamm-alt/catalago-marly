@@ -168,7 +168,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
   const externalAliases = new Set(completedOrders.flatMap(order => [order.id, order.notificationOrderId, order.protectedDeliveryId]).filter(Boolean));
   const representedStock = new Set(trackingItems.filter(row => (inScope(row) || isClosed(row)) && !parents.has(row.id) && row.accountType !== "split_parent").map(row => row.id));
   const externalVigenciaOrders=scope==="vigencias"&&kind==="all"?completedOrders.filter(order=>
-    !["No renovó", "Sin suscripción"].includes(order.renewalStatus)&&
+    !isStockClosure(order.renewalStatus)&&
     ![order.id,order.notificationOrderId,order.protectedDeliveryId].some(alias=>alias&&representedManual.has(alias))&&
     !representedStock.has(order.stockItemId||"")&&
     (!platform||platformFamily(order.serviceName)===platform)&&
