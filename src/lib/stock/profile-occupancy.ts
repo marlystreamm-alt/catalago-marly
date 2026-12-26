@@ -2,7 +2,7 @@ export type ProfileSlot = "assigned" | "available" | "recovery" | "blocked";
 type ProfileState = { status: string; renewalStatus?: string | null; supportCaseId?: string | null };
 
 export function isStockClosure(status?: string | null) {
-  return ["sin suscripcion", "baja anticipada"].includes(
+  return ["sin suscripcion", "baja anticipada", "no renovo"].includes(
     (status || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase(),
   );
 }
