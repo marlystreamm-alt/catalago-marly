@@ -5,6 +5,7 @@ export const STOCK_STATUS_LABELS: Record<StockStatus,string> = {
 export type StockItem = {
   originalStockId?: string;
   durationMonths?: number;
+  customerDurationMonths?: number;
   startsOnSale?: boolean;
   id: string;
   businessId: string | null;
@@ -16,6 +17,7 @@ export type StockItem = {
   password: string;
   profilePin: string;
   profileName?: string;
+  providerVerifiedOn?: string | null;
   providerExpiresOn?: string | null;
   panelUrl: string;
   panelUsername: string;
@@ -32,6 +34,7 @@ export type StockItem = {
   cost: number | null;
   salePrice: number;
   supportCaseId?: string;
+  familyHoldCaseId?: string;
   relatedOrderId: string;
   renewalStatus: string;
   renewalNotifiedAt: string | null;

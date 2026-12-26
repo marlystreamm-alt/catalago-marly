@@ -11,7 +11,7 @@ declare
 begin
  select * into strict s from public.stock_items where id=p_id and business_id is null for update;
  if p_version is null or s.updated_at is distinct from p_version or s.status not in ('assigned','expiring')
-    or s.delivered_on is null or s.support_case_id is not null or s.account_type='split_parent'
+    or s.delivered_on is null or s.support_case_id is not null or s.family_hold_case_id is not null or s.account_type='split_parent'
     or coalesce(s.renewal_status,'') in ('No renovó','Sin suscripción','Baja anticipada','No renovó · Validar cuenta','Pendiente de recuperación')
     or exists(select 1 from public.stock_items where parent_stock_id=s.id)
     or nullif(trim(s.username),'') is null or nullif(s.password_cipher,'') is null then
@@ -19,7 +19,7 @@ begin
  end if;
  if s.parent_stock_id is not null then
    select * into strict parent from public.stock_items where id=s.parent_stock_id and business_id is null for share;
-   if parent.support_case_id is not null or parent.renewal_status in ('No renovó','Sin suscripción','Baja anticipada') then
+   if parent.family_hold_case_id is not null or parent.support_case_id is not null or parent.renewal_status in ('No renovó','Sin suscripción','Baja anticipada') then
      raise exception 'Comprueba la cuenta principal.';
    end if;
  end if;
@@ -64,6 +64,9 @@ begin
    then raise exception 'No se pudo recuperar el perfil.'; end if;
  elsif public.ma2_review_stock(s.id,null,v,'verified_release',expiry,p_document,null) is distinct from 'available'
  then raise exception 'No se pudo recuperar la unidad.'; end if;
+ if not exists(select 1 from public.stock_items where id=s.id and business_id is null
+     and status='available' and family_hold_case_id is null and protected_delivery_id is null)
+ then raise exception 'La unidad sigue bloqueada. Revisa Soporte.'; end if;
  return 'available';
 end $$;
 revoke execute on function public.ma2_cancel_assignment(uuid,timestamptz,text,text,jsonb,boolean) from public,anon,authenticated;

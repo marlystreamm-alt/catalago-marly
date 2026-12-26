@@ -107,7 +107,9 @@ export async function runBackupCycle({ phase, now = new Date(), journal, snapsho
     stage = "snapshot";
     const payload = await snapshot(phase === "alternate");
     stage = "encrypt_and_upload";
-    const receipt = await upload(payload, config);
+    const receipt = await upload(payload, phase === "alternate"
+      ? { ...config, partSize: 1024 * 1024 } : config);
+    stage = "receipt";
     if (!Array.isArray(receipt.parts) || receipt.parts.length < 1 ||
         typeof receipt.manifestHash !== "string" || !/^[a-f0-9]{64}$/.test(receipt.manifestHash)) {
       throw new Error("invalid receiver evidence");
@@ -139,7 +141,19 @@ export async function runBackupCycle({ phase, now = new Date(), journal, snapsho
       await journal.publish(date, phase, "recovering", "Acuse de respaldo por verificar");
       return { status: "attempt_failed", stage: "receipt" };
     }
-    await journal.change(id, "failed", stage);
+    const reason = new Map([
+      ["Snapshot exceeds recovery limit","snapshot_size"],
+      ["Backup exceeds receiver limit","receiver_size"],
+      ["Backup receiver HTTP failure","http"],
+      ["Backup receiver rejected request","rejected"],
+      ["Local recovery failed","recovery"],
+      ["Backup recovery check failed","cipher_check"],
+      ["Unexpected backup redirect","redirect"],
+      ["Duplicate file receipt","duplicate"],
+      ["Invalid manifest receipt","manifest"],
+      ["Missing part receipt","part"],
+    ]).get(error?.message) ?? (error?.name === "TimeoutError" ? "timeout" : "unknown");
+    await journal.change(id, "failed", stage + ":" + reason);
     await journal.publish(date, phase, "recovering", "Respaldo pendiente de recuperación");
     return { status: "attempt_failed", stage };
   }

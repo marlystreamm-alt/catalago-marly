@@ -29,6 +29,7 @@ type ComboInventoryRow = {
   username: string;
   profile_name: string | null;
   password_cipher: string;
+  family_hold_case_id: string | null;
   support_case_id: string | null;
   renewal_status: string | null;
 };
@@ -39,7 +40,7 @@ export const comboStockLoad=createServerFn({method:"POST"}).validator((v:unknown
  const inventory: ComboInventoryRow[] = [];
  for (let from = 0; ; from += 500) {
    const { data: rows, error } = await db.from("stock_items")
-     .select("id,platform,stock_kind,account_type,parent_stock_id,duration_months,sale_price,expires_on,provider_expires_on,status,updated_at,username,profile_name,password_cipher,support_case_id,renewal_status")
+     .select("id,platform,stock_kind,account_type,parent_stock_id,duration_months,sale_price,expires_on,provider_expires_on,status,updated_at,username,profile_name,password_cipher,family_hold_case_id,support_case_id,renewal_status")
      .is("business_id", null).order("id").range(from, from + 499);
    if (error) throw new Error("No se pudo consultar el stock");
    inventory.push(...(rows ?? []));
@@ -58,7 +59,7 @@ export const comboStockLoad=createServerFn({method:"POST"}).validator((v:unknown
  const eligible = (row: ComboInventoryRow) => {
    const parent = row.parent_stock_id ? byId.get(row.parent_stock_id) : undefined;
    const providerDate = row.provider_expires_on || parent?.provider_expires_on;
-   const closed = (item?: ComboInventoryRow) => Boolean(item && (item.support_case_id ||
+   const closed = (item?: ComboInventoryRow) => Boolean(item && (item.family_hold_case_id || item.support_case_id ||
      item.renewal_status === "Pendiente de recuperación" || isStockClosure(item.renewal_status)));
    return row.status === "available" && row.username && row.password_cipher && !closed(row) && !closed(parent) &&
      row.account_type !== "split_parent" && !families.has(row.id) &&
@@ -103,6 +104,7 @@ export const comboAssign=createServerFn({method:"POST"}).validator((v:unknown)=>
  const today = businessToday();
  if (stock.some(unit => unit.status !== "available" || (data.kind !== "mixed" && unit.stockKind !== data.kind) ||
      isStockClosure(unit.renewalStatus) || !unit.username || !unit.password || unit.updatedAt !== items.get(unit.id)?.version ||
+     unit.familyHoldCaseId || unit.supportCaseId || (unit.providerExpiresOn && unit.providerExpiresOn < today) ||
      Boolean(unit.expiresOn && unit.expiresOn < today))) {
    throw new Error("Una cuenta ya no está disponible. Actualiza el inventario.");
  }

@@ -7,7 +7,7 @@ test('atomic cancellation, isolated profiles, preserved history, stale and share
  try{
  const sql=name=>readFileSync('supabase/migrations/'+name+'.sql','utf8');
  await db.exec(`create role anon;create role authenticated;create role service_role;
- create table stock_items(id uuid primary key,business_id uuid,updated_at timestamptz,status text,delivered_on date,support_case_id uuid,account_type text,renewal_status text,parent_stock_id uuid,username text,password_cipher text,provider_expires_on date,protected_delivery_id uuid,related_order_id text,expires_on date,platform text,stock_kind text,client_name text,client_whatsapp text,sale_price numeric,cost numeric,starts_on_sale boolean,renewal_notified_at timestamptz);
+ create table stock_items(id uuid primary key,business_id uuid,updated_at timestamptz,status text,delivered_on date,support_case_id uuid,family_hold_case_id uuid,account_type text,renewal_status text,parent_stock_id uuid,username text,password_cipher text,provider_expires_on date,protected_delivery_id uuid,related_order_id text,expires_on date,platform text,stock_kind text,client_name text,client_whatsapp text,sale_price numeric,cost numeric,starts_on_sale boolean,renewal_notified_at timestamptz);
  create table ma2_released_stock_sales(stock_id uuid,business_id uuid,platform text,account_type text,stock_kind text,parent_stock_id uuid,client_name text,client_whatsapp text,delivered_on date,expires_on date,sale_price numeric,cost numeric,related_order_id text);
  create table stock_history(stock_id uuid,business_id uuid,action text,detail text);
  create table notification_log(id uuid,channel text,status text,detail text,delivery_business_id uuid);
@@ -38,6 +38,12 @@ test('atomic cancellation, isolated profiles, preserved history, stale and share
  assert.equal((await doc()).detail,'old');
  assert.deepEqual(await snapshot('ma2_released_stock_sales'),[]);
  await db.exec("savepoint matched");
+ await db.exec("update stock_items set family_hold_case_id=md5('case')::uuid where id=md5('parent')::uuid");
+ await assert.rejects(shared(true),/principal/);
+ await db.exec("rollback to matched");
+ await db.exec("update stock_items set family_hold_case_id=md5('case')::uuid where id=md5('1')::uuid");
+ await assert.rejects(shared(true),/recuperable/);
+ await db.exec("rollback to matched");
  await db.exec("update stock_items set updated_at=now() where id=md5('2')::uuid");
  await assert.rejects(shared(true),/modificado/);
  await db.exec("rollback to matched");

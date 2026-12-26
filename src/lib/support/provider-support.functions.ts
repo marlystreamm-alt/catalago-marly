@@ -53,6 +53,11 @@ export const supportProviderDraft = createServerFn({ method: "POST" })
     if (row.error || !row.data) throw new Error("No se pudo consultar el detalle del reporte.");
     const { decryptPayload } = await import("@/lib/deliveries/deliveries.server");
     const original = await decryptPayload<import("@/lib/stock/types").StockItem>(row.data.detail);
+    const root = await ops.opsDB().from("stock_items").select("family_hold_case_id")
+      .eq("id",original.parentStockId || original.id).is("business_id",null).maybeSingle();
+    if (root.error) throw new Error("No se pudo comprobar si existe un reporte general.");
+    if (root.data?.family_hold_case_id && root.data.family_hold_case_id!==report.id)
+      throw new Error("Usa el reporte general ya abierto para contactar al proveedor. Cada cliente conserva su seguimiento.");
     const { validWhatsApp, phoneNumber } = await import("@/lib/workspace/model");
     const name = provider?.title || report.data.provider || "";
     const template = provider?.data.reportTemplate?.trim() || providerReportTemplate(name);

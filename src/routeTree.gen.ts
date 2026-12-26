@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SlugRouteImport } from './routes/$slug'
 import { Route as AccesoRouteImport } from './routes/acceso'
+import { Route as ActivarCuentaRouteImport } from './routes/activar-cuenta'
 import { Route as ContratarRouteImport } from './routes/contratar'
 import { Route as CuentaRouteImport } from './routes/cuenta'
 import { Route as MiCatalogoRouteImport } from './routes/mi-catalogo'
@@ -43,6 +44,11 @@ const SlugRoute = SlugRouteImport.update({
 const AccesoRoute = AccesoRouteImport.update({
   id: '/acceso',
   path: '/acceso',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ActivarCuentaRoute = ActivarCuentaRouteImport.update({
+  id: '/activar-cuenta',
+  path: '/activar-cuenta',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ContratarRoute = ContratarRouteImport.update({
@@ -137,6 +143,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$slug': typeof SlugRoute
   '/acceso': typeof AccesoRoute
+  '/activar-cuenta': typeof ActivarCuentaRoute
   '/contratar': typeof ContratarRoute
   '/cuenta': typeof CuentaRoute
   '/mi-catalogo': typeof MiCatalogoRoute
@@ -159,6 +166,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$slug': typeof SlugRoute
   '/acceso': typeof AccesoRoute
+  '/activar-cuenta': typeof ActivarCuentaRoute
   '/contratar': typeof ContratarRoute
   '/cuenta': typeof CuentaRoute
   '/mi-catalogo': typeof MiCatalogoRoute
@@ -182,6 +190,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/$slug': typeof SlugRoute
   '/acceso': typeof AccesoRoute
+  '/activar-cuenta': typeof ActivarCuentaRoute
   '/contratar': typeof ContratarRoute
   '/cuenta': typeof CuentaRoute
   '/mi-catalogo': typeof MiCatalogoRoute
@@ -206,6 +215,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$slug'
     | '/acceso'
+    | '/activar-cuenta'
     | '/contratar'
     | '/cuenta'
     | '/mi-catalogo'
@@ -228,6 +238,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$slug'
     | '/acceso'
+    | '/activar-cuenta'
     | '/contratar'
     | '/cuenta'
     | '/mi-catalogo'
@@ -250,6 +261,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$slug'
     | '/acceso'
+    | '/activar-cuenta'
     | '/contratar'
     | '/cuenta'
     | '/mi-catalogo'
@@ -273,6 +285,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   SlugRoute: typeof SlugRoute
   AccesoRoute: typeof AccesoRoute
+  ActivarCuentaRoute: typeof ActivarCuentaRoute
   ContratarRoute: typeof ContratarRoute
   CuentaRoute: typeof CuentaRoute
   MiCatalogoRoute: typeof MiCatalogoRoute
@@ -313,6 +326,13 @@ declare module '@tanstack/react-router' {
       path: '/acceso'
       fullPath: '/acceso'
       preLoaderRoute: typeof AccesoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/activar-cuenta': {
+      id: '/activar-cuenta'
+      path: '/activar-cuenta'
+      fullPath: '/activar-cuenta'
+      preLoaderRoute: typeof ActivarCuentaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/contratar': {
@@ -441,6 +461,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SlugRoute: SlugRoute,
   AccesoRoute: AccesoRoute,
+  ActivarCuentaRoute: ActivarCuentaRoute,
   ContratarRoute: ContratarRoute,
   CuentaRoute: CuentaRoute,
   MiCatalogoRoute: MiCatalogoRoute,

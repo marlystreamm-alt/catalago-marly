@@ -1,3 +1,4 @@
+import { platformCatalogLoad } from "@/lib/stock/platform-catalog.functions";
 import { ClientPicker, opsClient } from "./client-picker";
 import { ReportAccountButton, SupportCaseLink } from "./support-panel";
 import { ProviderSupportSection } from "./provider-support";
@@ -145,6 +146,15 @@ export function ResourcePanel({
   const [origin,setOrigin]=useState("all");
   const [editing, setEditing] = useState<OpsRecord | null>(null);
   const [opened, setOpened] = useState(false);
+  const [platformCatalog,setPlatformCatalog]=useState<string[]>([]);
+  useEffect(()=>{
+    if(!opened || !["providers","reports","requests"].includes(module))return;
+    let active=true;
+    void platformCatalogLoad({data:{code:getSavedCode()}}).then(names=>{if(active)setPlatformCatalog(names);})
+      .catch(()=>{if(active)setPlatformCatalog([]);});
+    return ()=>{active=false;};
+  },[opened,module]);
+
   const [title, setTitle] = useState("");
   const [status, setStatus] = useState(def.statuses[0]);
   const [payload, setPayload] = useState<Payload>({});
@@ -497,10 +507,12 @@ export function ResourcePanel({
               }
             }}
           >
+            <datalist id="resource-platform-catalog">{platformCatalog.map(name=><option key={name} value={name}/>)}</datalist>
             <label className="seller-field">
               <span>{module === "requests" ? "Producto *" : "Nombre / título *"}</span>
               <Input
                 value={title}
+                list={module==="requests" ? "resource-platform-catalog" : undefined}
                 maxLength={160}
                 required
                 onChange={(e) => setTitle(e.target.value)}
@@ -631,6 +643,7 @@ export function ResourcePanel({
                 ) : (
                   <Input
                     type={f.type || "text"}
+                    list={["platform","platforms"].includes(f.key) ? "resource-platform-catalog" : undefined}
                     min={f.type === "number" ? 0 : undefined}
                     step={f.type === "number" ? "0.01" : undefined}
                     maxLength={1000}

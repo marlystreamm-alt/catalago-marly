@@ -60,7 +60,6 @@ export const opsQuickClient = createServerFn({ method: "POST" })
     const { normalizedClientPhone, rememberOrderClient } = await import("@/lib/customer/remember-client.server");
     const phone = normalizedClientPhone(data.whatsapp);
     if (!phone) throw new Error("Escribe un WhatsApp válido con lada.");
-    if (!validFullName(data.name)) throw new Error("Escribe nombre completo y apellido.");
     const match = (await operations.readRecords("clients")).filter(record =>
       (!record.data.shopId || record.data.shopId === "main") && normalizedClientPhone(record.data.whatsapp || "") === phone);
     if (match.length > 1 || match[0]?.status === "inactive") {

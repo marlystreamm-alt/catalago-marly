@@ -1,4 +1,4 @@
-import { isCommercialPilot } from "@/lib/menus/pilot";
+import { commercialPilotsPaused, isCommercialPilot } from "@/lib/menus/pilot";
 import { getCookie, setCookie, deleteCookie, getRequestHeader } from "@tanstack/react-start/server";
 import { opsDB, hashToken, readRecord, readRecords } from "@/lib/workspace/operations.server";
 import { CUSTOMER_RECORD_MODULES } from "@/lib/workspace/model";
@@ -46,6 +46,7 @@ export async function customerShop(slug: string) {
   const end = b.expiresOn ? new Date(b.expiresOn + "T12:00:00Z") : null;
   if (end) end.setUTCDate(end.getUTCDate() + Math.max(0, b.graceDays || 0));
   if (
+    (commercialPilotsPaused && isCommercialPilot(b.slug)) ||
     !b.active ||
     b.accessSuspended ||
     !b.features.customer_portal ||
@@ -120,12 +121,17 @@ async function scopedCustomer(slug: string, businessId: string | null, accountFi
     throw new Error("Tu sesión terminó. Vuelve a entrar");
   const { data: account, error: accountError } = await opsDB()
     .from("ma2_customer_accounts")
-    .select(accountFields)
+    .select(accountFields==="*"?accountFields:accountFields+",email,email_verified_at")
     .eq("id", s.account_id)
     .eq("active", true)
     .maybeSingle();
   if (accountError || !account || account.business_id !== businessId)
     throw new Error("Inicia sesión en esta tienda");
+  if (!businessId && !account.email_verified_at) {
+    const {isCyberdocLogin,isGeneratedAccessEmail}=await import("./identity-policy");
+    if(!account.email||(!isCyberdocLogin(account.email)&&!isGeneratedAccessEmail(account.email)))
+      throw Error("Verifica tu correo con el enlace de recuperación para ver tus compras.");
+  }
   const client = await readRecord(account.client_id);
   if (client.status !== "active" || client.module !== "clients" ||
     (businessId ? client.data.shopId !== businessId : Boolean(client.data.shopId && client.data.shopId !== "main")))

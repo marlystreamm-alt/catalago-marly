@@ -1,4 +1,4 @@
-import { isCommercialPilot } from "./pilot";
+import { commercialPilotsPaused, isCommercialPilot } from "./pilot";
 import { normalizeAppearance } from '@/lib/appearance/theme';
 /** Acceso a datos de los catálogos de clientes (solo servidor). */
 import {
@@ -172,6 +172,7 @@ export async function loadMenu(businessId: string) {
 
 /** Espacio público por slug. También devuelve datos mínimos si el servicio está suspendido. */
 export async function loadCommercialSignIn(slug: string) {
+  if(commercialPilotsPaused && isCommercialPilot(slug))return null;
   const db = await admin();
   const { data, error } = await db.from("menu_businesses").select("*")
     .eq("slug", slug).eq("service_kind", "store").maybeSingle();
@@ -205,6 +206,7 @@ export async function loadPublicMenu(slug: string) {
   if (!businessRow) return null;
   const business = rowToBusiness(businessRow);
   const demo = isCommercialPilot(business.slug);
+  if(demo && commercialPilotsPaused)return null;
   const status = businessStatus(business);
   const { data: visibleSpaceRows } = await db
     .from("menu_spaces")
@@ -356,6 +358,7 @@ export async function requireOwnerCtx(token: string, allowTemporary = false): Pr
   const { data } = await db.from("menu_businesses").select("*").eq("id", id).maybeSingle();
   if (!data) throw new Error("Negocio no encontrado");
   const business = rowToBusiness(data as Row);
+  if(commercialPilotsPaused && isCommercialPilot(business.slug))throw new Error("Acceso no disponible");
   if (business.accessSuspended) throw new Error("Tu acceso está suspendido");
   const status = businessStatus(business);
   if (status === "apagado") throw new Error("Tu catálogo está apagado");
@@ -424,6 +427,7 @@ export async function ownerLogin(username: string, password: string, shopSlug?: 
   }
   if (!data) throw new Error("Usuario o contraseña incorrectos");
   const business = rowToBusiness(data as Row);
+  if(commercialPilotsPaused && isCommercialPilot(business.slug))throw new Error("Acceso no disponible");
   const salt = str((data as Row)["access_salt"]);
   const hash = str((data as Row)["access_hash"]);
 

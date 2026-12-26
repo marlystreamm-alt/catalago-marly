@@ -56,6 +56,7 @@ export const customerSignUp = createServerFn({ method: "POST" })
       throw new Error(
         "No se pudo crear la cuenta. Si ya te registraste en esta tienda, inicia sesión.",
       );
+    if(!store.id)return {ok:true,verifyEmail:true};
     await c.customerSession(String(r.data), store.slug);
     return { ok: true };
   });
@@ -111,6 +112,7 @@ export const customerSignIn = createServerFn({ method: "POST" })
         .update({ attempts: 0 }).eq("key", attemptKey);
       if (cleared.error) throw new Error("No se pudo abrir la sesión. Intenta más tarde.");
     }
+    if(needsRecovery&&!a.email_verified_at)return {ok:false as const,recoveryRequired:true,verifyEmail:true};
     await c.customerSession(a.id, store.slug);
     return {ok:true as const,role:(!store.id&&a.price_tier==="reseller"?"reseller":"customer") as "reseller"|"customer"};
   });
@@ -146,8 +148,8 @@ async function readCustomerDashboard(ctx: Awaited<ReturnType<typeof import("./cu
       db.from("cyberdocs_orders").select("notification_order_id,status").eq("source_key","web_catalog").in("notification_order_id",webRequestIds),
     ]);
     if (requests.error || fulfillment.error) throw new Error("No se pudieron cargar tus pedidos por encargo");
-    const status = new Map((fulfillment.data || []).map(r=>[r.notification_order_id,r.status]));
-    webOrders.push(...(requests.data || []).map(r=>({id:String(r.id),title:String(r.service_name),total:Number(r.total),status:String(status.get(r.id) || (r.status==="atendido"?"completed":"new"))})));
+    const status = new Map((fulfillment.data || []).map((r:{notification_order_id:string;status:string})=>[r.notification_order_id,r.status]));
+    webOrders.push(...(requests.data || []).map((r:{id:string;service_name:string;total:number;status:string})=>({id:String(r.id),title:String(r.service_name),total:Number(r.total),status:String(status.get(r.id) || (r.status==="atendido"?"completed":"new"))})));
   }
   const reportableServices = ctx.shop.id ? [] : await (
     await import("@/lib/reports/assigned-services.server")
@@ -474,8 +476,9 @@ export const customerSubmit = createServerFn({ method: "POST" })
       if (date) purchaseAgeDays = Math.round((Date.parse(businessToday()) - Date.parse(date.slice(0, 10))) / 86_400_000);
     } else if (data.orderId) {
       const db = s.opsDB();
-      const o = await db.from("ma2_customer_orders").select("title,created_at")
-        .eq("id", data.orderId).eq("client_id", ctx.client.id).maybeSingle();
+      const purchase = db.from("ma2_customer_orders").select("title,created_at")
+        .eq("id", data.orderId).eq("client_id", ctx.client.id);
+      const o = await (ctx.shop.id ? purchase.eq("business_id",ctx.shop.id) : purchase.is("business_id",null)).maybeSingle();
       if (o.error) throw new Error("No se pudo comprobar la compra");
       if (o.data) {
         purchaseTitle = String(o.data.title);
@@ -620,12 +623,12 @@ export const customerRechargeLoad = createServerFn({ method: "POST" })
           : null,
         requests: [] as import("@/lib/recharges/settings").RechargeRequest[],
       };
-    const cfg = await (await import("@/lib/recharges/mail.server")).readConfig(),
+    const cfg = await (await import("@/lib/recharges/mail.server")).readConfig("portal"),
       { paymentDetails } = await import("@/lib/recharges/settings");
     const r = await s
       .opsDB()
       .from("ma2_recharge_requests")
-      .select("*")
+      .select("id,client_id,reference,amount_cents,payable_cents,status,created_at,expires_at,credited_at,bonus_percent,receipt_uploaded_at")
       .eq("client_id", ctx.client.id)
       .order("created_at", { ascending: false })
       .limit(30);
