@@ -1115,6 +1115,7 @@ export type Database = {
       };
       notification_log: {
         Row: {
+          recovery_revision: string | null
           attempt: number;
           channel: string;
           created_at: string;
@@ -1125,6 +1126,7 @@ export type Database = {
           status: string;
         };
         Insert: {
+          recovery_revision?: string | null
           attempt?: number;
           channel?: string;
           created_at?: string;
@@ -1135,6 +1137,7 @@ export type Database = {
           status?: string;
         };
         Update: {
+          recovery_revision?: string | null
           attempt?: number;
           channel?: string;
           created_at?: string;

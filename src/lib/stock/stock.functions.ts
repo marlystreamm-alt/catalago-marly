@@ -245,7 +245,7 @@ export const stockAdminMarkProviderSupport = createServerFn({ method: "POST" })
   });
 
 export const stockAdminCancelAssignment=createServerFn({method:"POST"})
-  .validator((d:unknown)=>z.object({code,id:z.string().uuid(),version:z.string().min(1).max(100)}).parse(d))
+  .validator((d:unknown)=>z.object({code,accessRecovered:z.literal(true),id:z.string().uuid(),version:z.string().min(1).max(100)}).parse(d))
   .handler(async({data})=>{
     await adminGate(data.code);
     const {opsDB}=await import("@/lib/workspace/operations.server");
@@ -255,9 +255,31 @@ export const stockAdminCancelAssignment=createServerFn({method:"POST"})
     if(error||!item) throw Error("Actualiza el inventario.");
     const doc=item.protected_delivery_id;
     const previous=doc ? await (await import("@/lib/deliveries/deliveries.server")).getDeliveryRow(doc) : null;
-    const encrypted=doc ? await (await import("./stock.server")).stockRevocationPayload(doc,"Asignación cancelada",previous) : null;
+    let encrypted: string|null=null;
+    let members: Record<string,string>|null=null;
+    if(doc){
+      const {data:rows,error:readError}=await db.from("stock_items")
+        .select("id,business_id,updated_at,platform,account_type,username,password_cipher,profile_name,profile_pin,panel_url,panel_username,panel_password_cipher,client_name,client_whatsapp,related_order_id,protected_delivery_id")
+        .eq("protected_delivery_id",doc).is("business_id",null);
+      if(readError || !rows?.length || !previous) throw Error("Revisa la entrega.");
+      const stock=await import("./stock.server");
+      const ds=await import("@/lib/deliveries/deliveries.server");
+      const payload=await ds.decryptPayload<import("../deliveries/types").ProtectedDeliveryPrivate>(String(previous.detail));
+      if(payload.id!==doc || payload.businessId) throw Error("Revisa el documento.");
+      if(rows.length===1 && (payload.notes.includes("\n\n") &&
+         (payload.notes.includes("\nUsuario: ") || payload.history.some(h=>h.detail==="Combo desde inventario"))))
+        throw Error("Revisa las unidades vinculadas.");
+      if(rows.length>1){
+        const {removeComboMember}=await import("./combo-block");
+        const units=await Promise.all(rows.map(stock.rowToStock));
+        members=Object.fromEntries(units.map(u=>[u.id,u.updatedAt]));
+        encrypted=await ds.encryptPayload(removeComboMember(payload,units,data.id));
+      }else{
+        encrypted=await stock.stockRevocationPayload(doc,"Asignación cancelada",previous);
+      }
+    }
     const result=await db.rpc("ma2_cancel_assignment",{p_id:data.id,p_version:data.version,
-      p_document:encrypted,p_previous:previous?.detail??null});
+      p_document:encrypted,p_previous:previous?.detail??null,p_members:members,p_access_recovered:data.accessRecovered});
     if(result.error||result.data!=="available")throw Error("Revisa la vigencia, los accesos compartidos y el estado de la asignación.");
     return true;
   });

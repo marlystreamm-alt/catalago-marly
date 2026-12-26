@@ -189,7 +189,9 @@ export const deliveriesPatch = createServerFn({ method: "POST" })
     if (data.status === "active" && d.status === "suspended") kind = "reactivated";
     if (data.status === "revoked") kind = "revoked";
     next.history = [...d.history, { at: now, kind, detail: kind === "edited" ? "Entrega actualizada" : `Estado: ${data.status}` }].slice(-100);
-    await s.saveDeliveryRow(data.id, next);
+    if (row.recovery_revision && (next.notes !== d.notes || next.status !== "revoked" && d.status === "revoked"))
+      throw Error("La asignación cambió. Actualiza la entrega.");
+    await s.saveDeliveryRow(data.id, next, next.status, false, row.recovery_revision);
     return publicOf(next);
   });
 
@@ -241,7 +243,7 @@ export const deliveriesGetLinkToken = createServerFn({ method: "POST" })
       const now = new Date().toISOString();
       d.history = [...d.history, { at: now, kind: "whatsapp" as const, detail: "Enlace preparado para WhatsApp" }].slice(-100);
       d.updatedAt = now;
-      await s.saveDeliveryRow(data.id, d);
+      await s.saveDeliveryRow(data.id, d, d.status, false, row.recovery_revision);
     }
     return { token: d.token, whatsapp: d.whatsapp, platform: d.platform, client: d.client, accessPassword: d.accessPassword ?? "", platformMessage: d.platformMessage ?? "", passwordMessage: d.passwordMessage ?? "" };
   });
@@ -282,7 +284,7 @@ export const deliveriesOpen = createServerFn({ method: "POST" })
     d.lastViewedAt = now;
     d.updatedAt = now;
     d.history = [...d.history, { at: now, kind: "opened" as const, detail: `Acceso #${d.viewCount}` }].slice(-100);
-    await s.saveDeliveryRow(data.id, d, d.status, true);
+    await s.saveDeliveryRow(data.id, d, d.status, true, row.recovery_revision);
     return {
       id: d.id,
       platform: d.platform,
@@ -318,7 +320,7 @@ export const deliveriesReveal = createServerFn({ method: "POST" })
     const now = new Date().toISOString();
     d.updatedAt = now;
     d.history = [...d.history, { at: now, kind: "password_viewed" as const, detail: "Contraseña visualizada" }].slice(-100);
-    await s.saveDeliveryRow(data.id, d, d.status, true);
+    await s.saveDeliveryRow(data.id, d, d.status, true, row.recovery_revision);
     return { password: d.password };
   });
 

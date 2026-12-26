@@ -19,10 +19,47 @@ test('atomic cancellation, isolated profiles, preserved history, stale and share
  update stock_items set protected_delivery_id=md5('doc')::uuid where status='assigned';
  insert into notification_log values(md5('doc')::uuid,'protected_delivery','active','old',null);
  insert into ma2_customer_orders select md5('combo')::uuid,id,null,expires_on from stock_items where status='assigned';`);
- await db.exec(sql('20261204043000_ma2_validity_actions').split('create or replace function public.ma2_release_renewed')[0]);
+ await db.exec(sql('20261204043000_ma2_validity_actions').split('create function public.ma2_renew_stock_with_payment')[0]);
+ await db.exec(sql('20261204103000_ma2_profile_recovery').split('create function public.ma2_restore_complete_stock')[0]);
  await db.exec(sql('20261225235900_recover_assignment'));
  const run=()=>db.query("select ma2_cancel_assignment(md5('1')::uuid,'2026-01-01','revoked','old')");
  await assert.rejects(run(),/compartido/);
+ await db.exec(`begin;
+ update stock_items set related_order_id=protected_delivery_id::text where status='assigned';
+ update stock_items set platform='Paramount',stock_kind='profile' where id=md5('1')::uuid;
+ update stock_items set renewal_status='Renovado' where id=md5('2')::uuid;
+ savepoint initial;`);
+ const shared=(confirmed=false)=>db.query(`select ma2_cancel_assignment(md5('1')::uuid,'2026-01-01','partial','old',
+  jsonb_build_object(md5('1')::uuid::text,'2026-01-01',md5('2')::uuid::text,'2026-01-01'),$1)`,[confirmed]);
+ await assert.rejects(shared(),/Paramount/);
+ await db.exec("rollback to initial");
+ const snapshot=async table=>(await db.query('select * from '+table)).rows;
+ const doc=async()=> (await snapshot('notification_log'))[0];
+ assert.equal((await doc()).detail,'old');
+ assert.deepEqual(await snapshot('ma2_released_stock_sales'),[]);
+ await db.exec("savepoint matched");
+ await db.exec("update stock_items set updated_at=now() where id=md5('2')::uuid");
+ await assert.rejects(shared(true),/modificado/);
+ await db.exec("rollback to matched");
+ await db.exec("update stock_items set client_name='different' where id=md5('2')::uuid");
+ await assert.rejects(shared(true),/modificado/);
+ await db.exec("rollback to matched");
+ const other="stock_items where id=md5('2')::uuid";
+ const sibling=await snapshot(other);
+ const orders=await snapshot("ma2_customer_orders");
+ await shared(true);
+ assert.deepEqual(await snapshot(other),sibling);
+ assert.deepEqual(await snapshot("ma2_customer_orders"),orders);
+ assert.equal((await doc()).status,'active');
+ assert.equal((await doc()).detail,'partial');
+ assert.ok((await doc()).recovery_revision);
+ assert.equal((await db.query("update notification_log set detail='old' where recovery_revision is null returning id")).rows.length,0);
+ assert.equal((await snapshot('ma2_released_stock_sales'))[0].sale_price,'35');
+ assert.equal((await snapshot('stock_history')).length,2);
+ await db.query("select ma2_cancel_assignment(md5('2')::uuid,'2026-01-01','final','partial')");
+ assert.equal((await doc()).status,'revoked');
+ assert.equal((await snapshot('ma2_released_stock_sales')).length,2);
+ await db.exec("rollback");
  await db.exec("update stock_items set protected_delivery_id=null where id=md5('2')::uuid");
  await db.exec("alter table cyberdocs_orders add renewal_notification_order_id uuid, add renewal_alerted_for date; create table orders(id uuid,status text,attended_at timestamptz)");
  const renewal=sql("20261204006000_unify_stock_outcomes").split("create function public.ma2_confirm_stock_renewal")[1].split("end $$;")[0];
@@ -36,4 +73,22 @@ test('atomic cancellation, isolated profiles, preserved history, stale and share
  assert.equal(await count("ma2_released_stock_sales where sale_price=35 and cost=14"),1);
  assert.equal(await count("notification_log where status='revoked'"),1);
  }finally{await db.close()}
+});
+
+import {removeComboMember} from '../src/lib/stock/combo-block.ts';
+const unit={id:'a',platform:'Demo',accountType:'Perfil',username:'user',password:'pass',profileName:'A',profilePin:'1234',clientName:'test',clientWhatsapp:'000',relatedOrderId:'doc',protectedDeliveryId:'doc'};
+const second={...unit,id:'b',profileName:'B',profilePin:'5678'};
+const kept='Demo · Perfil · Obsequio\nUsuario: user\nContraseña: pass\nPerfil: B\nPIN: 5678\nVencimiento: 23/12/2099';
+const original={id:'doc',status:'active',client:'test',whatsapp:'000',images:[],token:'token',accessPassword:'secret',viewCount:3,history:[{kind:'created',detail:'Combo desde inventario'}],notes:kept+'\n\nDemo · Perfil\nUsuario: user\nContraseña: pass\nPerfil: A\nPIN: 1234'};
+test('redacts only the selected profile regardless of order and preserves link and limits',()=>{
+ const next=removeComboMember(original,[unit,second],'a');
+ assert.equal(next.notes,kept);
+ for(const k of ['token','accessPassword','viewCount','status'])assert.equal(next[k],original[k]);
+ assert.deepEqual(next.history.slice(0,-1),original.history);
+});
+test('ambiguous, mixed, modified and incomplete documents fail closed',()=>{
+ for(const change of [{clientName:'other'},{businessId:'other'},{profileName:'A',profilePin:'1234'},{password:'other'},{protectedDeliveryId:'other'}])
+  assert.throws(()=>removeComboMember(original,[unit,{...second,...change}],'a'));
+ for(const change of [{images:['x']},{notes:original.notes+'\nextra'},{history:[]},{status:'revoked'}])
+  assert.throws(()=>removeComboMember({...original,...change},[unit,second],'a'));
 });

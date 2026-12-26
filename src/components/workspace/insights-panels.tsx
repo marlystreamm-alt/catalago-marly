@@ -262,7 +262,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
     if(!cancelTarget||busy)return;
     setBusy(true);
     try{
-      await stockAdminCancelAssignment({data:{code:getSavedCode(),id:cancelTarget.id,version:cancelTarget.updatedAt}});
+      await stockAdminCancelAssignment({data:{code:getSavedCode(),id:cancelTarget.id,accessRecovered:true,version:cancelTarget.updatedAt}});
       setCancelTarget(null);
       await load(); onChanged?.(); toast.success("Cuenta recuperada");
     }catch(error){toast.error(errorText(error));}finally{setBusy(false);}
@@ -337,7 +337,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
         reload={async () => { await load(); onChanged?.(); }} />}
       {cancelTarget && <Dialog open onOpenChange={open=>{if(!open&&!busy)setCancelTarget(null)}}>
         <DialogContent><DialogHeader><DialogTitle>¿Estás seguro?</DialogTitle>
-          <DialogDescription>Cancelar asignación y recuperar cuenta · {cancelTarget.platform} {cancelTarget.profileName} · {cancelTarget.clientName}. Confirma que ya recuperaste el acceso y que funciona.</DialogDescription>
+          <DialogDescription>Cancelar asignación y recuperar cuenta · {cancelTarget.platform} {cancelTarget.profileName} · {cancelTarget.clientName}. Confirma que retiraste el acceso anterior a esta unidad, que funciona y que los demás perfiles conservan su acceso.</DialogDescription>
         </DialogHeader><div className="flex justify-end gap-2">
           <Button variant="outline" disabled={busy} onClick={()=>setCancelTarget(null)}>Cancelar</Button>
           <Button disabled={busy} onClick={cancelAssignment}>Sí</Button>
