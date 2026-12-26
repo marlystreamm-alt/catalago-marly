@@ -6,7 +6,7 @@ import { ReleaseStockForm, RenewStockForm } from "@/components/workspace/stock-v
 import { isParamountProfile, providerValidity, releaseBlock } from "@/lib/stock/validity";
 import { isMicrosoftInvitation, stockCredentialsText } from "@/lib/stock/delivery-panel";
 import { fileToAttachment } from "@/lib/deliveries/read-attachment";
-import { opsLoad } from "@/lib/workspace/operations.functions";
+import { opsStockOptions } from "@/lib/workspace/operations.functions";
 import { ContactPhoneInput } from "@/components/workspace/contact-phone-input";
 import { phoneNumber, validWhatsApp, validFullName, transferReferenceMessage } from "@/lib/workspace/model";
 import { pricingLoad } from "@/lib/customer/pricing.functions";
@@ -21,7 +21,7 @@ import { daysRemaining } from '@/lib/stock/traffic-light';
 import { ToolFrame } from '@/components/workspace/tool-frame';
 import { ClientPicker } from "@/components/workspace/client-picker";
 import { ProfileOccupancy } from "@/components/workspace/profile-occupancy";
-import { isStockClosure, profileSlot } from "@/lib/stock/profile-occupancy";
+import { pendingValidation, isStockClosure, profileSlot, stockExpiryQueueState } from "@/lib/stock/profile-occupancy";
 import { StockPlatformMark } from "@/components/workspace/stock-platform-mark";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -286,23 +286,6 @@ export function StockManagerDialog({
   const [clientLoadError, setClientLoadError] = useState(false);
   const [clientsLoading, setClientsLoading] = useState(false);
   const deliveryOpen = Boolean(deliver);
-  useEffect(() => {
-    if (!deliveryOpen || !admin) return;
-    let active = true;
-    void opsLoad({ data: { code } })
-      .then(result => {
-        if (!active) return;
-        setRegisteredClients(result.records
-          .filter(r => r.module === "clients" && r.status === "active" && (!r.data.shopId || r.data.shopId === "main"))
-          .map(r => ({
-            id: r.id, name: r.title, whatsapp: r.data.whatsapp || "", email: r.data.email || "",
-            clientReference: r.clientReference, priceTier: r.priceTier,
-          })));
-      })
-      .catch(() => { if (active) setClientLoadError(true); })
-      .finally(() => { if (active) setClientsLoading(false); });
-    return () => { active = false; };
-  }, [deliveryOpen, admin, code]);
   const [deliverWhatsapp, setDeliverWhatsapp] = useState("");
   const [deliverStockExpires, setDeliverStockExpires] = useState("");
   const deliveryDay = deliver ? businessToday() : "";
@@ -311,20 +294,32 @@ export function StockManagerDialog({
     : "";
   const providerShortfall = providerCoverageEndsEarly(deliver?.providerExpiresOn, deliveryExpiry);
   const [deliverSalePrice, setDeliverSalePrice] = useState("");
-  useEffect(()=>{
-    if(!admin || (!formOpen && !deliveryOpen))return;
-    let active=true;
-    void pricingLoad({data:{code}}).then(rows=>{if(active)setPrices(rows);}).catch(()=>{});
-    void opsLoad({ data: { code } }).then(result => {
-      if (!active) return;
-      const suppliers = result.records.filter(record => record.module === "providers");
-      setProviderCredits(Object.fromEntries(suppliers.map(record =>
-        [record.title.trim().toLowerCase(), Number(record.data.credit || 0)])));
-      setStockProviderNames([...new Set(suppliers.filter(record => record.status === "active")
-        .map(record => record.title.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")));
+  const stockOptionsOpen = formOpen || deliveryOpen;
+  useEffect(() => {
+    if (!admin || !stockOptionsOpen) return;
+    let active = true;
+    void pricingLoad({ data: { code } }).then(rows => {
+      if (active) setPrices(rows);
     }).catch(() => {});
-    return ()=>{active=false;};
-  },[admin,formOpen,deliveryOpen,code]);
+    return () => { active = false; };
+  }, [admin, stockOptionsOpen, code]);
+  useEffect(() => {
+    if (!admin || !stockOptionsOpen) return;
+    let active = true;
+    void opsStockOptions({ data: { code, includeClients: deliveryOpen } }).then(result => {
+      if (!active) return;
+      if (deliveryOpen) setRegisteredClients(result.clients);
+      setProviderCredits(Object.fromEntries(result.providers.map(provider =>
+        [provider.title.trim().toLowerCase(), provider.credit])));
+      setStockProviderNames([...new Set(result.providers.filter(provider => provider.status === "active")
+        .map(provider => provider.title.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")));
+    }).catch(() => {
+      if (active && deliveryOpen) setClientLoadError(true);
+    }).finally(() => {
+      if (active && deliveryOpen) setClientsLoading(false);
+    });
+    return () => { active = false; };
+  }, [admin, stockOptionsOpen, deliveryOpen, code]);
   const formPrice=prices.find(row=>row.key===pricingKey(form.platform,form.stockKind,form.durationMonths || 1));
   useEffect(()=>{
     if(!formOpen || form.id || !formPrice)return;
@@ -371,38 +366,39 @@ export function StockManagerDialog({
   }, [open, load, admin, whatsappTemplate, initialEdit]);
 
   const daysUntil = (value: string | null) => daysRemaining(value,businessToday());
-  const availableIds=useMemo(()=>{const parents=new Set(items.map(x=>x.parentStockId));return new Set(items.filter(x=>x.status==="available"&&(!admin || (!isStockClosure(x.renewalStatus)&&x.renewalStatus!=="Pendiente de recuperación"&&!x.supportCaseId))&&x.accountType!=="split_parent"&&!parents.has(x.id)&&(!x.expiresOn||x.expiresOn>=businessToday())&&(Boolean(x.username&&x.password)||isMicrosoftInvitation(x))).map(x=>x.id));},[items,admin]);
+  const availableIds=useMemo(()=>{const parents=new Set(items.map(x=>x.parentStockId));return new Set(items.filter(x=>x.status==="available"&&!pendingValidation(x.renewalStatus)&&!isStockClosure(x.renewalStatus)&&(!admin || (!isStockClosure(x.renewalStatus)&&x.renewalStatus!=="Pendiente de recuperación"&&!x.supportCaseId))&&x.accountType!=="split_parent"&&!parents.has(x.id)&&(!x.expiresOn||x.expiresOn>=businessToday())&&(Boolean(x.username&&x.password)||isMicrosoftInvitation(x))).map(x=>x.id));},[items,admin]);
 
   // Converted parents use expired as a non-sellable sentinel, not a validity date.
   const parentIds = useMemo(() => new Set(items.map(x => x.parentStockId).filter(Boolean)), [items]);
   const isContainer = (x: StockItem) => parentIds.has(x.id) || x.accountType === "split_parent";
-  const isExpired = (x: StockItem) => (admin && isStockClosure(x.renewalStatus)) || (!isContainer(x) && x.status === "expired") || Boolean(x.expiresOn && x.expiresOn < businessToday());
-  const availableUnits=items.filter(x=>x.status==="available"&&!isContainer(x)&&!isExpired(x));
+  const queueState = (x: StockItem) => stockExpiryQueueState(x, Boolean(x.expiresOn && x.expiresOn < businessToday()));
+  const isExpired = (x: StockItem) => !isContainer(x) && queueState(x)==="expired";
+  const availableUnits=items.filter(x=>x.status==="available"&&!pendingValidation(x.renewalStatus)&&!isStockClosure(x.renewalStatus)&&!isContainer(x)&&!isExpired(x));
   const providers=Array.from(new Set(items.map(x=>x.provider?.trim()).filter(Boolean))).sort((a,b)=>a.localeCompare(b,"es"));
   const dataGapCounts = {
     profileName: items.filter(x=>x.stockKind==="profile"&&!x.profileName?.trim()).length,
     profilePin: items.filter(x=>x.stockKind==="profile"&&!x.profilePin?.trim()).length,
-    providerExpiry: items.filter(x=>!isContainer(x)&&!x.providerExpiresOn).length,
-    clientExpiry: items.filter(x=>!isContainer(x)&&(["assigned","expiring"].includes(x.status)||Boolean(x.clientName||x.deliveredOn))&&!x.expiresOn).length,
+    providerExpiry: items.filter(x=>!isContainer(x)&&!isStockClosure(x.renewalStatus)&&!x.providerExpiresOn).length,
+    clientExpiry: items.filter(x=>!isContainer(x)&&!isStockClosure(x.renewalStatus)&&(["assigned","expiring"].includes(x.status)||Boolean(x.clientName||x.deliveredOn))&&!x.expiresOn).length,
   };
   const duplicateCandidates = useMemo(() => admin ? items.filter(item => Boolean(duplicateComplete(items, item))) : [], [items, admin]);
-  const needsReview = (x: StockItem) => x.status === "review" && (!isExpired(x) || x.renewalStatus === "Pendiente de recuperación");
-  const soldItems = items.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x));
+  const needsReview = (x: StockItem) => !isContainer(x) && queueState(x)==="review";
+  const soldItems = items.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x) && !needsReview(x) && !isStockClosure(x.renewalStatus));
   const renewalItems = useMemo(
-    () => items.filter((x) => ["assigned", "expiring"].includes(x.status) && x.expiresOn && (daysUntil(x.expiresOn) ?? 999) <= 7),
+    () => items.filter((x) => !isContainer(x) && !isExpired(x) && !needsReview(x) && ["assigned", "expiring"].includes(x.status) && !isStockClosure(x.renewalStatus) && x.expiresOn && (daysUntil(x.expiresOn) ?? 999) <= 7),
     [items],
   );
-  const expiredCount = items.filter(isExpired).length;
+  const expiredCount = items.filter(x => isExpired(x) && !isStockClosure(x.renewalStatus)).length;
 
   const tabItems = useMemo(() => {
-    let base = [...items];
-    if (stockTab === "available") base = base.filter((x) => compact&&!initialClient?x.status==="available"&&!isContainer(x)&&!isExpired(x)&&(availability==="all"||(availability==="ready"?availableIds.has(x.id):!availableIds.has(x.id))):admin?availableIds.has(x.id):x.status==="available");
-    if (stockTab === "sold") base = base.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x));
+    let base = items.filter(x=>!isContainer(x)&&!isStockClosure(x.renewalStatus));
+    if (stockTab === "available") base = base.filter((x) => compact&&!initialClient?x.status==="available"&&!pendingValidation(x.renewalStatus)&&!isStockClosure(x.renewalStatus)&&!isContainer(x)&&!isExpired(x)&&(availability==="all"||(availability==="ready"?availableIds.has(x.id):!availableIds.has(x.id))):admin?availableIds.has(x.id):availableUnits.includes(x));
+    if (stockTab === "sold") base = base.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x) && !needsReview(x) && !isStockClosure(x.renewalStatus));
     if (stockTab === "review") base = base.filter(needsReview);
     if (stockTab === "expiring")
-      base = base.filter((x) => (!admin || !isStockClosure(x.renewalStatus)) && ["assigned", "expiring"].includes(x.status) && x.expiresOn && (daysUntil(x.expiresOn) ?? 999) <= 7 && (daysUntil(x.expiresOn) ?? -1) >= 0);
+      base = base.filter((x) => !isContainer(x) && !needsReview(x) && ["assigned", "expiring"].includes(x.status) && x.expiresOn && (daysUntil(x.expiresOn) ?? 999) <= 7 && (daysUntil(x.expiresOn) ?? -1) >= 0);
     if (stockTab === "expired")
-      base = base.filter(isExpired);
+      base = base.filter(x => isExpired(x) && !isStockClosure(x.renewalStatus));
     const needle = q.trim().toLowerCase();
     const activeSiblings = new Map<string, number>();
     if (admin && stockTab === "available") {
@@ -879,8 +875,8 @@ export function StockManagerDialog({
   };
 
   const countTab = (tab: StockTab) => {
-    if (tab === "all") return items.length;
-    if (tab === "available") return admin?availableIds.size:items.filter((x) => x.status === "available").length;
+    if (tab === "all") return items.filter(x=>!isContainer(x)&&!isStockClosure(x.renewalStatus)).length;
+    if (tab === "available") return admin?availableIds.size:availableUnits.length;
     if (tab === "sold") return soldItems.length;
     if (tab === "expiring") return renewalItems.filter((x) => (daysUntil(x.expiresOn) ?? -1) >= 0).length;
     if (tab === "review") return items.filter(needsReview).length;
@@ -1202,7 +1198,7 @@ export function StockManagerDialog({
                 const linkGroup=rootId.startsWith("links:");
                 const groupKey=(x:StockItem)=>isMicrosoftProduct(x.platform)&&!x.parentStockId&&!isContainer(x)?`links:${x.durationMonths}`:x.parentStockId||x.id;
                 const root=linkGroup?undefined:items.find(x=>x.id===rootId);
-                const children=items.filter(x=>linkGroup?groupKey(x)===rootId:x.parentStockId===rootId).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
+                const children=items.filter(x=>!isStockClosure(x.renewalStatus)&&(linkGroup?groupKey(x)===rootId:x.parentStockId===rootId)).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
                 const matched=tabItems.filter(x=>groupKey(x)===rootId);
                 const profileHeader = (account: StockItem, profiles: StockItem[]) => <>
                   <StockPlatformMark name={account.platform} kind="profile" months={account.durationMonths} />
@@ -1258,7 +1254,7 @@ export function StockManagerDialog({
                     const ready=availableIds.has(x.id);
                     const assigned=!isExpired(x)&&["assigned","expiring"].includes(x.status);
                     const days=daysUntil(x.expiresOn);
-                    const label=isExpired(x)?"Baja / vencido":ready?"Disponible":assigned?(days!==null&&days<=7?"Por vencer":"Asignado"):x.status==="available"?"Datos incompletos":STOCK_STATUS_LABELS[x.status];
+                    const label=isExpired(x)?"Vencido":ready?"Disponible":assigned?(days!==null&&days<=7?"Por vencer":"Asignado"):x.status==="available"?"Datos incompletos":STOCK_STATUS_LABELS[x.status];
                     const dot=ready?"bg-emerald-500":x.status==="available"&&!isExpired(x)?"bg-amber-500":statusDot(x);
                     return <div key={x.id} className="flex min-w-0 items-center gap-2 border-b px-2 py-2 last:border-b-0">
                       <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${dot}`}/>
@@ -1274,7 +1270,7 @@ export function StockManagerDialog({
                     const assigned=children.filter(x=>!isExpired(x)&&["assigned","expiring"].includes(x.status)).length;
                     const expired=children.filter(isExpired).length;
                     const other=children.length-available-assigned-expired;
-                    return <details key={rootId} className="seller-disclosure !rounded-none !border-x-0 !border-t-0"><summary><span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-primary"><Link2 className="size-4"/></span><span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-1.5"><strong className="text-sm">Microsoft 365{(children[0]?.durationMonths ?? 1)>1?` · ${children[0].durationMonths} meses`:""}</strong><span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-950 dark:text-sky-200">Links</span></span><span className="mt-1 block text-xs"><span className="font-semibold text-emerald-700 dark:text-emerald-300">{available} disponibles</span> · <span className="text-sky-700 dark:text-sky-300">{assigned} asignados</span>{expired>0?` · ${expired} bajas/vencidos`:""}{other>0?` · ${other} por revisar`:""}</span></span></summary><div className="seller-disclosure-body space-y-1">{children.map(x=>simpleRow(x,true))}</div></details>;
+                    return <details key={rootId} className="seller-disclosure !rounded-none !border-x-0 !border-t-0"><summary><span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-primary"><Link2 className="size-4"/></span><span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-1.5"><strong className="text-sm">Microsoft 365{(children[0]?.durationMonths ?? 1)>1?` · ${children[0].durationMonths} meses`:""}</strong><span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-950 dark:text-sky-200">Links</span></span><span className="mt-1 block text-xs"><span className="font-semibold text-emerald-700 dark:text-emerald-300">{available} disponibles</span> · <span className="text-sky-700 dark:text-sky-300">{assigned} asignados</span>{expired>0?` · ${expired} vencidos`:""}{other>0?` · ${other} por revisar`:""}</span></span></summary><div className="seller-disclosure-body space-y-1">{children.map(x=>simpleRow(x,true))}</div></details>;
                   }
                   if(!root||!children.length){
                     if (matched.every(x => x.stockKind === "profile")) return matched.map(renderUnit);

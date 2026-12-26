@@ -1,3 +1,4 @@
+import {isStockClosure,pendingValidation} from './profile-occupancy.ts';
 import { stockPlatform } from './master-products.ts';
 
 export const DEFAULT_STOCK_MINIMUM = 2;
@@ -19,9 +20,10 @@ export function stockDashboardSummary(rows: DashboardStock[], today: string, min
   const current = rows.filter(r => !r.archived_sale);
   const parents = new Set(current.map(r => r.parent_stock_id).filter(Boolean));
   // A complete account split into profiles is a container, not another sellable unit.
-  const units = current.filter(r => !parents.has(r.id));
-  const saleUnits = [...units, ...rows.filter(r => r.archived_sale)];
-  const expired = (r: DashboardStock) => r.status === 'expired' || Boolean(r.expires_on && r.expires_on < today);
+  const allUnits = current.filter(r => !parents.has(r.id));
+  const units = allUnits.filter(r => !isStockClosure(r.renewal_status) && !pendingValidation(r.renewal_status));
+  const saleUnits = [...allUnits, ...rows.filter(r => r.archived_sale)];
+  const expired = (r: DashboardStock) => r.status !== 'review' && (r.status === 'expired' || Boolean(r.expires_on && r.expires_on < today));
   const isAvailable = (r: DashboardStock) => r.status === 'available' && !expired(r);
   const canRenew = (r: DashboardStock) => r.status !== "available" && r.status !== "review"
     && !["Sin suscripción","Baja anticipada"].includes(r.renewal_status || "");

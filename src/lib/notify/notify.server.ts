@@ -1,3 +1,4 @@
+import { expiryAlertPlatforms } from "@/lib/stock/profile-occupancy";
 import { alexaOrderEvent, alexaRouting, pendingOrderChannels, readAlexaDestinations } from "./alexa-routing";
 import { requestDetailsHeading } from "@/lib/customer/service-request";
 import { extractVoiceMonkeyQuotaUntil } from "./quota";
@@ -267,7 +268,7 @@ async function sendMorningStockNotice(settings: NotifySettings) {
   const rows = [];
   for (let from = 0; ; from += batchSize) {
     const result = await db.from("stock_items")
-      .select("id,platform,status,parent_stock_id,expires_on,delivered_on,cost,sale_price")
+      .select("id,platform,status,parent_stock_id,expires_on,delivered_on,cost,sale_price,renewal_status")
       .is("business_id", null).order("id").range(from, from + batchSize - 1);
     if (result.error) throw result.error;
     rows.push(...result.data);
@@ -309,13 +310,14 @@ async function createStockReviewAlert(settings: NotifySettings) {
   const db=await admin();
   const counts=new Map<string,number>();
   const {opsDB}=await import("@/lib/workspace/operations.server");
-  const {data,error}=await opsDB().from("stock_items").select("platform,stock_kind")
-    .is("business_id",null).or(`expires_on.lte.${today},status.eq.expired`)
-    .in("status",["available","assigned","expiring","expired"])
-    .neq("account_type","split_parent").not("renewal_status","in",'("Sin suscripción","Baja anticipada")');
+  // Include child references even when the child is active or closed. A parent
+  // can use "expired" as a container marker without being a sellable unit.
+  const {data,error}=await opsDB().from("stock_items")
+    .select("id,parent_stock_id,platform,status,account_type,renewal_status,expires_on")
+    .is("business_id",null)
+    .or(`parent_stock_id.not.is.null,expires_on.lt.${today},status.eq.expired`);
   if(error) throw error;
-  for(const row of data||[]){
-    const label=String(row.platform).trim();
+  for(const label of expiryAlertPlatforms(data || [],today)){
     counts.set(label,(counts.get(label)||0)+1);
   }
   if(!counts.size) return 0;
@@ -367,6 +369,7 @@ async function createCyberDocsRenewalAlerts(settings: NotifySettings) {
       "id,cyberdocs_order_id,client_name,service_name,expires_on,renewal_warning_days,renewal_alerted_for",
     )
     .eq("status", "completed")
+    .or('renewal_status.is.null,renewal_status.not.in.("No renovó","Sin suscripción","Baja anticipada","No renovó · Validar cuenta")')
     .not("expires_on", "is", null)
     .gte("expires_on", today)
     .lte("expires_on", horizonDate)
@@ -560,7 +563,9 @@ export async function notifyBackupFailure({ urgent = false } = {}) {
   if (!settings.enabled) return false;
   const body = "Los intentos de respaldo de Martgor terminaron sin una copia verificada. Revisa el semáforo en MA².";
   const [alexa, push] = await Promise.allSettled([
-    notifyAlexaEvent("backup_failure", body, urgent),
+    settings.channelAlexa || settings.channelAlexaApp
+      ? notifyAlexaEvent("backup_failure", body, urgent)
+      : Promise.resolve({ ok: false, skipped: true }),
     settings.channelPush ? sendPushPayload({
       title: "Urgente · Respaldo de Martgor",
       body,
@@ -571,12 +576,12 @@ export async function notifyBackupFailure({ urgent = false } = {}) {
   const alexaSent = alexa.status === "fulfilled" && alexa.value.ok && !alexa.value.skipped;
   const phoneSent = push.status === "fulfilled" && push.value.startsWith("Push enviado a ");
   console.info("martgor_backup_final_notice", { phoneSent, alexaSent });
-  return phoneSent && alexaSent;
+  return settings.channelPush ? phoneSent : alexaSent;
 }
 
 async function sendPushPayload(message: { title: string; body: string; url: string; tag: string }, createKeys = true) {
   const db = await admin();
-  const { data, error } = await db.from("push_subscriptions").select("*").eq("active", true);
+  const { data, error } = await db.from("push_subscriptions").select("endpoint,p256dh,auth").eq("active", true);
   if (error) throw new Error("No se pudieron consultar los dispositivos registrados.");
   const subs = (data ?? []) as Row[];
   if (!subs.length) return "Sin dispositivos registrados";

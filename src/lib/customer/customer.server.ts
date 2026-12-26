@@ -1,6 +1,7 @@
 import { isCommercialPilot } from "@/lib/menus/pilot";
 import { getCookie, setCookie, deleteCookie, getRequestHeader } from "@tanstack/react-start/server";
 import { opsDB, hashToken, readRecord, readRecords } from "@/lib/workspace/operations.server";
+import { CUSTOMER_RECORD_MODULES } from "@/lib/workspace/model";
 const COOKIE = "ma2_customer_session";
 const customerCookie = (slug = "ma2") => slug === "ma2" ? COOKIE : `${COOKIE}_${slug}`;
 
@@ -15,7 +16,7 @@ function setCustomerCookie(name: string, token: string, maxAge: number) {
 }
 export async function customerShop(slug: string) {
   if (slug === "ma2") {
-    const cfg = (await readRecords("config")).find((r) => r.status === "active");
+    const cfg = (await readRecords("config", { status: "active", limit: 1 }))[0];
     const support = [cfg?.data.whatsapp, "528443852364"].find(value => {
       const digits = String(value || "").replace(/\D/g, "");
       return digits.length >= 10 && !["5500000000", "525500000000", "5215500000000"].includes(digits);
@@ -105,8 +106,8 @@ export function hasCustomerSessionCookie(slug = "ma2") {
   return (getCookie(customerCookie(slug)) || getCookie(COOKIE) || "").length === 72;
 }
 
-export async function customerContextForShop(shop: Awaited<ReturnType<typeof customerShop>>) {
-  const name = customerCookie(shop.slug);
+async function scopedCustomer(slug: string, businessId: string | null, accountFields: string) {
+  const name = customerCookie(slug);
   const scoped = getCookie(name);
   const token = scoped || getCookie(COOKIE) || "";
   if (token.length !== 72) throw new Error("Inicia sesión para continuar");
@@ -117,23 +118,32 @@ export async function customerContextForShop(shop: Awaited<ReturnType<typeof cus
     .maybeSingle();
   if (error || !s || Date.parse(s.expires_at) <= Date.now())
     throw new Error("Tu sesión terminó. Vuelve a entrar");
-  const { data: a, error: accountError } = await opsDB()
+  const { data: account, error: accountError } = await opsDB()
     .from("ma2_customer_accounts")
-    .select("*")
+    .select(accountFields)
     .eq("id", s.account_id)
     .eq("active", true)
     .maybeSingle();
-  if (accountError || !a || a.business_id !== shop.id)
+  if (accountError || !account || account.business_id !== businessId)
     throw new Error("Inicia sesión en esta tienda");
-  const client = await readRecord(a.client_id);
+  const client = await readRecord(account.client_id);
   if (client.status !== "active" || client.module !== "clients" ||
-    (shop.id ? client.data.shopId !== shop.id : Boolean(client.data.shopId && client.data.shopId !== "main")))
+    (businessId ? client.data.shopId !== businessId : Boolean(client.data.shopId && client.data.shopId !== "main")))
     throw new Error("Tu acceso está suspendido");
   if (!scoped && name !== COOKIE) {
     const remaining = Math.floor((Date.parse(s.expires_at) - Date.now()) / 1000);
     if (remaining > 0) setCustomerCookie(name, token, remaining);
   }
-  return { account: a, client, shop };
+  return { account, client };
+}
+
+export async function customerContextForShop(shop: Awaited<ReturnType<typeof customerShop>>) {
+  return { ...await scopedCustomer(shop.slug, shop.id, "*"), shop };
+}
+
+export async function customerCatalogTier() {
+  const { account } = await scopedCustomer("ma2", null, "client_id,business_id,price_tier,must_change");
+  return account.price_tier === "reseller" && !account.must_change ? "reseller" : "retail";
 }
 export async function customerLogoutSession(slug = "ma2") {
   const name = customerCookie(slug);
@@ -166,7 +176,8 @@ export async function customerOwner(token: string) {
   return ctx;
 }
 export async function customerRecords(clientId: string, shared = false) {
-  const records = await readRecords();
+  const modules = shared ? [...CUSTOMER_RECORD_MODULES, "notices", "faq"] as const : CUSTOMER_RECORD_MODULES;
+  const records = await readRecords(modules);
   return records.filter(
     (r) =>
       r.data.clientId === clientId ||

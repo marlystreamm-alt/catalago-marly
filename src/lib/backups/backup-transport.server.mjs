@@ -29,24 +29,9 @@ export async function sendBackup(payload, config, request = fetch) {
     : payload?.kind === 'martgor-backup-manifest'
       ? { id: payload.batch, total: payload.total, index: 'manifest' }
       : undefined;
-  const response = await request(config.url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token: config.token, backup, batch }),
-    redirect: 'manual',
-    signal: AbortSignal.timeout(15000),
+  const result = await requestBackupReceiver(config.url, { token: config.token, backup, batch }, {
+    request, signal: AbortSignal.timeout(15000), redirectSignal: AbortSignal.timeout(10000),
   });
-  let result = response;
-  // Apps Script ContentService returns its output via a separate Google URL.
-  if ([301, 302, 303].includes(response.status)) {
-    const target = new URL(response.headers.get('location') || '');
-    if (target.origin !== 'https://script.googleusercontent.com' ||
-        target.username || target.password) throw new Error('Unexpected backup redirect');
-    result = await request(target.href, {
-      method: 'GET', redirect: 'error', signal: AbortSignal.timeout(10000),
-    });
-  }
-  if (!result.ok) throw new Error('Backup receiver HTTP failure');
   const receipt = await result.json();
   if (receipt?.ok !== true || typeof receipt.id !== 'string' ||
       !/^[A-Za-z0-9_-]+$/.test(receipt.id) ||
@@ -55,4 +40,26 @@ export async function sendBackup(payload, config, request = fetch) {
     throw new Error('Backup receiver rejected request');
   }
   return { id: receipt.id, name: receipt.nombre };
+}
+
+export async function requestBackupReceiver(url, body, { request = fetch, signal, redirectSignal = signal }) {
+  const response = await request(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    redirect: 'manual',
+    signal,
+  });
+  let result = response;
+  // Apps Script ContentService returns its output via a separate Google URL.
+  if ([301, 302, 303].includes(response.status)) {
+    const target = new URL(response.headers.get('location') || '');
+    if (target.origin !== 'https://script.googleusercontent.com' ||
+        target.username || target.password) throw new Error('Unexpected backup redirect');
+    result = await request(target.href, {
+      method: 'GET', redirect: 'error', signal: redirectSignal,
+    });
+  }
+  if (!result.ok) throw new Error('Backup receiver HTTP failure');
+  return result;
 }

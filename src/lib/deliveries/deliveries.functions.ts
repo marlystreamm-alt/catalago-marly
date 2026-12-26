@@ -45,23 +45,26 @@ function canOpen(d: ProtectedDeliveryPrivate) {
 }
 
 export const deliveriesList = createServerFn({ method: "POST" })
-  .validator((v: unknown) => vaultAuth.parse(v))
-  .handler(async ({ data }): Promise<ProtectedDelivery[]> => {
+  .validator((v: unknown) => vaultAuth.extend({cursor:z.object({
+    at:z.string().datetime({offset:true}), id:z.string().max(160).regex(/^[a-zA-Z0-9:_-]+$/)
+  }).optional()}).parse(v))
+  .handler(async ({ data }) => {
     const s = await import("./deliveries.server");
     const businessId=await vaultScope(data);
-    const rows = await s.listDeliveryRows(businessId);
+    const rows = await s.listDeliveryRows(businessId,data.cursor);
     const out: ProtectedDelivery[] = [];
     for (const row of rows) {
       try {
         const payload = await s.decryptPayload<ProtectedDeliveryPrivate>(String(row["detail"] ?? ""));
         assertDocumentScope(payload,businessId);
         const normalized = { ...payload, images: Array.isArray(payload.images) ? payload.images.slice(0, 2) : [], attachment: payload.attachment ?? null, imageCount: Array.isArray(payload.images) ? payload.images.length : 0, id: String(row["id"] ?? payload.id) };
-        out.push(publicOf(normalized));
+        out.push(publicOf({...normalized,images:[],attachment:null}));
       } catch {
         // Ignora filas antiguas/no compatibles del log.
       }
     }
-    return out;
+    const last=rows.at(-1);
+    return {items:out, next:rows.length===25 && last ? {at:String(last.created_at),id:String(last.id)} : null};
   });
 
 const createSchema = vaultAuth.extend({
@@ -186,7 +189,9 @@ export const deliveriesPatch = createServerFn({ method: "POST" })
     if (data.status === "active" && d.status === "suspended") kind = "reactivated";
     if (data.status === "revoked") kind = "revoked";
     next.history = [...d.history, { at: now, kind, detail: kind === "edited" ? "Entrega actualizada" : `Estado: ${data.status}` }].slice(-100);
-    await s.saveDeliveryRow(data.id, next);
+    if (row.recovery_revision && (next.notes !== d.notes || next.status !== "revoked" && d.status === "revoked"))
+      throw Error("La asignación cambió. Actualiza la entrega.");
+    await s.saveDeliveryRow(data.id, next, next.status, false, row.recovery_revision);
     return publicOf(next);
   });
 
@@ -238,7 +243,7 @@ export const deliveriesGetLinkToken = createServerFn({ method: "POST" })
       const now = new Date().toISOString();
       d.history = [...d.history, { at: now, kind: "whatsapp" as const, detail: "Enlace preparado para WhatsApp" }].slice(-100);
       d.updatedAt = now;
-      await s.saveDeliveryRow(data.id, d);
+      await s.saveDeliveryRow(data.id, d, d.status, false, row.recovery_revision);
     }
     return { token: d.token, whatsapp: d.whatsapp, platform: d.platform, client: d.client, accessPassword: d.accessPassword ?? "", platformMessage: d.platformMessage ?? "", passwordMessage: d.passwordMessage ?? "" };
   });
@@ -279,7 +284,7 @@ export const deliveriesOpen = createServerFn({ method: "POST" })
     d.lastViewedAt = now;
     d.updatedAt = now;
     d.history = [...d.history, { at: now, kind: "opened" as const, detail: `Acceso #${d.viewCount}` }].slice(-100);
-    await s.saveDeliveryRow(data.id, d, d.status, true);
+    await s.saveDeliveryRow(data.id, d, d.status, true, row.recovery_revision);
     return {
       id: d.id,
       platform: d.platform,
@@ -315,7 +320,7 @@ export const deliveriesReveal = createServerFn({ method: "POST" })
     const now = new Date().toISOString();
     d.updatedAt = now;
     d.history = [...d.history, { at: now, kind: "password_viewed" as const, detail: "Contraseña visualizada" }].slice(-100);
-    await s.saveDeliveryRow(data.id, d, d.status, true);
+    await s.saveDeliveryRow(data.id, d, d.status, true, row.recovery_revision);
     return { password: d.password };
   });
 

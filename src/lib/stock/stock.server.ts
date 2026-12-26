@@ -98,10 +98,10 @@ export async function logStockHistory(stockId:string,businessId:string|null,acti
  const db=await admin(); const {error}=await db.from("stock_history").insert({stock_id:stockId,business_id:businessId,action,detail}); if(error) throw new Error(error.message);
 }
 
-export async function stockRevocationPayload(documentId: string | null, reason: string) {
+export async function stockRevocationPayload(documentId: string | null, reason: string, existing?: Record<string,unknown>|null) {
   if (!documentId) return null;
   const deliveries = await import("@/lib/deliveries/deliveries.server");
-  const row = await deliveries.getDeliveryRow(documentId);
+  const row = existing === undefined ? await deliveries.getDeliveryRow(documentId) : existing;
   if (!row) return null;
   const payload = await deliveries.decryptPayload<ProtectedDeliveryPrivate>(String(row.detail));
   const now = new Date().toISOString();
@@ -151,7 +151,7 @@ export async function verifyStockUnit(id:string,version:string,active:boolean,ex
 
 export async function expireStockReviews() {
   const db = await admin();
-  const {data,error}=await db.from("stock_items").select("id,business_id,updated_at").eq("status","review").or("renewal_status.is.null,renewal_status.neq.Pendiente de recuperación").lt("expires_on",businessToday()).limit(100);
+  const {data,error}=await db.from("stock_items").select("id,business_id,updated_at").eq("status","review").or("renewal_status.is.null,renewal_status.not.in.(\"Pendiente de recuperación\",\"No renovó · Validar cuenta\",\"No renovó\",\"Sin suscripción\",\"Baja anticipada\")").lt("expires_on",businessToday()).limit(100);
   if(error)throw new Error(error.message);
   for(const item of data||[]){
     try{await reviewStock(item.id,item.business_id,item.updated_at,"expire");}

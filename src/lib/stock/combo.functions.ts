@@ -1,3 +1,4 @@
+import { comboBlock } from "./combo-block";
 import {createServerFn} from "@tanstack/react-start";
 import {z} from "zod";
 import {isStockClosure,profileSlot} from "@/lib/stock/profile-occupancy";
@@ -107,17 +108,7 @@ export const comboAssign=createServerFn({method:"POST"}).validator((v:unknown)=>
  }
  const lines = stock.map(unit => {
    const expiry = unit.startsOnSale ? customerExpiryAtDelivery(today, unit.durationMonths) : unit.expiresOn;
-   return [
-     unit.platform + " · " + unit.accountType + (items.get(unit.id)?.gift ? " · Obsequio" : ""),
-     "Usuario: " + unit.username,
-     "Contraseña: " + unit.password,
-     unit.profileName && "Perfil: " + unit.profileName,
-     unit.profilePin && "PIN: " + unit.profilePin,
-     unit.panelUrl && "Link del panel: " + unit.panelUrl,
-     unit.panelUsername && "Usuario del panel: " + unit.panelUsername,
-     unit.panelPassword && "Contraseña del panel: " + unit.panelPassword,
-     expiry && "Vencimiento: " + deliveryDateLabel(expiry),
-   ].filter(Boolean).join("\n");
+   return comboBlock(unit, Boolean(items.get(unit.id)?.gift)) + (expiry ? "\nVencimiento: " + deliveryDateLabel(expiry) : "");
  }).join("\n\n");
  const now = new Date().toISOString();
  const phone = client.data.whatsapp || "";

@@ -1,4 +1,4 @@
-import { isStockClosure } from "@/lib/stock/profile-occupancy";
+import { pendingValidation, matchesExpiryFilter, stockExpiryQueueState, isStockClosure } from "@/lib/stock/profile-occupancy";
 import { stockCredentialsText } from "@/lib/stock/delivery-panel";
 import { ReportAccountButton } from "./support-panel";
 import { DeliveryCard } from "./delivery-card";
@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { InventoryFilterMenu } from "./inventory-filter-menu";
 import { Input } from "@/components/ui/input";
-import { stockAdminHistory, stockAdminList, stockAdminRenewal, stockAdminReactivate, stockAdminVerifyFamily, stockAdminVerifyUnit, stockAdminReleasedSales } from "@/lib/stock/stock.functions";
+import { stockAdminCancelAssignment, stockAdminHistory, stockAdminList, stockAdminRenewal, stockAdminReactivate, stockAdminVerifyFamily, stockAdminVerifyUnit, stockAdminReleasedSales } from "@/lib/stock/stock.functions";
 import { businessToday, expiresAfterMonths } from "@/lib/stock/duration";
 import { compareDeliveries, deliveryDateKey, deliveryDateLabel, newestDeliveryFirst } from "@/lib/stock/delivery-sort";
 import { daysRemaining, renewalTone, TONE_CLASSES, DEFAULT_RENEWAL_LIMITS, type RenewalLimits } from "@/lib/stock/traffic-light";
@@ -55,6 +55,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
   const [reactivating,setReactivating]=useState(false);
   const [editorStock, setEditorStock] = useState<StockItem | null>(null);
   const [editorOrder, setEditorOrder] = useState<OpsRecord | null>(null);
+  const [cancelTarget,setCancelTarget]=useState<StockItem|null>(null);
   const [dialog, setDialog] = useState<{title: string; content: ReactNode} | null>(null);
   const compactDeliveries = scope === "deliveries" || scope === "vigencias";
   const load = async () => {
@@ -65,7 +66,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
       const [current, orders, released] = await Promise.all([
         stockAdminList({ data }),
         scope === "deliveries" || scope === "vigencias" || scope === "closed" ? cyberdocsListOrders({ data }) : Promise.resolve([]),
-        sales || scope === "deliveries" ? stockAdminReleasedSales({ data }) : Promise.resolve([]),
+        sales || compactDeliveries ? stockAdminReleasedSales({ data: {...data,referencesOnly: !sales && scope==="vigencias"} }) : Promise.resolve([]),
       ]);
       setPendingOrderIds(new Set(orders.filter(order=>!["completed","cancelled","rejected"].includes(order.status)).map(order=>order.id)));
       setCompletedOrders(orders.filter(order => order.status === "completed"));
@@ -101,21 +102,22 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
     );
   const tone=(r:StockItem)=>r.status==="expired" && !parents.has(r.id) && r.accountType!=="split_parent"?"expired":renewalTone(daysRemaining(r.expiresOn,today),limits);
   const countdownText=(expiresOn:string|null|undefined)=>{const remaining=daysRemaining(expiresOn||null,today);return remaining===null?"Sin vigencia":remaining===0?"Vence hoy":remaining<0?`Vencido hace ${Math.abs(remaining)} días`:`${remaining} días`;};
-  const isReview=(r:StockItem)=>r.status==="review"&&tone(r)!=="expired";
-  const isClosed=(r:StockItem)=>isStockClosure(r.renewalStatus);
-  const needsValidation=(r:StockItem)=>!isClosed(r)&&(isReview(r)||tone(r)==="expired");
+  const queueState=(r:StockItem)=>{const remaining=daysRemaining(r.expiresOn,today);return stockExpiryQueueState(r,remaining!==null&&remaining<0);};
+  const isReview=(r:StockItem)=>queueState(r)==="review";
+  const isClosed=(r:StockItem)=>queueState(r)==="closed";
+  const needsValidation=(r:StockItem)=>["review","expired"].includes(queueState(r));
   const isDelivered=(r:StockItem)=>!isClosed(r)&&!needsValidation(r)&&Boolean(r.deliveredOn||r.clientName)&&r.status!=="available";
   const hasDelivery = (r: StockItem) => Boolean(r.deliveredOn || r.protectedDeliveryId || isDelivered(r));
-  const inScope=(r:StockItem)=>scope==="vigencias"?!pendingOrderIds.has(r.relatedOrderId)&&(needsValidation(r)||isDelivered(r)):scope==="review"?needsValidation(r):scope==="closed"?isClosed(r):scope==="deliveries"?!isClosed(r)&&!pendingOrderIds.has(r.relatedOrderId)&&(hasDelivery(r)||needsValidation(r)):true;
+  const inScope=(r:StockItem)=>!sales&&scope!=="closed"&&(isClosed(r)||r.status==="available"&&r.renewalStatus==="Acceso verificado"&&(!r.expiresOn||r.expiresOn>=today))?false:scope==="vigencias"?!pendingOrderIds.has(r.relatedOrderId)&&(needsValidation(r)||isDelivered(r)):scope==="review"?needsValidation(r):scope==="closed"?isClosed(r):scope==="deliveries"?!isClosed(r)&&!pendingOrderIds.has(r.relatedOrderId)&&(hasDelivery(r)||needsValidation(r)):true;
   const scoped=assigned.filter(inScope).filter(r=>!scope||scope==="closed"||(!parents.has(r.id)&&r.accountType!=="split_parent")).filter(r=>(!platform||platformFamily(r.platform)===platform)&&(kind==="all"||r.stockKind===kind));
   const rows = scoped.filter((r) => {
       if (sales) return Boolean(r.deliveredOn);
-      if(scope==="vigencias")return days==="all"||(days==="review"?needsValidation(r):tone(r)===days);
+      if(compactDeliveries)return matchesExpiryFilter(r,tone(r),days);
       if(scope==="review"||scope==="closed")return days==="all"||tone(r)===days;
-      if(days==="review")return scope==="deliveries"?needsValidation(r):isReview(r);
-      return (scope==="deliveries" || !isReview(r)) && (days==="all" || tone(r)===days);
+      if(days==="review")return isReview(r);
+      return !isReview(r) && (days==="all" || tone(r)===days);
     }).sort((a,b)=>sales?(b.deliveredOn||"").localeCompare(a.deliveredOn||""):scope==="review"||scope==="closed"?(b.expiresOn||"").localeCompare(a.expiresOn||""):(a.expiresOn||"9999").localeCompare(b.expiresOn||"9999"));
-  const requiresCheck = (row: StockItem) => !sales && (tone(row) === "expired" || isReview(row));
+  const requiresCheck = (row: StockItem) => !sales && needsValidation(row);
   const checkedRoots = new Set<string>();
   const visibleRows = rows.filter(row => {
     if (!requiresCheck(row) || scope) return true;
@@ -165,21 +167,33 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
     }
   }
   const representedManual=new Set(trackingItems.filter(row=>(inScope(row)||isClosed(row))&&!parents.has(row.id)&&row.accountType!=="split_parent").flatMap(row=>[row.relatedOrderId,row.protectedDeliveryId]).filter(Boolean));
+  for(const sale of releasedSales) if(sale.relatedOrderId)representedManual.add(sale.relatedOrderId);
+  if(scope==="deliveries") for(const sale of releasedSales){
+    const combo=comboById.get(sale.relatedOrderId)||priorCombo(sale);
+    if(!combo||!sale.originalStockId)continue;
+    const closed=closedUnitsByCombo.get(combo.id) || new Set<string>();
+    closed.add(sale.originalStockId);
+    closedUnitsByCombo.set(combo.id,closed);
+    if(!groupedRows.get(combo.id)?.length && comboServices(combo).every(x=>closed.has(x.id)))groupedRows.delete(combo.id);
+  }
   const externalAliases = new Set(completedOrders.flatMap(order => [order.id, order.notificationOrderId, order.protectedDeliveryId]).filter(Boolean));
   const representedStock = new Set(trackingItems.filter(row => (inScope(row) || isClosed(row)) && !parents.has(row.id) && row.accountType !== "split_parent").map(row => row.id));
-  const externalVigenciaOrders=scope==="vigencias"&&kind==="all"?completedOrders.filter(order=>
-    !["No renovó", "Sin suscripción"].includes(order.renewalStatus)&&
+  const externalOrders=compactDeliveries&&kind==="all"?completedOrders.filter(order=>
+    !isStockClosure(order.renewalStatus)&&
     ![order.id,order.notificationOrderId,order.protectedDeliveryId].some(alias=>alias&&representedManual.has(alias))&&
     !representedStock.has(order.stockItemId||"")&&
     (!platform||platformFamily(order.serviceName)===platform)&&
     `${order.serviceName} ${order.clientName} ${order.whatsapp} ${order.cyberdocsOrderId}`.toLowerCase().includes(query.trim().toLowerCase())
   ):[];
-  const matchesValidity = (expires: string | null | undefined) =>
-    days === "all" || (days === "review" ? renewalTone(daysRemaining(expires ?? null, today), limits) === "expired"
-      : renewalTone(daysRemaining(expires ?? null, today), limits) === days);
+  const matchesValidity = (expires: string | null | undefined, renewalStatus?:string) =>
+    matchesExpiryFilter({status:"completed",renewalStatus}, renewalTone(daysRemaining(expires ?? null, today),limits),days);
+  const matchesOrder = (order:CyberDocsOrder, filter:string) =>
+    matchesExpiryFilter(order,renewalTone(daysRemaining(order.expiresOn,today),limits),filter);
+  const validationCount = scoped.filter(needsValidation).length +
+    externalOrders.filter(order=>matchesOrder(order,"review")).length;
   const manualRows = scope === "deliveries" && kind === "all" ? manualRecords.filter(record =>
-    !representedManual.has(record.id) && !externalAliases.has(record.id) &&
-    matchesValidity(archivedByOrder.get(record.id)?.expiresOn || record.data.expiresOn) &&
+    !isStockClosure(record.data.renewalStatus) && !representedManual.has(record.id) && !externalAliases.has(record.id) &&
+    matchesValidity(archivedByOrder.get(record.id)?.expiresOn || record.data.expiresOn,record.data.renewalStatus) &&
     (!platform || platformFamily(record.data.platform || record.title) === platform) &&
     `${record.title} ${clientById.get(record.data.clientId)?.title || ""} ${clientById.get(record.data.clientId)?.data.whatsapp || ""}`
       .toLowerCase().includes(query.trim().toLowerCase())) : [];
@@ -187,13 +201,8 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
   const entries: { id: string; group: StockItem[]; date: string; manual?: OpsRecord; external?: CyberDocsOrder; web?: WebOrderRow }[] = [...groupedRows].map(([id,group])=>{const combo=comboById.get(id),row=group[0],record=row?manualById.get(row.relatedOrderId)||manualById.get(row.protectedDeliveryId):undefined;const time=record?.createdAt||webById.get(row?.relatedOrderId||"")?.createdAt||orderDeliveryDates[row?.relatedOrderId||""];return {id,group,manual:undefined as OpsRecord|undefined,date:combo?deliveryDateKey(combo.data.deliveredOn || row?.deliveredOn || combo.createdAt, combo.createdAt):deliveryDateKey(row?.deliveredOn||time,time)}});
   for(const manual of manualRows)entries.push({id:manual.id,group:[],manual,date:deliveryDateKey(manualDate(manual))});
   if (scope === "deliveries") {
-    if (kind === "all") for (const order of completedOrders) {
-      if ([order.id,order.notificationOrderId,order.protectedDeliveryId].some(alias=>alias&&representedManual.has(alias)) ||
-          (order.stockItemId && representedStock.has(order.stockItemId))) continue;
-      if (isStockClosure(order.renewalStatus)) continue;
-      if (platform && platformFamily(order.serviceName) !== platform) continue;
-      if (!matchesValidity(order.expiresOn)) continue;
-      if (!`${order.serviceName} ${order.clientName} ${order.whatsapp} ${order.cyberdocsOrderId}`.toLowerCase().includes(query.trim().toLowerCase())) continue;
+    for (const order of externalOrders) {
+      if (!matchesOrder(order,days)) continue;
       entries.push({ id: order.id, group: [], external: order, date: deliveryDateKey(order.deliveredOn || order.finalizedAt || order.createdAt, order.finalizedAt || undefined) });
     }
     for (const web of webRows) {
@@ -218,9 +227,8 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
   }
   if (scope === "closed") entries.sort(compareDeliveries);
   if(scope==="vigencias"){
-    for(const order of externalVigenciaOrders){
-      if(days==="review")continue;
-      if(days!=="all"&&(days==="unknown"?Boolean(order.expiresOn):renewalTone(daysRemaining(order.expiresOn,today),limits)!==days))continue;
+    for(const order of externalOrders){
+      if (!matchesOrder(order,days)) continue;
       entries.push({id:order.id,group:[],external:order,date:order.expiresOn||"9999-12-31"});
     }
     entries.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
@@ -247,6 +255,15 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
       return true;
     } catch (e) { toast.error(errorText(e)); return false; }
     finally { setBusy(false); }
+  };
+  const cancelAssignment=async()=>{
+    if(!cancelTarget||busy)return;
+    setBusy(true);
+    try{
+      await stockAdminCancelAssignment({data:{code:getSavedCode(),id:cancelTarget.id,accessRecovered:true,version:cancelTarget.updatedAt}});
+      setCancelTarget(null);
+      await load(); onChanged?.(); toast.success("Cuenta recuperada");
+    }catch(error){toast.error(errorText(error));}finally{setBusy(false);}
   };
   const openRelease = (item: StockItem, date: string, blocked: string) => {
     if (blocked) return toast.error(blocked);
@@ -316,6 +333,14 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
       {editorOrder && <ResourcePanel key={editorOrder.id} module="requests" records={[...clients, editorOrder]} entries={[]}
         initialEdit={editorOrder} renderRows={() => null} onEditClose={() => setEditorOrder(null)}
         reload={async () => { await load(); onChanged?.(); }} />}
+      {cancelTarget && <Dialog open onOpenChange={open=>{if(!open&&!busy)setCancelTarget(null)}}>
+        <DialogContent><DialogHeader><DialogTitle>¿Estás seguro?</DialogTitle>
+          <DialogDescription>Cancelar asignación y recuperar cuenta · {cancelTarget.platform} {cancelTarget.profileName} · {cancelTarget.clientName}. Confirma que retiraste el acceso anterior a esta unidad, que funciona y que los demás perfiles conservan su acceso.</DialogDescription>
+        </DialogHeader><div className="flex justify-end gap-2">
+          <Button variant="outline" disabled={busy} onClick={()=>setCancelTarget(null)}>Cancelar</Button>
+          <Button disabled={busy} onClick={cancelAssignment}>Sí</Button>
+        </div></DialogContent>
+      </Dialog>}
       {dialog && <Dialog open onOpenChange={open => { if (!open) { if (dialog.title === "Editar pedido") { void load(); onChanged?.(); } setDialog(null); } }}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto">
           <DialogHeader><DialogTitle>{dialog.title}</DialogTitle>
@@ -329,10 +354,10 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
           onChange={(event) => setQuery(event.target.value)} placeholder="Buscar…" />
         {!sales&&<InventoryFilterMenu count={Number(Boolean(platform))+Number(kind!=="all")+Number(days!=="all")+Number(scope==="deliveries"&&deliveryOrder!=="newest")} onClear={()=>{setPlatform("");setKind("all");setDays("all");setDeliveryOrder(newestDeliveryFirst);}}>
           {scope&&<>
-            <label className="grid gap-1.5 text-xs font-medium"><span>Plataforma</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={platform} onChange={e=>setPlatform(e.target.value)}><option value="">Todas</option>{[...new Set([...assigned.filter(inScope).map(r=>platformFamily(r.platform)),...(scope==="deliveries"?manualRecords.map(r=>platformFamily(r.data.platform||r.title)):[]),...(scope==="vigencias"?externalVigenciaOrders.map(order=>platformFamily(order.serviceName)):[])])].sort((a,b)=>a.localeCompare(b,"es")).map(name=><option key={name}>{name}</option>)}</select></label>
+            <label className="grid gap-1.5 text-xs font-medium"><span>Plataforma</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={platform} onChange={e=>setPlatform(e.target.value)}><option value="">Todas</option>{[...new Set([...assigned.filter(inScope).map(r=>platformFamily(r.platform)),...(scope==="deliveries"?manualRecords.map(r=>platformFamily(r.data.platform||r.title)):[]),...(compactDeliveries?externalOrders.map(order=>platformFamily(order.serviceName)):[])])].sort((a,b)=>a.localeCompare(b,"es")).map(name=><option key={name}>{name}</option>)}</select></label>
             <label className="grid gap-1.5 text-xs font-medium"><span>Tipo de cuenta</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={kind} onChange={e=>setKind(e.target.value)}><option value="all">Todos</option><option value="complete">Completas</option><option value="profile">Perfiles</option></select></label>
           </>}
-          <label className="grid gap-1.5 text-xs font-medium"><span>Vigencia</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={days} onChange={e=>setDays(e.target.value)}>{[["all","Todos"],...(!scope||scope==="vigencias"||scope==="deliveries"?[["review","Validar cuenta"]]:[]),["expired","⚫ Vencidos"],["red",`🔴 0–${limits.red} días`],["yellow",`🟡 ${limits.red+1}–${limits.yellow} días`],["green",`🟢 ${limits.yellow+1}+ días`],["unknown","Sin fecha"]].map(([v,l])=>{const stockCount=v==="review"?scoped.filter(scope==="vigencias"||scope==="deliveries"?needsValidation:isReview).length:scoped.filter(r=>(scope==="vigencias"||scope==="review"||scope==="closed"||!isReview(r))&&(v==="all"||tone(r)===v)).length;const orderCount=scope==="vigencias"&&kind==="all"?externalVigenciaOrders.filter(order=>v==="all"||v==="review"?v==="all":v==="unknown"?!order.expiresOn:renewalTone(daysRemaining(order.expiresOn,today),limits)===v).length:0;return <option key={v} value={v}>{l} ({stockCount+orderCount})</option>})}</select></label>
+          <label className="grid gap-1.5 text-xs font-medium"><span>Vigencia</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={days} onChange={e=>setDays(e.target.value)}>{[["all","Todos"],...(!scope||scope==="vigencias"||scope==="deliveries"?[["review","Validar cuenta"]]:[]),["expired","⚫ Vencidos"],["red",`🔴 0–${limits.red} días`],["yellow",`🟡 ${limits.red+1}–${limits.yellow} días`],["green",`🟢 ${limits.yellow+1}+ días`],["unknown","Sin fecha"]].map(([v,l])=>{const stockCount=compactDeliveries?scoped.filter(r=>matchesExpiryFilter(r,tone(r),v)).length:v==="review"?scoped.filter(isReview).length:scoped.filter(r=>(scope==="review"||scope==="closed"||!isReview(r))&&(v==="all"||tone(r)===v)).length;const orderCount=externalOrders.filter(order=>matchesOrder(order,v)).length;return <option key={v} value={v}>{l} ({stockCount+orderCount})</option>})}</select></label>
           {scope === "deliveries" && <label className="grid gap-1.5 text-xs font-medium"><span>Ordenar por fecha</span><select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={deliveryOrder} onChange={event => setDeliveryOrder(event.target.value === "newest" ? "newest" : "oldest")}><option value="newest">Más recientes</option><option value="oldest">Más antiguas</option></select></label>}
         </InventoryFilterMenu>}
         <DropdownMenu><DropdownMenuTrigger asChild><Button type="button" variant="outline" size="icon" className="size-10 shrink-0" aria-label="Opciones de inventario" title="Opciones de inventario"><Settings className="size-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-52 rounded-xl">
@@ -356,7 +381,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
         </DropdownMenuContent></DropdownMenu>
       </div>
       {error ? <div className="seller-error">{error}</div> : null}
-      {!sales&&scope&&!busy&&<p className="px-1 text-sm text-muted-foreground" role="status"><strong className="text-foreground">{scope==="deliveries"||scope==="vigencias"||scope==="closed"?entries.length:rows.length}</strong> {scope==="vigencias"?"servicios · "+scoped.filter(needsValidation).length+" cuentas por validar":scope==="review"?"pendientes de validar":scope==="closed"?"bajas confirmadas":"entregas y vigencias"}</p>}
+      {!sales&&scope&&!busy&&<p className="px-1 text-sm text-muted-foreground" role="status"><strong className="text-foreground">{scope==="deliveries"||scope==="vigencias"||scope==="closed"?entries.length:rows.length}</strong> {scope==="vigencias"?"servicios · "+validationCount+" cuentas por validar":scope==="review"?"pendientes de validar":scope==="closed"?"bajas confirmadas":"entregas y vigencias"}</p>}
       {sales && showSummary ? (
         <div className="seller-grid">
           <article className="seller-card">
@@ -391,7 +416,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
             credentials={web.credentials ? () => setDialog({ title: "Credenciales", content: <div className="flex flex-wrap gap-2">{web.credentials}</div> }) : undefined} />;
           if (external) {
             const daysLeft = daysRemaining(external.expiresOn, today);
-            const closed = ["No renovó", "Sin suscripción", "Baja anticipada"].includes(external.renewalStatus);
+            const closed = isStockClosure(external.renewalStatus);
             return <DeliveryCard key={id} deliveredOn={date} platform={external.serviceName} client={external.clientName} phone={external.whatsapp}
               expiry={external.expiresOn} countdown={closed ? external.renewalStatus : countdownText(external.expiresOn)} daysLeft={daysLeft}
               tone={TONE_CLASSES[renewalTone(daysLeft, limits)]} edit={() => openExternalOrder(external)}
@@ -421,9 +446,10 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
           const units=group.map((r) => {
             const linkedOrder=ordersByAlias.get(r.relatedOrderId)||ordersByAlias.get(r.protectedDeliveryId);
             const root = trackingItems.find(item=>item.id===(r.parentStockId||r.id));
-            const profiles = root ? items.filter(item=>item.parentStockId===root.id).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id)) : [];
+            const allProfiles = root ? items.filter(item=>item.parentStockId===root.id).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id)) : [];
             const checking = (scope==="vigencias"||requiresCheck(r)) && Boolean(root);
-            const family = root ? [root,...profiles] : [];
+            const family = root ? [root,...allProfiles] : [];
+            const profiles = sales || scope==="closed" ? allProfiles : allProfiles.filter(item=>!isClosed(item));
             const withoutSubscription = checking && family.every(item=>item.renewalStatus==="Sin suscripción");
             const clientWhatsapp = r.clientWhatsapp || linkedOrder?.whatsapp || (!r.parentStockId ? root?.clientWhatsapp : "") || "";
             const verifiedUntil = providerValidity(r, root);
@@ -472,6 +498,8 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                 credentials={closed ? undefined : () => webOrder?.credentials ? setDialog({ title: "Credenciales", content: <div className="flex flex-wrap gap-2">{webOrder.credentials}</div> }) : openCredentials(copy)}
                 onMark={linkedOrder ? () => markExternalNotice(linkedOrder) : canRenew ? () => void saveRenewal(r) : undefined}
                 validity={{ providerDate: verifiedUntil, releaseBlocked, busy,
+                  recover: !sales && !closed && !original.supportCaseId && original.deliveredOn && !pendingValidation(original.renewalStatus) &&
+                    ["assigned","expiring"].includes(original.status) && verifiedUntil>=today ? ()=>setCancelTarget(original) : undefined,
                   renew: canRenew ? () => setDialog({ title: "Confirmar renovación", content: <RenewStockForm
                     expiresOn={r.expiresOn} providerExpiresOn={verifiedUntil} durationMonths={r.durationMonths || 1}
                     onConfirm={async (value, moveId) => {

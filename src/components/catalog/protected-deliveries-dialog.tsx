@@ -1,6 +1,6 @@
 import { ToolFrame } from '@/components/workspace/tool-frame';
 import { GalleryDeliveryImages } from "./platform-gallery-dialog";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Eye, EyeOff, FileUp, History, ImagePlus, KeyRound, Link2, Loader2, MessageCircle, PackageCheck, Pencil, Plus, ShieldCheck, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { friendlyServerError } from "@/lib/server-error";
@@ -112,20 +112,32 @@ export function ProtectedDeliveriesDialog({embedded=false,ownerToken}:{embedded?
   const code = ownerToken ? "" : getSavedCode();
   const credentials=ownerToken?{ownerToken}:{code};
 
-  const refresh = useCallback(async () => {
+  const [next,setNext]=useState<{at:string;id:string}|null>(null);
+  const listRequest=useRef(0);
+  const refresh = useCallback(async (cursor?:{at:string;id:string}) => {
+    const request=++listRequest.current;
     setBusy(true);
     try {
-      const [list, cfg] = await Promise.all([deliveriesList({ data: ownerToken ? {ownerToken} : {code} }), ownerToken ? Promise.resolve({enabled:false}) : deliveriesSaleConfig({ data: { code } })]);
-      setItems(list);
-      setSaleEnabled(cfg.enabled);
+      const [list, cfg] = await Promise.all([
+        deliveriesList({data:{...(ownerToken?{ownerToken}:{code}),cursor}}),
+        cursor||ownerToken ? null : deliveriesSaleConfig({data:{code}})
+      ]);
+      if(request!==listRequest.current)return;
+      setItems(previous=>cursor ? [...previous,...list.items.filter(item=>!previous.some(p=>p.id===item.id))] : list.items);
+      setNext(list.next);
+      if(!cursor)setSaleEnabled(cfg?.enabled??false);
     } catch (e) {
       toast.error(errText(e));
     } finally {
-      setBusy(false);
+      if(request===listRequest.current)setBusy(false);
     }
   }, [code,ownerToken]);
 
-  useEffect(() => { if (open) void refresh(); }, [open, refresh]);
+  useEffect(() => {
+    setItems([]); setNext(null); setSaleEnabled(false);
+    if(open)void refresh();
+    return ()=>{++listRequest.current};
+  }, [open, refresh]);
 
   const reset = () => {
     setPlatform(""); setClient(""); setWhatsapp(""); setUsername(""); setPassword(""); setLink(""); setPanelUsername(""); setPanelPassword(""); setPlatformMessage(DEFAULT_PLATFORM_MESSAGE); setPasswordMessage(DEFAULT_PASSWORD_MESSAGE);
@@ -289,8 +301,9 @@ export function ProtectedDeliveriesDialog({embedded=false,ownerToken}:{embedded?
 
         {history ? <section className="rounded-2xl border border-primary/30 bg-primary/5 p-3"><div className="mb-2 flex items-center gap-2"><History className="size-4" /><p className="min-w-0 flex-1 truncate text-sm font-semibold">Historial · {history.platform}</p><Button size="sm" variant="ghost" onClick={() => setHistoryId(null)}>Cerrar</Button></div><ul className="max-h-52 space-y-1 overflow-y-auto text-xs">{[...history.history].reverse().map((h, i) => <li key={`${h.at}-${i}`} className="rounded-lg bg-background/80 px-2 py-1.5"><b>{fmt(h.at)}</b> · {h.detail}</li>)}</ul></section> : null}
 
-        {items.length === 0 && !busy ? <p className="rounded-2xl border border-dashed p-5 text-center text-sm text-muted-foreground">Todavía no tienes entregas protegidas.</p> : null}
+        {items.length === 0 && !next && !busy ? <p className="rounded-2xl border border-dashed p-5 text-center text-sm text-muted-foreground">Todavía no tienes entregas protegidas.</p> : null}
         <ul className="space-y-2">{items.map((d) => { const state = stateOf(d); return <li key={d.id} className="rounded-2xl border border-border p-3"><div className="flex items-start gap-2"><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{d.platform}{d.client ? ` · ${d.client}` : ""}</p><p className="text-xs text-muted-foreground">{d.viewCount} acceso{d.viewCount === 1 ? "" : "s"} · {d.maxViews === null ? "sin límite" : `límite ${d.maxViews}`} · vence {fmt(d.expiresAt)}{d.imageCount ? ` · ${d.imageCount} foto${d.imageCount === 1 ? "" : "s"}` : ""}</p></div><Badge variant={state === "Activa" ? "default" : "secondary"}>{state}</Badge></div><div className="mt-2 flex flex-wrap gap-1.5"><Button size="sm" variant="outline" onClick={() => void copyPlatformDelivery(d)}><Link2 className="mr-1 size-3.5" />Plataforma</Button><Button size="sm" variant="outline" onClick={() => void sendWhatsappPassword(d)}><MessageCircle className="mr-1 size-3.5" />Contraseña WhatsApp</Button><Button size="sm" variant="outline" onClick={() => setHistoryId(d.id)}><Eye className="mr-1 size-3.5" />Historial</Button><Button size="sm" variant="outline" onClick={() => void openEdit(d)}><Pencil className="mr-1 size-3.5" />Editar</Button>{d.status === "active" ? <Button size="sm" variant="outline" onClick={() => void patch(d, { status: "suspended" })}>Suspender</Button> : d.status === "suspended" ? <Button size="sm" variant="outline" onClick={() => void patch(d, { status: "active" })}>Reactivar</Button> : null}{d.status !== "revoked" ? <Button size="sm" variant="outline" onClick={() => void patch(d, { status: "revoked" })}>Revocar</Button> : null}{!ownerToken&&<Button size="sm" variant="ghost" className="text-destructive" onClick={async () => { if (!confirm("¿Eliminar definitivamente esta entrega y su historial?")) return; try { await deliveriesDelete({ data: { ...credentials, id: d.id } }); setItems((p) => p.filter((x) => x.id !== d.id)); } catch (e) { toast.error(errText(e)); } }}><Trash2 className="size-3.5" /></Button>}</div></li>; })}</ul>
+        {next && <Button type="button" variant="outline" disabled={busy} onClick={()=>void refresh(next)}>Cargar entregas anteriores</Button>}
     </ToolFrame>
   );
 }
