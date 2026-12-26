@@ -16,3 +16,11 @@ export function profileSlot(unit: ProfileState, eligible: boolean): ProfileSlot 
   if (["assigned", "expiring"].includes(unit.status)) return "assigned";
   return eligible && unit.status === "available" && !unit.supportCaseId ? "available" : "blocked";
 }
+
+/** A confirmed closure must never re-enter operational expiry queues just because its date passed. */
+export function stockExpiryQueueState(unit: ProfileState, expiredByDate: boolean): "closed" | "review" | "expired" | "active" {
+  if (isStockClosure(unit.renewalStatus)) return "closed";
+  if (pendingValidation(unit.renewalStatus) || unit.status === "review") return "review";
+  if (unit.status === "expired" || expiredByDate) return "expired";
+  return "active";
+}
