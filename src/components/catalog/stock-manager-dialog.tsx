@@ -387,7 +387,7 @@ export function StockManagerDialog({
     () => items.filter((x) => ["assigned", "expiring"].includes(x.status) && x.expiresOn && (daysUntil(x.expiresOn) ?? 999) <= 7),
     [items],
   );
-  const expiredCount = items.filter(isExpired).length;
+  const expiredCount = items.filter(x => isExpired(x) && !isStockClosure(x.renewalStatus)).length;
 
   const tabItems = useMemo(() => {
     let base = [...items];
@@ -397,7 +397,7 @@ export function StockManagerDialog({
     if (stockTab === "expiring")
       base = base.filter((x) => (!admin || !isStockClosure(x.renewalStatus)) && ["assigned", "expiring"].includes(x.status) && x.expiresOn && (daysUntil(x.expiresOn) ?? 999) <= 7 && (daysUntil(x.expiresOn) ?? -1) >= 0);
     if (stockTab === "expired")
-      base = base.filter(isExpired);
+      base = base.filter(x => isExpired(x) && !isStockClosure(x.renewalStatus));
     const needle = q.trim().toLowerCase();
     const activeSiblings = new Map<string, number>();
     if (admin && stockTab === "available") {
