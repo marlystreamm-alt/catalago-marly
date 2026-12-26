@@ -102,7 +102,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
     );
   const tone=(r:StockItem)=>r.status==="expired" && !parents.has(r.id) && r.accountType!=="split_parent"?"expired":renewalTone(daysRemaining(r.expiresOn,today),limits);
   const countdownText=(expiresOn:string|null|undefined)=>{const remaining=daysRemaining(expiresOn||null,today);return remaining===null?"Sin vigencia":remaining===0?"Vence hoy":remaining<0?`Vencido hace ${Math.abs(remaining)} días`:`${remaining} días`;};
-  const queueState=(r:StockItem)=>stockExpiryQueueState(r, daysRemaining(r.expiresOn,today)!==null && daysRemaining(r.expiresOn,today)!<0);
+  const queueState=(r:StockItem)=>{const remaining=daysRemaining(r.expiresOn,today);return stockExpiryQueueState(r,remaining!==null&&remaining<0);};
   const isReview=(r:StockItem)=>queueState(r)==="review";
   const isClosed=(r:StockItem)=>queueState(r)==="closed";
   const needsValidation=(r:StockItem)=>["review","expired"].includes(queueState(r));
