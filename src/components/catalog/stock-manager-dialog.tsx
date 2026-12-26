@@ -382,9 +382,9 @@ export function StockManagerDialog({
   };
   const duplicateCandidates = useMemo(() => admin ? items.filter(item => Boolean(duplicateComplete(items, item))) : [], [items, admin]);
   const needsReview = (x: StockItem) => x.status === "review" && (!isExpired(x) || x.renewalStatus === "Pendiente de recuperación");
-  const soldItems = items.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x));
+  const soldItems = items.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x) && !isStockClosure(x.renewalStatus));
   const renewalItems = useMemo(
-    () => items.filter((x) => ["assigned", "expiring"].includes(x.status) && x.expiresOn && (daysUntil(x.expiresOn) ?? 999) <= 7),
+    () => items.filter((x) => ["assigned", "expiring"].includes(x.status) && !isStockClosure(x.renewalStatus) && x.expiresOn && (daysUntil(x.expiresOn) ?? 999) <= 7),
     [items],
   );
   const expiredCount = items.filter(x => isExpired(x) && !isStockClosure(x.renewalStatus)).length;
@@ -392,7 +392,7 @@ export function StockManagerDialog({
   const tabItems = useMemo(() => {
     let base = [...items];
     if (stockTab === "available") base = base.filter((x) => compact&&!initialClient?x.status==="available"&&!isContainer(x)&&!isExpired(x)&&(availability==="all"||(availability==="ready"?availableIds.has(x.id):!availableIds.has(x.id))):admin?availableIds.has(x.id):x.status==="available");
-    if (stockTab === "sold") base = base.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x));
+    if (stockTab === "sold") base = base.filter((x) => !isContainer(x) && x.status !== "available" && x.status !== "review" && !isExpired(x) && !isStockClosure(x.renewalStatus));
     if (stockTab === "review") base = base.filter(needsReview);
     if (stockTab === "expiring")
       base = base.filter((x) => (!admin || !isStockClosure(x.renewalStatus)) && ["assigned", "expiring"].includes(x.status) && x.expiresOn && (daysUntil(x.expiresOn) ?? 999) <= 7 && (daysUntil(x.expiresOn) ?? -1) >= 0);
