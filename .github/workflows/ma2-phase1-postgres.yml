@@ -1,0 +1,16 @@
+name: MA2 Phase 1 PostgreSQL rehearsal (synthetic)
+on:
+  push:
+    branches: [audit/ma2-fase1-ensayo-20261226]
+permissions:
+  contents: read
+jobs:
+  isolated-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Native PostgreSQL 17 migration and recovery drill
+        run: bash tests/phase1-postgres-rehearse.sh
