@@ -2,11 +2,21 @@ import {useState,type ReactNode} from "react";
 import {Tv,Pencil,SlidersHorizontal,ChevronUp} from "lucide-react";
 import "./package-card.css";
 import {Button} from "@/components/ui/button";
+import {PackageDeliverySummary,type PackageDeliverySummaryProps} from "@/components/workspace/package-delivery-summary";
 import {StockPlatformMark} from "@/components/workspace/stock-platform-mark";
 type Access={platform:string;username:string;providerExpiresOn?:string|null};
-export type PackageProps={title:string;number:string;status:string;expiry?:string;accounts:Access[];assign?:()=>void;edit?:()=>void;details?:()=>void;busy?:boolean;children?:ReactNode;stockMode?:boolean};
-export function PackageCard({title,number,status,expiry,accounts,assign,edit,details,busy,children,stockMode}:PackageProps){
+export type PackageProps={title:string;number:string;status:string;expiry?:string;accounts:Access[];assign?:()=>void;edit?:()=>void;details?:()=>void;busy?:boolean;children?:ReactNode;stockMode?:boolean;delivery?:PackageDeliverySummaryProps};
+export function PackageCard({title,number,status,expiry,accounts,assign,edit,details,busy,children,stockMode,delivery}:PackageProps){
  const [open,toggle]=useState(true);
+ if(delivery)return <><details className="seller-disclosure delivery-reference-card" data-package-delivery="package">
+  <PackageDeliverySummary title={title} {...delivery}/>
+  <div className="seller-disclosure-body delivery-reference-body">
+    <div className="delivery-reference-tools">
+      {edit&&<Button size="sm" variant="outline" disabled={busy} onClick={edit}><Pencil/>Editar</Button>}
+      {details&&<Button size="sm" variant="outline" disabled={busy} onClick={details}><SlidersHorizontal/>Detalles y acciones</Button>}
+    </div>
+  </div>
+ </details>{children}</>;
  if(stockMode){
   const providerDates=accounts.map(a=>a.providerExpiresOn).filter((date):date is string=>Boolean(date)).sort();
   return <><details className="seller-disclosure !rounded-none !border-x-0 !border-t-0 last:!border-b-0" aria-label={title+" #"+number}>

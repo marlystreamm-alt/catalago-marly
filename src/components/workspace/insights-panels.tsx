@@ -435,7 +435,9 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
           if(linkedRow&&!linkedRow.pair.pending){
             const members=[linkedRow.disney,linkedRow.vix];
             if(combo&&members.some(m=>m?.relatedOrderId!==combo.id))return <p key={id}>Paquete #{linkedRow.pair.numero} · Consulta el historial original de la entrega.</p>;
+            const expiry=members.map(m=>m?.expiresOn).filter((d):d is string=>Boolean(d)).sort()[0]||null;
             return <LinkedPackage key={id} code={getSavedCode()} row={linkedRow} busy={busy}
+              delivery={scope==="deliveries"?{client:members[0]?.clientName||members[1]?.clientName,amount:combo?Number(combo.data.amount||0):members.reduce((n,m)=>n+(m?.salePrice||0),0),expiry,deliveredOn:date,countdown:countdownText(expiry),tone:TONE_CLASSES[renewalTone(daysRemaining(expiry,today),limits)]}:undefined}
               refresh={async()=>{await load();onChanged?.()}}
               status={scope==="closed"?"Baja":members.some(m=>m?.status==="expired")?"Vencida":members.some(m=>m?.supportCaseId)?"Garantía":"Asignada"}
               extra={<><span>Entrega · {deliveryDateLabel(date)}</span>
@@ -577,6 +579,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
           });
           const pack=group[0];
           if(!combo&&pack?.packageAccesses?.length)return <PackageCard key={id} title={pack.platform} number={pack.id.slice(-6).toUpperCase()}
+            delivery={scope==="deliveries"?{client:pack.clientName,amount:pack.salePrice,expiry:pack.expiresOn,deliveredOn:date,countdown:countdownText(pack.expiresOn),tone:TONE_CLASSES[tone(pack)]}:undefined}
             accounts={pack.packageAccesses.map(a=>({platform:a.platform,username:a.username,providerExpiresOn:pack.providerExpiresOn}))}
             expiry={pack.expiresOn||"Por confirmar"} status={scope==="closed"?"Baja":"Asignada"}
             edit={()=>setDialog({title:"Administrar paquete",content:units})} details={()=>setDialog({title:"Detalles y acciones",content:units})}/>;
@@ -593,7 +596,9 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               details: current?.details };
           }) : group.map((unit, index) => ({ id: unit.id, platform: unit.platform, months: unit.durationMonths || 0,
             expires: unit.expiresOn, gift: false, details: units[index] }));
+          const expiry=components.map(unit=>unit.expires).filter((d):d is string=>Boolean(d)).sort()[0]||null;
           return <ComboDeliveryCard key={id} delivered={date} title={combo.title}
+            expiry={expiry} countdown={expiry?countdownText(expiry):"Entregado"} tone={TONE_CLASSES[expiry?renewalTone(daysRemaining(expiry,today),limits):"green"]}
             client={group[0]?.clientName || client?.title || ""} phone={group[0]?.clientWhatsapp || client?.data.whatsapp || ""}
             price={Number(combo.data.amount || 0)} units={components}
             onCopy={() => openCredentials(async () => await comboCopyCredentials({ data: { code: getSavedCode(), id: combo.id } }))}

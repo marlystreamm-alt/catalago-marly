@@ -6,13 +6,14 @@ import {copyText} from "@/lib/browser/clipboard";
 import {stockCredentialsText} from "@/lib/stock/delivery-panel";
 import {toast} from "sonner";
 import {PackageStockModal,PackageAccessSummary,PackageFinancialSummary,PackageEditFields,PackagePicker} from "./package-stock-modal";
+import type {PackageDeliverySummaryProps} from "@/components/workspace/package-delivery-summary";
 import {PackageCard} from "./package-card";
 import {pairWarranty,packageAction,stockAdminHistory} from "@/lib/stock/stock.functions";
 import type {pairedInventory,PairSelection} from "@/lib/stock/paired-inventory";
 import {ReportAccountButton} from "@/components/workspace/support-panel";
 import {RenewStockForm} from "@/components/workspace/stock-validity-form";
 type Row=ReturnType<typeof pairedInventory>["all"][number];
-export function LinkedPackage({row,code,busy,assign,refresh,status,clientId,extra,stockMode}:{stockMode?:boolean;extra?:ReactNode;row:Row;code:string;busy:boolean;assign?:(p:PairSelection)=>void;refresh:()=>Promise<void>;status:string;clientId?:string}){
+export function LinkedPackage({row,code,busy,assign,refresh,status,clientId,extra,stockMode,delivery}:{stockMode?:boolean;delivery?:PackageDeliverySummaryProps;extra?:ReactNode;row:Row;code:string;busy:boolean;assign?:(p:PairSelection)=>void;refresh:()=>Promise<void>;status:string;clientId?:string}){
  const {pair,disney:a,vix:b}=row;
  const [panel,set]=useState(""),[error,fail]=useState(""),[saving,lock]=useState(false);
  const [events,show]=useState<{label:string;action:string;detail:string;createdAt:string}[]>([]);
@@ -44,7 +45,7 @@ export function LinkedPackage({row,code,busy,assign,refresh,status,clientId,extr
  const copyPair=async(whatsapp=false)=>{try{const body=units.map(stockCredentialsText).join("\n\n");await copyText(whatsapp?`Hola ${a.clientName||""}, aquí tienes tus accesos:\n\n${body}${dates[0]?"\nVence: "+dates.join(" / "):""}`:body);toast.success(whatsapp?"Mensaje para WhatsApp copiado":"Accesos copiados");}catch{fail("No se pudieron copiar los accesos.")}};
  const startWarranty=(i:number)=>{select(i);charge("0");setUsers(["",""]);setPasswords(["",""]);open("warranty")};
  const doWarranty=async()=>{if(saving||!users[0].trim()||!passwords[0]||!/^\d{1,7}([.,]\d{1,2})?$/.test(fee))return;lock(true);fail("");try{await pairWarranty({data:{code,numero:pair.numero,ids,versions:[a.updatedAt,b.updatedAt],target:units[target].id,username:users[0],password:passwords[0],cents:Math.round(Number(fee.replace(",","."))*100)}});open("");await refresh();}catch{fail("Actualiza el paquete y revisa la entrega antes de volver a intentar.")}finally{lock(false)}};
- if(stockMode)return <PackageCard stockMode title="Disney+ Anual + ViX Anual" number={number} busy={busy||saving} status={status}
+ if(stockMode||delivery)return <PackageCard stockMode={stockMode} delivery={delivery} title="Disney+ Anual + ViX Anual" number={number} busy={busy||saving} status={status}
    expiry={pair.pending?undefined:dates.join(" / ")||"Por confirmar"} accounts={units.map((u,i)=>({platform:names[i],username:u.username,providerExpiresOn:u.providerExpiresOn}))}
    assign={assignPair} edit={startEdit} details={()=>open("details")}>
    <PackageStockModal mode={panel} title={`Disney+ Anual + ViX Anual · #${number}`} busy={saving} close={()=>open("")}>
