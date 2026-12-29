@@ -6,7 +6,8 @@ const management = z.object({
   code: z.string().min(4).max(200),
   clientId: z.string().uuid(),
   version: z.number().int().positive(),
-  action: z.enum(["status", "issue", "revoke"]),
+  action: z.enum(["status", "issue", "revoke", "approve"]),
+  receipt: z.string().trim().max(400).optional(),
 });
 export type InvitationAction = z.infer<typeof management>;
 

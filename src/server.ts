@@ -2,6 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { getPublicConnection } from "./integrations/supabase/environment";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -47,6 +48,11 @@ function isH3SwallowedErrorBody(body: string): boolean {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      // Fail before invoking any route/backend, including an internal preview render.
+      const target = getPublicConnection();
+      if (new URL(request.url).origin !== target.appOrigin) {
+        return new Response("Origen de MA² no autorizado", { status: 421, headers: { "Cache-Control": "no-store" } });
+      }
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response);

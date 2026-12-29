@@ -20,6 +20,7 @@ export const Route = createFileRoute("/activar-cuenta")({
 });
 
 function ActivateCustomer() {
+  const [receipt,setReceipt]=useState("");
   const started = useRef(false);
   const [token, setToken] = useState("");
   const [screen, setScreen] = useState<"loading" | "form" | "missing" | "login">("loading");
@@ -72,6 +73,7 @@ function ActivateCustomer() {
       setToken("");
       setEmail("");
       setPassword("");
+      setReceipt(status.receipt);
       setScreen("login");
     } catch {
       setError(
@@ -114,16 +116,21 @@ function ActivateCustomer() {
                 )}
                 <Button type="submit" className="min-h-11 w-full" disabled={pending}>
                   <LockKeyhole className="size-4" />
-                  {pending ? "Enviando…" : "Verificar mi correo"}
+                  {pending ? "Preparando…" : "Continuar"}
                 </Button>
               </form>
             </>
           ) : screen === "login" ? (
             <>
               <CheckCircle className="size-7 text-primary" />
-              <h1 className="font-bold text-xl">Revisa tu correo</h1>
+              <h1 className="font-bold text-xl">Confirma desde tu WhatsApp</h1>
               <p>
-                Abre el último enlace en este navegador en los próximos 15 minutos para activar tu cuenta. Si no llega, vuelve a abrir la invitación.
+                Copia este mensaje y respóndelo en el mismo chat de WhatsApp donde recibiste la invitación. Envía solo la solicitud que tú generaste con tu correo. Nunca compartas tu contraseña.
+              </p>
+              <textarea className="w-full" readOnly aria-label="Respuesta para la tienda" value={receipt} onFocus={e=>e.target.select()}/>
+              <Button onClick={async()=>{try{await navigator.clipboard.writeText(receipt);setError("Mensaje copiado.");}catch{setError("Selecciona el mensaje y cópialo.");}}}>Copiar mensaje</Button>
+              <p role="status">{error}</p>
+              <p>Cuando la tienda confirme tu número recibirás el enlace por correo. Completa el registro en 15 minutos desde la solicitud.
               </p>
             </>
           ) : (

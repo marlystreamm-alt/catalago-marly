@@ -1,0 +1,26 @@
+.ma2-package{box-sizing:border-box;container-type:inline-size;width:100%;max-width:470px;margin:0 auto 12px;background:white;color:#252234;border:1px solid #dddbe4;font-family:Arial,sans-serif}
+.ma2-package *{box-sizing:border-box}
+.ma2-package button{display:flex;align-items:center;justify-content:center;cursor:pointer;font:inherit;white-space:nowrap;gap:1.5cqi;color:inherit;background:none;border:0}
+.ma2-package button:disabled{opacity:.5;cursor:default}
+.ma2-package .mp-header{width:100%;display:grid;grid-template-columns:11.8cqi 1fr 29cqi;text-align:left;gap:2.2cqi;padding:3.7cqi 3.2cqi 5.6cqi;white-space:normal;font-size:4.25cqi;line-height:1.35}
+.mp-main,.mp-box>div{display:grid;min-width:0;color:#696775;overflow-wrap:anywhere;gap:1.2cqi}
+.mp-main strong,.mp-box strong{font-size:4.95cqi;color:#252234;font-weight:600}
+.mp-kind{display:flex;align-items:center;gap:2cqi}
+.mp-kind span{background:#ece6fb;color:#6423af;padding:.2cqi 2.2cqi;border-radius:8cqi;font-size:4.8cqi}
+.mp-tv,.mp-state{display:flex;align-items:center;justify-content:center}
+.mp-tv{background:#f1eef7;border-radius:4cqi;height:11.8cqi;color:#208993}
+.mp-tv svg{width:5.7cqi;height:5.7cqi}
+.mp-state{font-size:4.25cqi;gap:1cqi;justify-self:end}
+.mp-state i{width:2.2cqi;height:2.2cqi;flex:none;border-radius:50%;background:#b7791f}
+.mp-state i[data-ready=true]{background:#00ae86}
+.mp-state svg,.mp-actions svg{width:4cqi;height:4cqi;flex:none}
+.mp-box{margin:0 3.2cqi 4.5cqi;background:#f5f4f9;border-radius:3.6cqi;padding:0 3.4cqi;font-size:4.75cqi;line-height:1.35}
+.mp-box>div{gap:3.2cqi;padding:4.3cqi 0}
+.mp-box>div+div{border-top:1px solid #dcdbe5;padding-top:5cqi}
+.mp-box small{font-size:4.2cqi}
+.mp-actions{border-top:1px solid #dedce6;display:flex;align-items:center;gap:2.2cqi;padding:5.6cqi 3.2cqi 3.2cqi;font-size:4.75cqi}
+.mp-actions button{padding:0 2.15cqi;min-height:max(11cqi,42px);border-radius:3.6cqi}
+.mp-actions button:first-child{color:white;background:#09899b}
+.mp-actions button:nth-child(2){background:#f3effb;border:1px solid #ddd9e6}
+.mp-actions button:nth-child(2) svg{color:#9868af}
+.mp-actions button:last-child{padding:0;font-size:4.28cqi}

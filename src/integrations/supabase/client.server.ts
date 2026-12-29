@@ -3,6 +3,7 @@
 // The key must live exclusively in the hosting environment and never in VITE_* variables.
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "./types";
+import { getServiceConnection } from "./environment.server";
 
 function isNewSupabaseApiKey(value: string): boolean {
   return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");
@@ -30,16 +31,7 @@ function createSupabaseFetch(supabaseKey: string, serverKey?: string): typeof fe
 }
 
 function createSupabaseAdminClient() {
-  const SUPABASE_URL = process.env["SUPABASE_URL"] ?? process.env["VITE_SUPABASE_URL"] ?? "https://dqynxsayqpwhjtfuonyd.supabase.co";
-  const SERVICE_ROLE_KEY = process.env["SUPABASE_SERVICE_ROLE_KEY"];
-
-  if (!SUPABASE_URL || !SERVICE_ROLE_KEY) {
-    const missing = [
-      ...(!SUPABASE_URL ? ["SUPABASE_URL"] : []),
-      ...(!SERVICE_ROLE_KEY ? ["SUPABASE_SERVICE_ROLE_KEY"] : []),
-    ];
-    throw new Error(`Missing Supabase server environment variable(s): ${missing.join(", ")}.`);
-  }
+  const { url: SUPABASE_URL, key: SERVICE_ROLE_KEY } = getServiceConnection();
 
   return createClient<Database>(SUPABASE_URL, SERVICE_ROLE_KEY, {
     global: {

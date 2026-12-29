@@ -1515,6 +1515,7 @@ export type Database = {
       };
       stock_items: {
         Row: {
+          package_access_hashes: string[];
           profile_name: string | null;
           provider_expires_on: string | null;
           account_type: string;
@@ -1551,6 +1552,7 @@ export type Database = {
           username: string;
         };
         Insert: {
+          package_access_hashes?: string[];
           profile_name?: string | null;
           provider_expires_on?: string | null;
           account_type?: string;
@@ -1587,6 +1589,7 @@ export type Database = {
           username?: string;
         };
         Update: {
+          package_access_hashes?: string[];
           profile_name?: string | null;
           provider_expires_on?: string | null;
           account_type?: string;
@@ -1729,6 +1732,9 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      ma2_pair_replace: { Args: { p_num:number;p_d:string;p_v:string;p_order:string;p_previous:string;p_next:string;p_target:string;p_dv:string;p_vv:string;p_user:string;p_cipher:string;p_cents:number }; Returns:boolean };
+      ma2_package_action: { Args: { p_users:string[];p_cipher:string[]; p_number:number;p_disney:string;p_vix:string;p_dversion:string;p_vversion:string;p_action:string;p_notes:string[];p_expiry:string|null;p_move:string|null }; Returns:boolean };
+      ma2_stock_confirmed_pair_refs: { Args: Record<string,never>; Returns:{numero:number;tanda:number;disney:string;vix:string;pending:boolean}[] };
       ma2_stock_convert_profiles: {
         Args: { p_id: string; p_business: string | null; p_count: number };
         Returns: number;

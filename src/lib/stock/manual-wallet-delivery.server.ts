@@ -1,3 +1,4 @@
+import { getPublicConnection } from "@/integrations/supabase/environment";
 import { stockDeliveryAccess } from "./delivery-panel";
 import { businessToday, customerExpiryAtDelivery } from "./duration";
 import type { DeliveryAttachment, ProtectedDeliveryPrivate } from "@/lib/deliveries/types";
@@ -36,7 +37,9 @@ export async function deliverManualWithWallet(input:Input){
    const row=await ds.getDeliveryRow(input.requestId);
    if(!row)throw new Error("Entrega registrada; consulta el historial del cliente.");
    const payload=await ds.decryptPayload<ProtectedDeliveryPrivate>(String(row.detail));
-   return {id:input.requestId,token:payload.token,client:client.title,whatsapp:client.data.whatsapp||"",platform:item.platform,clientReference:client.clientReference||""};
+   const deliveryText=[payload.platform,payload.username&&"Usuario: "+payload.username,payload.password&&"Contraseña: "+payload.password,payload.link&&"Enlace: "+payload.link,
+     (payload.notes||"").split("\n").find(line=>line.startsWith("Perfil / PIN:"))].filter(Boolean).join("\n");
+   return {id:input.requestId,token:payload.token,client:client.title,whatsapp:client.data.whatsapp||"",platform:item.platform,clientReference:client.clientReference||"",deliveryText};
  };
  if(item.relatedOrderId===input.requestId&&item.protectedDeliveryId===input.requestId)return saved();
  if(item.status!=="available")throw new Error("La cuenta ya no está disponible.");
@@ -46,7 +49,7 @@ export async function deliverManualWithWallet(input:Input){
  if(input.accessPassword&&input.accessPassword.length<4)throw new Error("La contraseña de protección debe tener al menos cuatro caracteres.");
  const now=new Date().toISOString(),phone=client.data.whatsapp||"",token=ds.randomToken();
  const document:ProtectedDeliveryPrivate={id:input.requestId,createdAt:now,updatedAt:now,platform:item.platform,client:client.title,whatsapp:phone,...stockDeliveryAccess(item, client.priceTier),accessPassword:input.accessPassword,protectedWithPassword:Boolean(input.accessPassword),notes:[item.profilePin?`Perfil / PIN: ${item.profilePin}`:"",input.notes||item.notes].filter(Boolean).join("\n"),images:input.images,attachment:input.attachment,imageCount:input.images.length,expiresAt:input.expiresAt,maxViews:input.maxViews,viewCount:0,lastViewedAt:null,status:input.deferDocument?"suspended":"active",pendingSetup:input.deferDocument,token,history:[{at:now,kind:"created",detail:"Entrega manual"}]};
- const url=`https://martgor.shop/e/${input.requestId}?t=${encodeURIComponent(token)}`;
+ const url=`${getPublicConnection().appOrigin}/e/${input.requestId}?t=${encodeURIComponent(token)}`;
  const payload=await ds.encryptPayload({clientId,platform:item.platform,amount:String(cents/100),deliveryUrl:input.deferDocument?"":url,reply:"Entrega manual",manualStockId:item.id,clientReference:client.clientReference||"",
    ...(cents > 0 && input.paymentMethod ? { stockSalePaymentMethod: input.paymentMethod } : {}),
  });

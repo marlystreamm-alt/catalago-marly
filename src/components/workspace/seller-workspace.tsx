@@ -1,3 +1,4 @@
+import { getPublicConnection } from "@/integrations/supabase/environment";
 import { opsClient } from "./client-picker";
 import { MainStockPlatformImages } from "./stock-platform-mark";
 import { ReportAccountProvider, SupportPanel } from "./support-panel";
@@ -69,6 +70,7 @@ import { AdminBar } from "@/components/catalog/admin-bar";
 import { SystemStatusDialog } from "@/components/catalog/system-status-dialog";
 import { AppearanceEditor } from "@/components/catalog/appearance-editor";
 import { StockComboPlanner } from "@/components/workspace/stock-combo-planner";
+import type { PairSelection } from "@/lib/stock/paired-inventory";
 import { mainAppearanceLoad, mainAppearanceSave } from "@/lib/appearance/main-store.functions";
 import { normalizeAppearance, appearanceStyle, type Appearance } from "@/lib/appearance/theme";
 import {useMa2Appearance} from "@/hooks/use-ma2-appearance";
@@ -403,6 +405,7 @@ export function SellerWorkspace() {
   const [error, setError] = useState("");
   const [tab, setTab] = useState("main");
   const [pendingCombo,setPendingCombo]=useState<import("@/components/customer/web-orders").PendingCombo>();
+  const [selectedPair,setSelectedPair]=useState<PairSelection>();
   const [inventoryView,setInventoryView]=useState<"stock"|"deliveries"|"combos"|"closed">("stock");
   const [selectedSupportId,setSelectedSupportId]=useState("");
   const [supportReplacementId, setSupportReplacementId] = useState("");
@@ -450,7 +453,7 @@ export function SellerWorkspace() {
     void mainAppearanceLoad().then(a=>{setDesign(a);setSavedDesign(a);}).catch(()=>toast.error("No se pudo cargar la apariencia"));
   }, []);
   const navigate = (s: NavigationTarget) => {
-    setPendingCombo(undefined);
+    setPendingCombo(undefined);setSelectedPair(undefined);
     setSection(s==="expiry"||s==="combos"?"inventory":s);
     setInventoryView(s==="expiry"?"deliveries":s==="combos"?"combos":"stock");
     setTab(s==="expiry"?"delivered":"main");
@@ -463,7 +466,7 @@ export function SellerWorkspace() {
     window.scrollTo({ top: 0, behavior: "instant" });
   };
   const changeInventoryView=(view:typeof inventoryView)=>{
-    setInventoryView(view);setTab("main");setSelectedOrderId(null);setAssignClient(null);setStockPlatformFilter(null);setAddStock(false);
+    setSelectedPair(undefined);setInventoryView(view);setTab("main");setSelectedOrderId(null);setAssignClient(null);setStockPlatformFilter(null);setAddStock(false);
   };
   const assign = (id: string) => { const client = records.find(r => r.id === id && r.module === "clients" && r.status === "active"); if (!client) return toast.error("El cliente no está disponible. Actualiza clientes e inténtalo de nuevo."); navigate("inventory"); setAssignClient(client); };
   const resource = (module: Module,subset=records) => (
@@ -527,16 +530,16 @@ export function SellerWorkspace() {
       : orderPanel;
   else if (section === "inventory") content = <div className="space-y-3"><div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Inventario">{([['stock','Stock'],['deliveries','Entregas y vigencias'],['combos','Combos']] as const).map(([key,label])=>{const Icon={stock:Boxes,deliveries:PackageCheck,combos:Gift}[key];const active=inventoryView===key||(key==="stock"&&inventoryView==="closed");return <Button type="button" key={key} variant={active?"default":"outline"} className="h-auto min-h-[4.5rem] min-w-0 flex-col justify-center gap-1 rounded-xl px-1.5 py-2 text-center text-xs leading-tight whitespace-normal break-normal sm:text-sm" aria-pressed={active} onClick={()=>changeInventoryView(key)}><Icon className="size-4 shrink-0" aria-hidden="true"/>{label}</Button>;})}</div>
       {inventoryView==="stock"&&<>
-      <StockManagerDialog key={assignClient?.id || stockPlatformFilter?.key || String(addStock)} embedded compact initialPlatform={stockPlatformFilter} autoAdd={addStock} initialTab="available" onShowClosed={()=>changeInventoryView("closed")} onDelivered={()=>{changeInventoryView("deliveries");void load();}} onValidityChanged={()=>void load()} initialClient={assignClient ? {id:assignClient.id,name:assignClient.title,whatsapp:assignClient.data.whatsapp || "",email:assignClient.data.email||"",clientReference:assignClient.clientReference} : undefined} />
+      <StockManagerDialog key={assignClient?.id || stockPlatformFilter?.key || String(addStock)} embedded compact initialPlatform={stockPlatformFilter} autoAdd={addStock} initialTab="available" onShowClosed={()=>changeInventoryView("closed")} onOpenPair={pair=>{setPendingCombo(undefined);changeInventoryView("combos");setSelectedPair(pair);}} onDelivered={()=>{changeInventoryView("deliveries");void load();}} onValidityChanged={()=>void load()} initialClient={assignClient ? {id:assignClient.id,name:assignClient.title,whatsapp:assignClient.data.whatsapp || "",email:assignClient.data.email||"",clientReference:assignClient.clientReference} : undefined} />
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="sm" onClick={()=>navigate("shop")}>Productos y precios</Button>
       </div>
       </>}
-      {inventoryView==="combos"?<StockComboPlanner records={records} pendingOrder={pendingCombo} onDelivered={()=>{setPendingCombo(undefined);changeInventoryView("deliveries");void load();}}/>:inventoryView==="deliveries"?deliveryHistory:inventoryView!=="stock"&&inventoryHistory(inventoryView)}
+      {inventoryView==="combos"?<StockComboPlanner key={selectedPair?.number??pendingCombo?.id??"general"} records={records} pendingOrder={pendingCombo} selectedPair={selectedPair} onDelivered={()=>{setPendingCombo(undefined);changeInventoryView("deliveries");void load();}}/>:inventoryView==="deliveries"?deliveryHistory:inventoryView!=="stock"&&inventoryHistory(inventoryView)}
     </div>;
   else if (section === "pos") content = <Suspense fallback={<p role="status">Cargando Caja…</p>}><PosPanel /></Suspense>;
   else if (section === "calculator") content = <Suspense fallback={<p role="status">Cargando calculadora…</p>}><CostCalculator /></Suspense>;
-  else if (section === "finance") content = <FinancePanel summaryContent={<>{summary&&<SalesMetrics summary={summary} clients={records.filter(r=>r.module==="clients").length} onNavigate={navigate}/>}<details className="seller-disclosure"><summary>Consultar ventas registradas</summary><div className="seller-disclosure-body"><StockInsights sales showSummary={false}/></div></details></>} />;
+  else if (section === "finance") content = <FinancePanel summaryContent={<><WarrantyExpenses/>{summary&&<SalesMetrics summary={summary} clients={records.filter(r=>r.module==="clients").length} onNavigate={navigate}/>}<details className="seller-disclosure"><summary>Consultar ventas registradas</summary><div className="seller-disclosure-body"><StockInsights sales showSummary={false}/></div></details></>} />;
   else if (section === "wallet")
     content = (
       <div className="space-y-5">
@@ -670,7 +673,7 @@ export function SellerWorkspace() {
       appearance={savedDesign}
       onSection={navigate}
       name="MA²"
-      shareUrl={`${typeof window!=="undefined"?window.location.origin:"https://martgor.shop"}${mainStoreLink()}`}
+      shareUrl={`${getPublicConnection().appOrigin}${mainStoreLink()}`}
       dark={store.prefs.themeMode === "oscuro"}
       onTheme={() =>
         store.setPrefs({ themeMode: store.prefs.themeMode === "oscuro" ? "claro" : "oscuro" })
@@ -701,4 +704,18 @@ export function SellerWorkspace() {
     </ReportAccountProvider>
     </MainStockPlatformImages>
   );
+}
+
+import {pairExpenses} from "@/lib/stock/stock.functions";
+function WarrantyExpenses(){
+ const [list,update]=useState<{event_id:string;created_at:string;pair_number:number;service:string;extra_cents:number}[]>([]);
+ const [msg,setMsg]=useState("");
+ return <details className="seller-disclosure" onToggle={async e=>{
+  if(!e.currentTarget.open)return;
+  update([]);setMsg("Consultando…");
+  try{const rows=await pairExpenses({data:{code:getSavedCode()}});update(rows);setMsg("Gasto adicional acumulado $"+(rows.reduce((a,r)=>a+r.extra_cents,0)/100).toFixed(2)+" MXN");}
+  catch{setMsg("No se pudieron consultar los gastos de garantía.")}}}>
+  <summary>Reemplazos por garantía</summary><p>{msg}</p>
+  {list.map(r=><p key={r.event_id}>{new Date(r.created_at).toLocaleDateString("es-MX",{timeZone:"America/Monterrey"})} · #{r.pair_number} · {r.service} · ${(r.extra_cents/100).toFixed(2)} MXN</p>)}
+ </details>
 }

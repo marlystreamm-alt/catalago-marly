@@ -17,7 +17,7 @@ const client = {
 };
 
 test("Invitation URLs carry the opaque key only in their fragment", () => {
-  const link = new URL(invitationLink(key));
+  const link = new URL(invitationLink(key, "https://martgor.shop"));
   assert.equal(link.origin, "https://martgor.shop");
   assert.equal(link.pathname, "/activar-cuenta");
   assert.equal(link.search, "");
@@ -29,7 +29,7 @@ test("An incomplete or malformed link is not an invitation", () => {
   for (const bad of ["", "x".repeat(64), key.slice(1), key + "1", "a b", "https://example.test"]) {
     assert.equal(validInvite(bad), false);
     assert.equal(invitationToken("#invitacion=" + encodeURIComponent(bad)), "");
-    assert.throws(() => invitationLink(bad));
+    assert.throws(() => invitationLink(bad, "https://martgor.shop"));
   }
   assert.equal(invitationToken("#otro=" + key), "");
 });
@@ -49,7 +49,7 @@ test("Only active contacts of the main shop with a valid WhatsApp can be invited
 });
 
 test("WhatsApp draft encodes the full single-use link and excludes contact data from the text", () => {
-  const link = invitationLink(key);
+  const link = invitationLink(key, "https://martgor.shop");
   const text = invitationText(link);
   const draft = new URL(credentialsWhatsAppUrl(inviteDestination(client), text));
   assert.equal(draft.origin, "https://wa.me");
@@ -61,3 +61,5 @@ test("WhatsApp draft encodes the full single-use link and excludes contact data 
   assert.equal(text.split(link).length, 2);
   assert.doesNotMatch(text, /@|528100000000/);
 });
+
+test("Test invitations use only the explicitly supplied isolated origin", () => assert.equal(new URL(invitationLink(key, "http://localhost:3000")).origin, "http://localhost:3000"));

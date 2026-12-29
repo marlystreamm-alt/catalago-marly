@@ -1,7 +1,4 @@
-export const CUSTOMER_IDENTITY_CALLBACK="https://martgor.shop/recuperar-acceso";
-// Public project configuration, never service credentials.
-export const CUSTOMER_IDENTITY_AUTH_URL="https://dqynxsayqpwhjtfuonyd.supabase.co";
-export const CUSTOMER_IDENTITY_PUBLIC_KEY="sb_publishable_jTnGvywiZOOCaZd_JNZ-6w_pa-SIi7j";
+// Identity endpoints are resolved at use time by the connection policy.
 export const normalizedIdentityEmail=(value:string)=>value.trim().toLowerCase();
 export const isCyberdocLogin=(email:string)=>/^cyberdoc[0-9]+@martgor\.shop$/i.test(email.trim());
 export const GENERATED_ACCESS_WORDS=["luna","nube","sol","rosa","cielo","menta","mar","flor","rio","lago","perla","brisa","olivo","arena","coral","miel"] as const;

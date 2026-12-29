@@ -2,11 +2,28 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { stockDeliveryAccess } from "./delivery-panel";
 import type { StockItem } from "./types";
+import { packageCredentials, validatePackage, duplicateRegistration } from "./registration";
 import { duplicateComplete } from "./duplicate";
 import { businessToday } from "./duration";
 import { STOCK_SALE_PAYMENT_METHODS } from "@/lib/workspace/finance";
 const code=z.string().min(4); const token=z.string().min(10);
-const itemSchema=z.object({ durationMonths:z.number().int().min(1).max(36).default(1), startsOnSale:z.boolean().default(false),  id:z.string().default(""), platform:z.string().min(1).max(100), accountType:z.string().max(100).default(""), stockKind:z.enum(["complete","profile"]).default("complete"), parentStockId:z.string().uuid().nullable().default(null), username:z.string().max(250).default(""), password:z.string().max(1000).default(""), profilePin:z.string().max(100).default(""), profileName:z.string().trim().max(100).optional(), providerExpiresOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), panelUrl:z.string().max(2000).default(""), panelUsername:z.string().max(250).default(""), panelPassword:z.string().max(1000).default(""), provider:z.string().max(160).default(""), catalogRef:z.string().max(160).default(""), clientName:z.string().max(160).default(""), clientWhatsapp:z.string().max(40).default(""), status:z.enum(["available","assigned","expiring","expired","client_replacement","provider_replacement","review"]).default("available"), acquiredOn:z.string().nullable().default(null), deliveredOn:z.string().nullable().default(null), expiresOn:z.string().nullable().default(null), notes:z.string().max(3000).default(""), cost:z.number().finite().min(0).nullable().default(null), salePrice:z.number().min(0).default(0), relatedOrderId:z.string().max(200).default(""), renewalStatus:z.string().max(60).default(""), renewalNotifiedAt:z.string().nullable().default(null), protectedDeliveryId:z.string().default("") });
+const packageAccessSchema=z.object({platform:z.string().trim().min(1).max(100),username:z.string().trim().min(1).max(250),password:z.string().min(1).max(1000),profilePin:z.string().max(100).optional()});
+const itemSchema=z.object({ packageAccesses:z.array(packageAccessSchema).min(2).max(10).optional(), durationMonths:z.number().int().min(1).max(36).default(1), startsOnSale:z.boolean().default(false),  id:z.string().default(""), platform:z.string().min(1).max(100), accountType:z.string().max(100).default(""), stockKind:z.enum(["complete","profile"]).default("complete"), parentStockId:z.string().uuid().nullable().default(null), username:z.string().max(250).default(""), password:z.string().max(1000).default(""), profilePin:z.string().max(100).default(""), profileName:z.string().trim().max(100).optional(), providerExpiresOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), panelUrl:z.string().max(2000).default(""), panelUsername:z.string().max(250).default(""), panelPassword:z.string().max(1000).default(""), provider:z.string().max(160).default(""), catalogRef:z.string().max(160).default(""), clientName:z.string().max(160).default(""), clientWhatsapp:z.string().max(40).default(""), status:z.enum(["available","assigned","expiring","expired","client_replacement","provider_replacement","review"]).default("available"), acquiredOn:z.string().nullable().default(null), deliveredOn:z.string().nullable().default(null), expiresOn:z.string().nullable().default(null), notes:z.string().max(3000).default(""), cost:z.number().finite().min(0).nullable().default(null), salePrice:z.number().min(0).default(0), relatedOrderId:z.string().max(200).default(""), renewalStatus:z.string().max(60).default(""), renewalNotifiedAt:z.string().nullable().default(null), protectedDeliveryId:z.string().default("") });
+function normalizeStockPackage(item:z.infer<typeof itemSchema>,previous?:StockItem) {
+  if (previous?.accountType==="Paquete" && !previous.packageAccesses?.length) throw new Error("No se pudieron recuperar los accesos cifrados del paquete.");
+  if (previous?.packageAccesses?.length) {
+    if (item.platform!==previous.platform || item.stockKind!=="complete" || item.parentStockId)
+      throw new Error("El paquete debe conservar su producto y sus accesos.");
+    return {...item,accountType:"Paquete",username:previous.username,password:previous.password,packageAccesses:previous.packageAccesses};
+  }
+  if (!item.packageAccesses?.length) return item;
+  if (item.id || item.stockKind!=="complete" || item.parentStockId || item.status!=="available" ||
+      item.clientName || item.relatedOrderId || item.protectedDeliveryId || item.cost===null)
+    throw new Error("Registra el paquete como una unidad disponible con costo total.");
+  validatePackage(item.packageAccesses);
+  return {...item,accountType:"Paquete",username:item.packageAccesses[0].username,password:packageCredentials(item.packageAccesses),
+    profilePin:"",profileName:"",panelUrl:"",panelUsername:"",panelPassword:""};
+}
 async function adminGate(v:string){ const {requireAdminCode}=await import("@/lib/notify/notify.server"); await requireAdminCode(v); }
 export const stockAdminDeletedList=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code}).parse(d)).handler(async({data})=>{
   await adminGate(data.code);
@@ -23,6 +40,14 @@ export const stockAdminRestoreDeleted=createServerFn({method:"POST"}).validator(
   return Number(result.data);
 });
 export const stockAdminList=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code}).parse(d)).handler(async({data}):Promise<StockItem[]>=>{await adminGate(data.code); return (await import("./stock.server")).listStock(null);});
+/** Only the authenticated main-store administrator receives these pair references. */
+export const stockAdminPairRefs=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code}).parse(d)).handler(async({data}):Promise<import("./paired-inventory").ConfirmedPair[]>=>{
+  await adminGate(data.code);
+  const {opsDB}=await import("@/lib/workspace/operations.server");
+  const {data:rows,error}=await opsDB().rpc("ma2_stock_confirmed_pair_refs");
+  if(error) throw new Error("No se pudo consultar los paquetes reservados. Actualiza el inventario.");
+  return z.array(z.object({numero:z.number().int().positive(),tanda:z.number().int().positive(),disney:z.string().uuid(),vix:z.string().uuid(),pending:z.boolean()})).parse(rows);
+});
 export const stockAdminReleasedSales=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code}).parse(d)).handler(async({data}):Promise<StockItem[]>=>{
   await adminGate(data.code);
   const {opsDB}=await import("@/lib/workspace/operations.server");
@@ -52,7 +77,7 @@ export const stockAdminClientReference=createServerFn({method:"POST"}).validator
   await adminGate(data.code);
   return (await import("@/lib/customer/order-reference.server")).referenceForStock(data.id);
 });
-export const stockAdminSave=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code,item:itemSchema}).parse(d)).handler(async({data})=>{await adminGate(data.code); const now=new Date().toISOString(); const srv=await import("./stock.server"); const existing=await srv.listStock(null); if(duplicateComplete(existing,{...data.item,businessId:null})) throw new Error("Ya existe una cuenta completa con ese correo en esta plataforma. Para agregar un perfil, selecciona Perfil individual."); const saved=await srv.saveStock({...data.item,businessId:null,createdAt:now,updatedAt:now} as StockItem); await (await import("./stock.server")).logStockHistory(saved.id,null,data.item.id?"editado":"agregado",`${saved.platform} · ${saved.username}`); return saved;});
+export const stockAdminSave=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code,item:itemSchema}).parse(d)).handler(async({data})=>{await adminGate(data.code); const now=new Date().toISOString(); const srv=await import("./stock.server"); const existing=await srv.listStock(null); const previous=existing.find(row=>row.id===data.item.id); if(data.item.id&&!previous)throw new Error("Registro no disponible"); const normalized=normalizeStockPackage(data.item,previous); if(duplicateComplete(existing,{...normalized,businessId:null})) throw new Error("Ya existe una cuenta completa con ese correo en esta plataforma. Para agregar un perfil, selecciona Perfil individual."); const saved=await srv.saveStock({...normalized,businessId:null,createdAt:now,updatedAt:now} as StockItem); await (await import("./stock.server")).logStockHistory(saved.id,null,data.item.id?"editado":"agregado",`${saved.platform} · ${saved.username}`); return saved;});
 export const stockAdminDelete=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code,id:z.string().uuid()}).parse(d)).handler(async({data})=>{
   await adminGate(data.code);
   await (await import("./stock.server")).logStockHistory(data.id,null,"eliminado","Registro enviado a papelera");
@@ -68,7 +93,7 @@ export const stockAdminDelete=createServerFn({method:"POST"}).validator((d:unkno
   return {ok:true as const,undoVersionId};
 });
 async function ownerCtx(t:string, feature?:string){ const m=await import("@/lib/menus/menus.server"); const ctx=await m.requireOwnerCtx(t); m.requireFeature(ctx.business,"stock_manager"); if(feature) m.requireFeature(ctx.business,feature as any); return ctx; }
-export const stockOwnerList=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({token}).parse(d)).handler(async({data}):Promise<StockItem[]>=>{const {business}=await ownerCtx(data.token); const rows=await (await import("./stock.server")).listStock(business.id); if(!business.features.stock_view_password) return rows.map(x=>({...x,password:"",panelPassword:"",profilePin:""})); return rows;});
+export const stockOwnerList=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({token}).parse(d)).handler(async({data}):Promise<StockItem[]>=>{const {business}=await ownerCtx(data.token); const rows=await (await import("./stock.server")).listStock(business.id); if(!business.features.stock_view_password) return rows.map(x=>({...x,password:"",panelPassword:"",profilePin:"",packageAccesses:undefined})); return rows;});
 export const stockOwnerSave = createServerFn({method:"POST"})
   .validator((d:unknown)=>z.object({token,item:itemSchema}).parse(d))
   .handler(async({data})=>{
@@ -78,7 +103,7 @@ export const stockOwnerSave = createServerFn({method:"POST"})
     const previous=existing.find(item=>item.id===data.item.id);
     if(data.item.id&&!previous)throw new Error("Registro no disponible.");
     const item:Omit<StockItem,"createdAt"|"updatedAt">={
-      ...data.item,businessId:business.id,
+      ...normalizeStockPackage(data.item,previous),businessId:business.id,
       // Order and document links are assigned only by their server-side delivery operations.
       protectedDeliveryId:previous?.protectedDeliveryId||"",
       relatedOrderId:previous?.relatedOrderId||"",
@@ -94,10 +119,38 @@ export const stockOwnerSave = createServerFn({method:"POST"})
     if(duplicateComplete(existing,item))throw new Error("Ya existe una cuenta completa con ese correo en esta plataforma.");
     const saved=await srv.saveStock(item);
     await srv.logStockHistory(saved.id,business.id,data.item.id?"editado":"agregado",saved.platform);
-    return business.features.stock_view_password ? saved : {...saved,password:"",panelPassword:"",profilePin:""};
+    return business.features.stock_view_password ? saved : {...saved,password:"",panelPassword:"",profilePin:"",packageAccesses:undefined};
   });
 export const stockOwnerDelete=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({token,id:z.string().uuid()}).parse(d)).handler(async({data})=>{const {business}=await ownerCtx(data.token,"stock_delete"); await (await import("./stock.server")).logStockHistory(data.id,business.id,"eliminado","Registro eliminado"); await (await import("./stock.server")).removeStock(data.id,business.id); return {ok:true as const};});
 
+const batchSchema=z.array(itemSchema).min(1).max(100);
+async function createStockBatch(businessId:string|null, input:z.infer<typeof itemSchema>[]) {
+  const srv=await import("./stock.server");
+  const existing=await srv.listStock(businessId);
+  const reviewed:Omit<StockItem,"createdAt"|"updatedAt">[]=[];
+  for(const [index,raw] of input.entries()){
+    if(raw.id||raw.parentStockId||raw.status!=="available"||raw.clientName||raw.relatedOrderId||raw.protectedDeliveryId)
+      throw new Error("Solo se pueden agregar cuentas nuevas al inventario.");
+    const item={...normalizeStockPackage(raw),id:"draft-"+index,businessId};
+    if(!item.username.trim()||(!item.password.trim()&&!/^https:\/\/aka\.ms\/\S+$/i.test(item.username)))
+      throw new Error("Hay un acceso incompleto en el lote.");
+    if(duplicateRegistration([...existing,...reviewed],item))
+      throw new Error("El lote contiene un acceso duplicado. No se guardó nada.");
+    reviewed.push(item);
+  }
+  const saved=await srv.insertStockBatch(reviewed.map(item=>({...item,id:""})));
+  // Database audit trigger preserves insert history; this secondary history cannot turn a committed insert into a failed sale.
+  await Promise.allSettled(saved.map(item=>srv.logStockHistory(item.id,businessId,"agregado",item.platform)));
+  return saved;
+}
+export const stockAdminBatchSave=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({code,items:batchSchema}).parse(d)).handler(async({data})=>{
+  await adminGate(data.code);return createStockBatch(null,data.items);
+});
+export const stockOwnerBatchSave=createServerFn({method:"POST"}).validator((d:unknown)=>z.object({token,items:batchSchema}).parse(d)).handler(async({data})=>{
+  const {business}=await ownerCtx(data.token,"stock_add");
+  const saved=await createStockBatch(business.id,data.items);
+  return business.features.stock_view_password?saved:saved.map(x=>({...x,password:"",panelPassword:"",profilePin:"",packageAccesses:undefined}));
+});
 const attachmentSchema=z.object({name:z.string().min(1).max(240),type:z.string().max(160).default("application/octet-stream"),dataUrl:z.string().max(8_000_000)}).nullable().default(null);
 const deliverySchema=z.object({ images:z.array(z.string().max(1_800_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/)).max(2).default([]), itemId:z.string().uuid(), clientId:z.string().uuid().optional(), clientName:z.string().max(160).default(""), clientWhatsapp:z.string().max(40).default(""),clientEmail:z.string().max(254).optional(), acceptIncomplete:z.boolean().default(false), stockExpiresOn:z.string().nullable().default(null), accessPassword:z.string().max(200).default(""), expiresAt:z.string().datetime(), maxViews:z.number().int().min(1).max(1000).nullable(), notes:z.string().max(2000).default(""), salePrice:z.number().min(0).default(0), relatedOrderId:z.string().max(200).default(""), attachment:attachmentSchema });
 async function makeDelivery(item:StockItem, clientName:string, clientWhatsapp:string, accessPassword:string, expiresAt:string,maxViews:number|null,notes:string,businessId:string|null,attachment:{name:string;type:string;dataUrl:string}|null,images:string[] = []){ const ds=await import("@/lib/deliveries/deliveries.server"); const now=new Date().toISOString(); const tokenValue=ds.randomToken(); const payload:any={ id:crypto.randomUUID(),businessId,createdAt:now,updatedAt:now,platform:item.platform,client:clientName,whatsapp:clientWhatsapp,...stockDeliveryAccess(item),accessPassword,protectedWithPassword:Boolean(accessPassword),notes:notes||item.notes||(businessId?"":"⚠️ Soporte únicamente al número de WhatsApp 8443852364, evita perder garantía."),images,attachment,imageCount:images.length,expiresAt,maxViews,viewCount:0,lastViewedAt:null,status:"active",token:tokenValue,history:[{at:now,kind:"created",detail:"Entrega creada desde Gestor de stock"}]}; const ins=await ds.insertDelivery(payload); payload.id=ins.id; payload.createdAt=ins.createdAt; await ds.saveDeliveryRow(ins.id,payload); return {id:ins.id,token:tokenValue,whatsapp:clientWhatsapp,client:clientName,platform:item.platform}; }
@@ -243,3 +296,70 @@ export const stockAdminMarkProviderSupport = createServerFn({ method: "POST" })
     await adminGate(data.code);
     return (await import("./stock.server")).markProviderSupport(data.id, data.version);
   });
+
+export const packageAction=createServerFn({method:"POST"}).validator((v:unknown)=>z.object({
+ code,numero:z.number().int().positive(),ids:z.tuple([z.string().uuid(),z.string().uuid()]),
+ versions:z.tuple([z.string().datetime({offset:true}),z.string().datetime({offset:true})]),
+ access:z.array(z.object({username:z.string().trim().min(1).max(250),password:z.string().max(500)})).length(2).optional(),
+ action:z.enum(["edit","renew"]),notes:z.array(z.string().max(1000)).length(2).optional(),
+ expiry:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),move:z.string().uuid().optional()
+}).parse(v)).handler(async({data:d})=>{
+ await adminGate(d.code);
+ const {opsDB}=await import("@/lib/workspace/operations.server");
+ const cipher=await Promise.all((d.access??[]).map(async a=>a.password?await (await import("@/lib/deliveries/deliveries.server")).encryptPayload({password:a.password}):""));
+ const {data,error}=await opsDB().rpc("ma2_package_action",{p_users:d.access?.map(a=>a.username)??[],p_cipher:cipher,p_number:d.numero,p_disney:d.ids[0],p_vix:d.ids[1],
+ p_dversion:d.versions[0],p_vversion:d.versions[1],p_action:d.action,p_notes:d.notes??[],p_expiry:d.expiry??null,p_move:d.move??null});
+ if(error||data!==true)throw Error("No se guardaron los cambios. Verifica la vigencia y actualiza el paquete.");
+ return true;
+});
+
+export const pairWarranty=createServerFn({method:"POST"}).validator((v:unknown)=>z.object({
+ code, numero:z.number().int().positive(), ids:z.tuple([z.string().uuid(),z.string().uuid()]),
+ versions:z.tuple([z.string().datetime({offset:true}),z.string().datetime({offset:true})]),
+ target:z.string().uuid(),username:z.string().trim().min(1).max(250),password:z.string().min(1).max(500),
+ cents:z.number().int().min(0).max(2147483647)
+}).parse(v)).handler(async({data:d})=>{
+ await adminGate(d.code);
+ const {opsDB}=await import("@/lib/workspace/operations.server");
+ const {encryptPayload}=await import("@/lib/deliveries/deliveries.server");
+ const {decryptPayload}=await import("@/lib/deliveries/deliveries.server");
+ const {replaceBlock}=await import("./warranty-text");
+ const {rowToStock}=await import("./stock.server");
+ const db=opsDB();
+ const invalid=()=>new Error("Verifica el paquete y la entrega original.");
+ if(!d.ids.includes(d.target))throw invalid();
+ const {data:item}=await db.from("stock_items").select("*").eq("id",d.target).is("business_id",null).single();
+ if(!item||!["assigned","provider_replacement"].includes(item.status))throw invalid();
+ const unit=await rowToStock(item);
+ const {data:order}=await db.from("ma2_ops_records").select("payload_cipher").eq("id",item.related_order_id).eq("module","requests").eq("status","completed").single();
+ if(!order)throw invalid();
+ const payload=await decryptPayload<Record<string,string>>(order.payload_cipher);
+ const ids=JSON.parse(payload.comboStockIds);
+ if(!Array.isArray(ids)||!d.ids.every(id=>ids.filter(x=>x===id).length===1))throw invalid();
+ let previous="",next="";
+ if(item.protected_delivery_id){
+  if(item.protected_delivery_id!==item.related_order_id||!payload.deliveryUrl)throw invalid();
+  const {data:doc}=await db.from("notification_log").select("detail").eq("id",item.protected_delivery_id).eq("channel","protected_delivery").is("delivery_business_id",null).single();
+  if(!doc)throw invalid();
+  previous=doc.detail;
+  const record=await decryptPayload<Record<string,string>>(previous);
+  if(record.id!==item.related_order_id||record.status!=="active")throw invalid();
+  next=await encryptPayload({...record,notes:replaceBlock(record.notes,unit,d.username,d.password),updatedAt:new Date().toISOString()});
+ }else{
+  if(payload.deliveryUrl)throw invalid();
+  next=await encryptPayload({...payload,reply:replaceBlock(payload.reply,unit,d.username,d.password)});
+ }
+ const {data,error}=await db.rpc("ma2_pair_replace",{p_order:order.payload_cipher,p_previous:previous,p_next:next,p_num:d.numero,p_d:d.ids[0],p_v:d.ids[1],
+ p_target:d.target,p_dv:d.versions[0],p_vv:d.versions[1],p_user:d.username,
+ p_cipher:await encryptPayload({password:d.password}),p_cents:d.cents});
+ if(error||data!==true)throw Error("Verifica entrega, disponibilidad y versión del paquete.");
+ return true;
+});
+
+export const pairExpenses=createServerFn({method:"POST"}).validator((v:unknown)=>z.object({code}).parse(v)).handler(async({data:d})=>{
+ await adminGate(d.code);
+ const {opsDB}=await import("@/lib/workspace/operations.server");
+ const {data,error,count}=await opsDB().from("ma2_pair_warranty").select("event_id,created_at,pair_number,service,extra_cents",{count:"exact"}).order("created_at",{ascending:false});
+ if(error||!data||count!==data.length)throw Error("Consulta incompleta");
+ return data as {event_id:string;created_at:string;pair_number:number;service:string;extra_cents:number}[];
+});

@@ -1,3 +1,4 @@
+import { getPublicConnection } from "@/integrations/supabase/environment";
 import {createServerFn} from "@tanstack/react-start";
 import {z} from "zod";
 import {isStockClosure,profileSlot} from "@/lib/stock/profile-occupancy";
@@ -32,9 +33,14 @@ type ComboInventoryRow = {
   renewal_status: string | null;
 };
 async function gate(code:string){await (await import("@/lib/notify/notify.server")).requireAdminCode(code);}
-export const comboStockLoad=createServerFn({method:"POST"}).validator((v:unknown)=>auth.extend({kind}).parse(v)).handler(async({data})=>{
+export const comboStockLoad=createServerFn({method:"POST"}).validator((v:unknown)=>auth.extend({kind,packageNumber:z.number().int().positive().optional()}).parse(v)).handler(async({data})=>{
  await gate(data.code);
  const db=(await import("@/lib/workspace/operations.server")).opsDB();
+ const refs=await db.rpc("ma2_stock_confirmed_pair_refs");
+ if(refs.error)throw Error("No se pudo comprobar la vinculación de paquetes.");
+ const reserved=new Set((refs.data??[]).flatMap((p:{disney:string;vix:string})=>[p.disney,p.vix]));
+ const pick=refs.data?.find((p:{numero:number;pending:boolean})=>p.pending&&p.numero===data.packageNumber);
+ if(data.packageNumber&&!pick)throw Error("El paquete ya no está disponible.");
  const inventory: ComboInventoryRow[] = [];
  for (let from = 0; ; from += 500) {
    const { data: rows, error } = await db.from("stock_items")
@@ -65,19 +71,19 @@ export const comboStockLoad=createServerFn({method:"POST"}).validator((v:unknown
  };
  const occupancy = (row: ComboInventoryRow) => (families.get(row.parent_stock_id || "") || [row]).map(unit =>
    profileSlot({ status: unit.status, renewalStatus: unit.renewal_status, supportCaseId: unit.support_case_id }, Boolean(eligible(unit))));
- return inventory.filter(row => eligible(row) && (data.kind === "mixed" || row.stock_kind === data.kind))
+ return inventory.filter(row => (!reserved.has(row.id)||pick?.disney===row.id||pick?.vix===row.id) && eligible(row) && (data.kind === "mixed" || row.stock_kind === data.kind))
  .sort((a, b) => a.platform.localeCompare(b.platform, "es") || a.id.localeCompare(b.id)).map(row => ({
    id: String(row.id), platform: String(row.platform), type: String(row.account_type),
    stockKind: row.stock_kind === "profile" ? "profile" as const : "complete" as const,
    email: (row.parent_stock_id ? byId.get(row.parent_stock_id)?.username : null) || row.username,
    profileName: row.profile_name || "",
    occupancy: row.stock_kind === "profile" ? occupancy(row) : [],
-   months: Number(row.duration_months), expires: row.expires_on as string | null,
+   providerExpiry: row.provider_expires_on as string|null, months: Number(row.duration_months), expires: row.expires_on as string | null,
    version: String(row.updated_at), price: Number(row.sale_price) > 0 ? Number(row.sale_price)
      : Number(prices.get(pricingKey(row.platform, row.stock_kind, row.duration_months))?.retail_cents || 0) / 100,
  }));
 });
-export const comboAssign=createServerFn({method:"POST"}).validator((v:unknown)=>auth.extend({requestId:z.string().uuid(),pendingOrderId:z.string().uuid().optional(),clientId:z.string().uuid(),title:z.string().trim().min(2).max(140),kind,protected:z.boolean(),items:z.array(comboUnit).min(2).max(20)}).parse(v)).handler(async({data})=>{
+export const comboAssign=createServerFn({method:"POST"}).validator((v:unknown)=>auth.extend({packageNumber:z.number().int().positive().optional(),requestId:z.string().uuid(),pendingOrderId:z.string().uuid().optional(),clientId:z.string().uuid(),title:z.string().trim().min(2).max(140),kind,protected:z.boolean(),items:z.array(comboUnit).min(2).max(20)}).parse(v)).handler(async({data})=>{
  await gate(data.code);
  const ops=await import("@/lib/workspace/operations.server"),ds=await import("@/lib/deliveries/deliveries.server"),db=ops.opsDB();
  const client=await ops.readRecord(data.clientId);
@@ -97,6 +103,17 @@ export const comboAssign=createServerFn({method:"POST"}).validator((v:unknown)=>
  const {data:raw,error}=await db.from("stock_items").select("*").in("id",ids).is("business_id",null);
  if(error||raw?.length!==ids.length)throw new Error("No se encontraron todas las cuentas");
  const stock=await Promise.all(raw.map((r:any)=>(import("./stock.server")).then(s=>s.rowToStock(r))));
+ const refs=await db.rpc("ma2_stock_confirmed_pair_refs");
+ if(refs.error)throw Error("Actualiza los paquetes antes de entregar.");
+ const involved=(refs.data??[]).filter((p:{disney:string;vix:string})=>items.has(p.disney)||items.has(p.vix));
+ const pair=involved[0];
+ if(pair||data.packageNumber){
+  if(involved.length!==1||!pair?.pending||pair.numero!==data.packageNumber||!items.has(pair.disney)||!items.has(pair.vix)||
+     items.get(pair.disney)?.gift||items.get(pair.vix)?.gift||stock.length!==3||
+     !stock.some(u=>items.get(u.id)?.gift&&/\bspotify\b/i.test(u.platform)&&u.durationMonths===3))throw Error("Elige un paquete completo y su obsequio Spotify de tres meses.");
+  const order=[pair.disney,pair.vix];
+  stock.sort((a,b)=>(order.indexOf(a.id)+3)%3-(order.indexOf(b.id)+3)%3);
+ }
  const { businessToday, customerExpiryAtDelivery } = await import("./duration");
  const { deliveryDateLabel } = await import("./delivery-sort");
  const today = businessToday();
@@ -107,6 +124,7 @@ export const comboAssign=createServerFn({method:"POST"}).validator((v:unknown)=>
  }
  const lines = stock.map(unit => {
    const expiry = unit.startsOnSale ? customerExpiryAtDelivery(today, unit.durationMonths) : unit.expiresOn;
+   if(unit.packageAccesses?.length) return stockCredentialsText(unit)+(expiry?"\nVencimiento: "+deliveryDateLabel(expiry):"");
    return [
      unit.platform + " · " + unit.accountType + (items.get(unit.id)?.gift ? " · Obsequio" : ""),
      "Usuario: " + unit.username,
@@ -126,7 +144,7 @@ export const comboAssign=createServerFn({method:"POST"}).validator((v:unknown)=>
  if(data.protected){
   const token=ds.randomToken(),accessPassword=ds.randomToken().slice(0,12);
   const payload:ProtectedDeliveryPrivate={id:data.requestId,createdAt:now,updatedAt:now,platform:data.title,client:client.title,whatsapp:phone,username:"",password:"",link:"",notes:lines,images:[],attachment:null,expiresAt:new Date(Date.now()+7*86400000).toISOString(),maxViews:null,viewCount:0,lastViewedAt:null,status:"active",imageCount:0,protectedWithPassword:true,history:[{at:now,kind:"created",detail:"Combo desde inventario"}],accessPassword,token};
-  document=await ds.encryptPayload(payload);url="https://martgor.shop/e/"+data.requestId+"?t="+encodeURIComponent(token);reply="Documento: "+url+"\nContraseña: "+accessPassword;
+  document=await ds.encryptPayload(payload);url=getPublicConnection().appOrigin+"/e/"+data.requestId+"?t="+encodeURIComponent(token);reply="Documento: "+url+"\nContraseña: "+accessPassword;
  }
  reply+=transferReferenceMessage(client.clientReference);
  const payload=await ds.encryptPayload({clientId:client.id,platform:data.title,amount:String(total),message:stock.map(s=>s.platform).join(" · "),reply,deliveryUrl:url,comboStockIds:JSON.stringify(ids),comboComposition:composition,deliveredOn:today,pendingOrderId:data.pendingOrderId,

@@ -13,8 +13,8 @@ const cookies=new Map();
 let pending, sent, call, verified=email;
 const db={
  from(table){
-  const q={select:()=>q,eq:()=>q,is:()=>q,gt:()=>q,
-   maybeSingle:()=>({data:table==="ma2_customer_invitations"?{client_id:client.id,client_version:1}:table==="ma2_activation_requests"?pending:null}),
+  const q={update:r=>{Object.assign(pending,r);return q;},select:()=>q,eq:()=>q,is:()=>q,gt:()=>q,
+   maybeSingle:()=>({data:table==="ma2_customer_invitations"?{client_id:client.id,client_version:1,token_hash:"d".repeat(64),expires_at:new Date(Date.now()+900000).toISOString()}:table==="ma2_activation_requests"?pending:null}),
    upsert:r=>{pending=r;return {};}};
   return q;
  },
@@ -25,6 +25,7 @@ const db={
  }
 };
 const stub=(id,namedExports)=>mock.module(id,{namedExports});
+stub("../src/integrations/supabase/environment.ts",{getPublicConnection:()=>({mode:"test",url:"http://127.0.0.1:54321",appOrigin:"http://localhost:3000",callback:"http://localhost:3000/recuperar-acceso",key:"sb_publishable_fixture"})});
 stub("@tanstack/react-start",{createServerFn:()=>({handler:fn=>fn,validator:parse=>({handler:fn=>({data})=>fn({data:parse(data)})})})});
 stub("@tanstack/react-start/server",{setResponseHeader:()=>{},setCookie:(k,v,o)=>cookies.set(k,{v,o}),getCookie:k=>cookies.get(k)?.v,deleteCookie:k=>cookies.delete(k)});
 stub("../src/lib/workspace/operations.server.ts",{opsDB:()=>db,hashToken:()=>"d".repeat(64),readRecord:async id=>{assert.equal(id,client.id);return client;}});
@@ -36,7 +37,12 @@ stub("../src/lib/customer/identity.server.ts",{verifiedCustomerIdentity:async(t,
 }});
 const {activateCustomerInvitation,manageCustomerInvitation}=await import("../src/lib/customer/invitation.functions.ts");
 const {customerConfirmInvitation}=await import("../src/lib/customer/identity.functions.ts");
-const start=()=>activateCustomerInvitation({data:{email,password,token}});
+const start=async(selected=email)=>{
+ const result=await activateCustomerInvitation({data:{email:selected,password,token}});
+ if(typeof result==="string")return result;
+ await manageCustomerInvitation({data:{code:"fake-test",clientId:client.id,version:1,action:"approve",receipt:result.receipt}});
+ return "sent";
+};
 test("WhatsApp describes the exact order",()=>{
  assert.match(invitationText("demo"),/correo personal.*elige tu contraseña.*confirma tu correo/);
 });
@@ -47,7 +53,7 @@ test("different store rejected before sending",async()=>{
 test("email and password first, verified callback consumes original password without a second form",async()=>{
  assert.equal(await start(),"sent");
  assert.equal(pending.client_id,client.id);
- assert.equal(new URL(sent.options.emailRedirectTo).searchParams.get("confirmar"),pending.request_id);
+ assert.equal(new URL(sent.options.emailRedirectTo).origin,"http://localhost:3000");assert.equal(new URL(sent.options.emailRedirectTo).searchParams.get("confirmar"),pending.request_id);
  const {v,o}=cookies.get(proofCookie);
  assert.ok(o.httpOnly&&o.secure&&o.maxAge===900&&o.sameSite==="lax");
  assert.ok(!JSON.stringify([v,sent,pending]).includes(password));
@@ -81,7 +87,7 @@ test("separate browser needs a password from the verified mailbox owner",async()
 test("the invitee may choose their email without a recorded contact address",async()=>{
  const chosen="chosen@example.test";
  sent=undefined;
- assert.equal(await activateCustomerInvitation({data:{email:chosen,password,token}}),"sent");
+ assert.equal(await start(chosen),"sent");
  assert.equal(sent.email,chosen);assert.equal(pending.email,chosen);
  assert.equal(pending.client_id,client.id);
 });
@@ -92,7 +98,7 @@ test("a different verified mailbox cannot confirm the chosen address",async()=>{
 });
 test("admin can issue with no pre-recorded email",async()=>{
  const invite=await manageCustomerInvitation({data:{code:"fake-test",clientId:client.id,version:1,action:"issue"}});
- assert.match(invite.link,/https:\/\/martgor\.shop\/activar-cuenta#invitacion=[a-f0-9]{64}$/);
+ assert.match(invite.link,/http:\/\/localhost:3000\/activar-cuenta#invitacion=[a-f0-9]{64}$/);
  assert.equal(invite.phone,"528100000000");
 });
 test("runtime pause denies redeem and callback before contacting identity or data",async()=>{

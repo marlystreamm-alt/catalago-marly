@@ -181,12 +181,13 @@ export async function customerOwner(token: string) {
   if (ctx.business.serviceKind && ctx.business.serviceKind !== "store") throw new Error("Portal no disponible.");
   return ctx;
 }
-export async function customerRecords(clientId: string, shared = false) {
+export async function customerRecords(clientId: string, shared = false, shopId: string | null = null) {
   const modules = shared ? [...CUSTOMER_RECORD_MODULES, "notices", "faq"] as const : CUSTOMER_RECORD_MODULES;
   const records = await readRecords(modules);
   return records.filter(
     (r) =>
-      r.data.clientId === clientId ||
-      (shared && ["notices", "faq"].includes(r.module) && r.status === "active"),
+      (shopId === null ? !r.data.shopId || r.data.shopId === "main" : r.data.shopId === shopId) &&
+      (r.data.clientId === clientId ||
+       (shared && shopId === null && ["notices", "faq"].includes(r.module) && r.status === "active")),
   );
 }

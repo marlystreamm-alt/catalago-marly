@@ -1,3 +1,4 @@
+import { scheduledJobsAllowed } from "../../src/integrations/supabase/environment.server.ts";
 import { scheduledBackup } from "../../src/lib/backups/backup-cycle.server.mjs";
 import { recordBackupOutcome } from "../../src/lib/backups/backup-health.server.mjs";
 import { backupConfig } from "../../src/lib/backups/backup-transport.server.mjs";
@@ -6,6 +7,7 @@ import { readSnapshot } from "../../src/lib/backups/backup-snapshot.server.mjs";
 import { supabaseAdmin } from "../../src/integrations/supabase/client.server.ts";
 
 export default async function (request, context) {
+  if (!scheduledJobsAllowed(context?.deploy?.context)) return Response.json({ok:true,disabled:true});
   const now = new Date();
   if (request && process.env.MA2_BACKUP_MODE === "live" && now.getUTCHours() === 9 &&
       now.getUTCMinutes() < 15) {

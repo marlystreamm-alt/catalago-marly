@@ -1,3 +1,4 @@
+import { getPublicConnection } from "@/integrations/supabase/environment";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { ProtectedDeliveryPrivate } from "./types";
@@ -68,7 +69,7 @@ export const createOrderDocument = createServerFn({ method: "POST" })
     };
     const detail = await delivery.encryptPayload(document);
     const requestPayload = request ? await delivery.encryptPayload({
-      ...request.data, deliveryUrl: `https://martgor.shop/e/${data.id}?t=${encodeURIComponent(document.token)}`,
+      ...request.data, deliveryUrl: `${getPublicConnection().appOrigin}/e/${data.id}?t=${encodeURIComponent(document.token)}`,
       orderDocumentId: data.id,
     }) : null;
     const result = await ops.opsDB().rpc("ma2_publish_order_document", {

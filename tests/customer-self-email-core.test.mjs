@@ -19,6 +19,7 @@ const modules = new Map([
  ["lib/customer/customer.server.ts",["customerThrottle"]],
  ["lib/customer/main-admin.server.ts",["mainAdminEmail"]],
  ["lib/customer/identity.server.ts",["verifiedCustomerIdentity"]],
+ ["integrations/supabase/environment.ts",["getPublicConnection"]],
 ]);
 const hooks=registerHooks({
  resolve(specifier,context,next){
@@ -52,12 +53,13 @@ function reset(){
 }
 reset();
 function query(table){
- let predicates=[];
+ let predicates=[],change;
  const rows=()=>table==="ma2_customer_invitations"?[invite].filter(Boolean):table==="ma2_activation_requests"?[pending].filter(Boolean):table==="ma2_customer_accounts"?accounts:[];
  const q={
   select(){return q;},eq(k,v){predicates.push(r=>r[k]===v);return q;},
   is(k,v){predicates.push(r=>r[k]===v);return q;},gt(k,v){predicates.push(r=>r[k]>v);return q;},
-  async maybeSingle(){return {data:rows().find(r=>predicates.every(p=>p(r)))??null};},
+  update(value){change=value;return q;},
+  async maybeSingle(){const row=rows().find(r=>predicates.every(p=>p(r)));if(change&&row)Object.assign(row,change);return {data:row??null};},
   async upsert(row){assert.equal(table,"ma2_activation_requests");assert.equal(row.client_id,client.id);pending=row;return {};},
   delete(){assert.equal(table,"ma2_customer_invitations");return {eq(k,v){assert.equal(k,"client_id");assert.equal(v,client.id);invite=null;pending=null;return {};}};}
  };
@@ -83,6 +85,7 @@ const db={
  }
 };
 Object.assign(fixture,{
+  getPublicConnection:()=>({mode:"test",url:"http://127.0.0.1:54321",appOrigin:"http://localhost:3000",callback:"http://localhost:3000/recuperar-acceso",key:"sb_publishable_fixture"}),
   opsDB:()=>db,hashToken:digest,readRecord:async id=>{assert.equal(id,client.id);return client;},
   requireAdminCode:async()=>{if(!adminAllowed)throw Error("No autorizado");return {};},
   customerThrottle:async()=>{},mainAdminEmail:()=> "admin@example.test",
@@ -91,17 +94,23 @@ Object.assign(fixture,{
 });
 const issue=()=>manageInvitation({code:"fake-test",clientId:client.id,version:client.version,action:"issue"});
 async function token(){return invitationToken(new URL((await issue()).link).hash);}
-const activate=(key,email=chosen)=>redeemInvitation({token:key,email,password});
+const request=(key,email=chosen)=>redeemInvitation({token:key,email,password});
+const approve=receipt=>manageInvitation({code:"test",clientId:client.id,version:client.version,action:"approve",receipt});
+const activate=async(key,email=chosen)=>{
+ const result=await request(key,email);
+ if(typeof result==="string")return result;
+ await approve(result.receipt);return "sent";
+};
 const finish=(id,extra={})=>confirmInvitation({accessToken:"x".repeat(80),requestId:id,...extra});
 test("admin invites a selected contact without email; issue uses only the stored WhatsApp, version and secret",async()=>{
- reset();const out=await issue();const key=invitationToken(new URL(out.link).hash);
+ reset();const out=await issue();const key=invitationToken(new URL(out.link).hash);assert.equal(new URL(out.link).origin,"http://localhost:3000");
  assert.equal(out.phone,"528100000000");assert.equal(key.length,64);assert.equal(invite.token_hash,digest("ma2:customer-invitation:"+key));
  assert.ok(Date.parse(out.expiresAt)-Date.now()>86390000);assert.equal(mail.length,0);assert.equal(client.data.email,undefined);
 });
 test("customer chooses a new email even if the old ficha has a different one; verified login is bound to existing id",async()=>{
  reset();client.data.email="historico@example.test";const key=await token();
  assert.equal(await activate(key),"sent");assert.equal(mail[0].email,chosen);
- const req=pending.request_id;assert.equal(new URL(mail[0].options.emailRedirectTo).searchParams.get("confirmar"),req);
+ const req=pending.request_id;assert.equal(new URL(mail[0].options.emailRedirectTo).origin,"http://localhost:3000");assert.equal(new URL(mail[0].options.emailRedirectTo).searchParams.get("confirmar"),req);
  assert.equal(pending.client_id,client.id);assert.equal(accounts.length,0);
  const proof=cookies.get(proofCookie);assert.ok(proof.o.httpOnly&&proof.o.secure&&proof.o.sameSite==="lax"&&proof.o.maxAge===900);
  assert.ok(!JSON.stringify([proof,mail,pending]).includes(password));
@@ -164,5 +173,22 @@ test("compiled return refuses issue, redeem and confirm even with the hosting fl
  assert.equal(await activate("f".repeat(64)),"invalid");
  await assert.rejects(finish(randomUUID()),/pausadas/);
  assert.equal(invite,null);assert.equal(mail.length,0);assert.equal(accounts.length,0);
+});
+test("forwarded invitation and mailbox alone cannot activate; wrong, stale and replayed receipts fail",async()=>{
+ reset();const key=await token(),first=await request(key);
+ assert.equal(mail.length,0);assert.ok(pending.token_hash!==invite.token_hash);
+ await assert.rejects(finish(pending.request_id,{password}),/venció/);
+ adminAllowed=false;await assert.rejects(approve(first.receipt),/No autorizado/);adminAllowed=true;
+ await assert.rejects(approve(first.receipt.replace(chosen,"wrong@example.test")));
+ const next=await request(key);await assert.rejects(approve(first.receipt));
+ assert.equal(mail.length,0);assert.equal(accounts.length,0);
+ await approve(next.receipt);await assert.rejects(approve(next.receipt));
+ assert.equal(mail.length,1);
+});
+test("approval fails on revoked, expired or foreign contact",async()=>{
+ reset();const first=await request(await token());client.data.shopId="foreign";
+ await assert.rejects(approve(first.receipt));client.data.shopId="main";
+ pending.expires_at="2000-01-01T00:00:00Z";await assert.rejects(approve(first.receipt));
+ const second=await request(await token());await issue();await assert.rejects(approve(second.receipt));assert.equal(mail.length,0);
 });
 test.after(()=>{hooks.deregister();delete globalThis[fixtureKey];});

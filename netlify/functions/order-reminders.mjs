@@ -1,7 +1,9 @@
+import { scheduledJobsAllowed } from "../../src/integrations/supabase/environment.server.ts";
 import { runPendingReminders } from "../../src/lib/notify/notify.server.ts";
 import { opsDB } from "../../src/lib/workspace/operations.server.ts";
 
-export default async () => {
+export default async (_request, context) => {
+  if (!scheduledJobsAllowed(context?.deploy?.context)) return Response.json({ok:true,disabled:true});
   const [reminders, finance, expiry] = await Promise.allSettled([
     runPendingReminders(),
     opsDB().rpc("martgor_finance_generate_period_reports"),

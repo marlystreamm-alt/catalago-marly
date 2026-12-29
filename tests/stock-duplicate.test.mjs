@@ -1,10 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import ts from 'typescript';
-const source=await readFile(new URL('../src/lib/stock/duplicate.ts',import.meta.url),'utf8');
-const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
-const {duplicateComplete}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
+import {duplicateComplete} from "../src/lib/stock/duplicate.ts";
 const original={id:'old',businessId:null,stockKind:'complete',platform:'Prime Video',username:'fixture@example.test'};
 test('blocks only the same complete account in the same platform and business',()=>{
   assert.equal(duplicateComplete([original],{...original,id:'',username:' FIXTURE@example.test ',platform:'Prime Video '}),original);

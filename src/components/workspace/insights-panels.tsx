@@ -1,3 +1,7 @@
+import {LinkedPackage} from "../catalog/linked-package";
+import {PackageCard} from "../catalog/package-card";
+import {pairedInventory,type ConfirmedPair} from "@/lib/stock/paired-inventory";
+import {stockAdminPairRefs} from "@/lib/stock/stock.functions";
 import { isStockClosure } from "@/lib/stock/profile-occupancy";
 import { stockCredentialsText } from "@/lib/stock/delivery-panel";
 import { ReportAccountButton } from "./support-panel";
@@ -36,6 +40,7 @@ import { BusinessTools } from "@/components/catalog/business-tools";
 import { menusList } from "@/lib/menus/menus.functions";
 import type { MenuBusiness } from "@/lib/menus/types";
 export function StockInsights({ sales = false, showSummary = true, limits=DEFAULT_RENEWAL_LIMITS, onChanged, scope, comboRecords=[], manualRecords=[], clients=[], onShowClosed, webRows=[], refreshKey=0 }: { sales?: boolean; showSummary?:boolean; limits?:RenewalLimits; onChanged?:()=>void; scope?:"deliveries"|"review"|"closed"|"vigencias"; comboRecords?:OpsRecord[]; manualRecords?:OpsRecord[]; clients?:OpsRecord[]; onShowClosed?:()=>void; webRows?:WebOrderRow[]; refreshKey?:number }) {
+  const [refs,setRefs]=useState<ConfirmedPair[]>([]);
   const [items, setItems] = useState<StockItem[]>([]);
   const [releasedSales, setReleasedSales] = useState<StockItem[]>([]);
   const [pendingOrderIds,setPendingOrderIds]=useState<Set<string>>(new Set());
@@ -62,13 +67,16 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
     setError("");
     try {
       const data = { code: getSavedCode() };
-      const [current, orders, released] = await Promise.all([
+      const [current, orders, released, pairs] = await Promise.all([
+
         stockAdminList({ data }),
         scope === "deliveries" || scope === "vigencias" || scope === "closed" ? cyberdocsListOrders({ data }) : Promise.resolve([]),
         sales || scope === "deliveries" ? stockAdminReleasedSales({ data }) : Promise.resolve([]),
+        stockAdminPairRefs({data}),
       ]);
       setPendingOrderIds(new Set(orders.filter(order=>!["completed","cancelled","rejected"].includes(order.status)).map(order=>order.id)));
       setCompletedOrders(orders.filter(order => order.status === "completed"));
+      setRefs(pairs);
       setItems(sales ? [...current, ...released] : current);
       setReleasedSales(released);
     } catch (e) {
@@ -136,10 +144,13 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
   const priorCombo = (row: StockItem) => comboUnitsByStock.get(row.originalStockId || row.id)?.find(
     link => link.service.originalDelivered === row.deliveredOn && link.service.originalOrder === row.relatedOrderId,
   )?.record;
+  const linked=pairedInventory(items,refs,new Set<string>(),"").all;
+  const linkedById=new Map(linked.flatMap(r=>[r.pair.disney,r.pair.vix].map(i=>[i,r] as const)));
   const groupedRows = new Map<string, StockItem[]>();
   for (const row of visibleRows) {
     const combo = comboById.get(row.relatedOrderId) || priorCombo(row);
-    const id = scope === "deliveries" && combo ? combo.id : row.id;
+    const match=linkedById.get(row.id);
+    const id = scope === "deliveries" && combo ? combo.id : match?"pair-"+match.pair.numero:row.id;
     const group = groupedRows.get(id) || [];
     group.push(row);
     groupedRows.set(id, group);
@@ -396,6 +407,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               expiry={external.expiresOn} countdown={closed ? external.renewalStatus : countdownText(external.expiresOn)} daysLeft={daysLeft}
               tone={TONE_CLASSES[renewalTone(daysLeft, limits)]} edit={() => openExternalOrder(external)}
               onMark={closed ? undefined : () => markExternalNotice(external)}
+              copyCredentials={scope==="deliveries"&&!closed&&external.protectedDeliveryId?()=>openCredentials(()=>cyberdocsCopyCredentials({data:{code:getSavedCode(),orderId:external.id}})):undefined}
               credentials={!closed && external.protectedDeliveryId ? () => openCredentials(
                 () => cyberdocsCopyCredentials({ data: { code: getSavedCode(), orderId: external.id } }),
                 external.protectedDeliveryId || undefined) : undefined}
@@ -418,6 +430,18 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               credentials={!archived && (documentId || text) ? () => openCredentials(text ? async () => text : undefined, documentId) : undefined} />;
           }
           const combo=scope==="deliveries"?comboById.get(id):undefined;
+          const linkedRow=group.map(x=>linkedById.get(x.id)).find(Boolean)||
+            (combo?comboServices(combo).map(x=>linkedById.get(x.id)).find(Boolean):undefined);
+          if(linkedRow&&!linkedRow.pair.pending){
+            const members=[linkedRow.disney,linkedRow.vix];
+            if(combo&&members.some(m=>m?.relatedOrderId!==combo.id))return <p key={id}>Paquete #{linkedRow.pair.numero} · Consulta el historial original de la entrega.</p>;
+            return <LinkedPackage key={id} code={getSavedCode()} row={linkedRow} busy={busy}
+              refresh={async()=>{await load();onChanged?.()}}
+              status={scope==="closed"?"Baja":members.some(m=>m?.status==="expired")?"Vencida":members.some(m=>m?.supportCaseId)?"Garantía":"Asignada"}
+              extra={<><span>Entrega · {deliveryDateLabel(date)}</span>
+              {combo&&<>{comboServices(combo).filter(s=>s.gift).map(s=><span key={s.id}>Obsequio · {s.platform}</span>)}
+              <button type="button" onClick={()=>openCredentials(async()=>await comboCopyCredentials({data:{code:getSavedCode(),id:combo.id}}))}>Accesos de la entrega</button></>}</>}/>;
+          }
           const units=group.map((r) => {
             const linkedOrder=ordersByAlias.get(r.relatedOrderId)||ordersByAlias.get(r.protectedDeliveryId);
             const root = trackingItems.find(item=>item.id===(r.parentStockId||r.id));
@@ -469,6 +493,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                 client={r.clientName || linkedClient?.title} phone={phone} expiry={r.expiresOn} amount={webOrder?.amount ?? r.salePrice}
                 countdown={closed ? "Sin suscripción" : countdownText(r.expiresOn)} daysLeft={delta} tone={TONE_CLASSES[closed ? "expired" : color]}
                 edit={() => linkedOrder ? openExternalOrder(linkedOrder) : linkedRequest ? setEditorOrder(linkedRequest) : setEditorStock(items.find(item => item.id === r.id) || r)}
+                copyCredentials={scope==="deliveries"&&!closed&&!webOrder?.credentials ? ()=>openCredentials(copy):undefined}
                 credentials={closed ? undefined : () => webOrder?.credentials ? setDialog({ title: "Credenciales", content: <div className="flex flex-wrap gap-2">{webOrder.credentials}</div> }) : openCredentials(copy)}
                 onMark={linkedOrder ? () => markExternalNotice(linkedOrder) : canRenew ? () => void saveRenewal(r) : undefined}
                 validity={{ providerDate: verifiedUntil, releaseBlocked, busy,
@@ -550,6 +575,11 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               </div>
             </details>;
           });
+          const pack=group[0];
+          if(!combo&&pack?.packageAccesses?.length)return <PackageCard key={id} title={pack.platform} number={pack.id.slice(-6).toUpperCase()}
+            accounts={pack.packageAccesses.map(a=>({platform:a.platform,username:a.username,providerExpiresOn:pack.providerExpiresOn}))}
+            expiry={pack.expiresOn||"Por confirmar"} status={scope==="closed"?"Baja":"Asignada"}
+            edit={()=>setDialog({title:"Administrar paquete",content:units})} details={()=>setDialog({title:"Detalles y acciones",content:units})}/>;
           if (!combo) return units.length > 1 ? <section key={id} className="grid gap-2">{units}</section> : units[0];
           const client = clientById.get(combo.data.clientId);
           const metadata = comboServices(combo).filter(service => !closedUnitsByCombo.get(combo.id)?.has(service.id));

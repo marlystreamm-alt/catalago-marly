@@ -33,6 +33,7 @@ export const customerSignUp = createServerFn({ method: "POST" })
     const c = await server(),
       s = await ops(),
       store = await c.customerShop(data.slug);
+    if(!store.id)throw Error("Solicita a MA² tu invitación personal para activar tu cuenta.");
     const {validWhatsApp,phoneNumber,validFullName}=await import("@/lib/workspace/model");
     if(!validFullName(data.name))throw new Error("Escribe tu nombre completo y apellido");
     if(!validWhatsApp(data.whatsapp)) throw new Error("Escribe un WhatsApp válido con lada");
@@ -136,7 +137,7 @@ async function readCustomerDashboard(ctx: Awaited<ReturnType<typeof import("./cu
   const [entries, orders, records, reportSettings] = await Promise.all([
     s.walletEntries(ctx.client.id),
     allPages<{id:string;title:string;amount_cents:number;expires_on:string|null;created_at:string}>(offset=>scopedOrders().range(offset,offset+499)),
-    c.customerRecords(ctx.client.id, !ctx.shop.id),
+    c.customerRecords(ctx.client.id, !ctx.shop.id, ctx.shop.id),
     ctx.shop.id ? null : import("@/lib/reports/settings.server").then((settings) => settings.loadReportSettings()).catch(() => null),
   ]);
 
@@ -401,7 +402,7 @@ export const customerComboDelivery = createServerFn({ method: "POST" })
     const context = await c.customerContext(data.slug);
     if (context.shop.id || context.account.must_change) throw new Error("Entrega no disponible");
     return (await import("./combo-access.server")).readComboUnit(
-      context.client.id, await c.customerRecords(context.client.id), data.orderId,
+      context.client.id, await c.customerRecords(context.client.id, false, context.shop.id), data.orderId,
     );
   });
 
@@ -465,7 +466,7 @@ export const customerSubmit = createServerFn({ method: "POST" })
       if (!data.orderId)
         throw new Error("Selecciona un servicio asignado y vigente.");
     }
-    const records = await c.customerRecords(ctx.client.id);
+    const records = await c.customerRecords(ctx.client.id, false, ctx.shop.id);
     let purchaseTitle = "";
     let purchaseAgeDays: number | null = null;
     let replacementPurchaseId: string | undefined;

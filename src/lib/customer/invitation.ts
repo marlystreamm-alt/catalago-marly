@@ -8,16 +8,16 @@ export function invitationToken(fragment: string) {
   return validInvite(value) ? value : "";
 }
 
-export function invitationLink(token: string) {
+export function invitationLink(token: string, appOrigin: string) {
   if (!validInvite(token)) throw new Error("Invitación no disponible");
   // Keep the opaque secret out of HTTP request paths and server access logs.
-  return "https://martgor.shop" + activationPath + "#invitacion=" + token;
+  return new URL(appOrigin).origin + activationPath + "#invitacion=" + token;
 }
 
 export function invitationText(link: string) {
   return [
     "¡Hola! Te invito a activar tu cuenta de MA² Connect.",
-    "Abre el enlace, escribe tu correo personal, elige tu contraseña y confirma tu correo. Conservarás tu saldo y las compras vinculadas a tu ficha.",
+    "Abre el enlace, escribe tu correo personal, elige tu contraseña, responde en este chat con el mensaje generado y confirma tu correo. Nunca envíes una solicitud que no hayas generado tú. Conservarás tu saldo y las compras vinculadas a tu ficha.",
     "Este enlace es personal, funciona una sola vez y vence en 24 horas. No lo compartas.",
     link,
   ].join("\n\n");

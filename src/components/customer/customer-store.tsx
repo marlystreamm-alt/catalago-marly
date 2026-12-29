@@ -501,7 +501,7 @@ export function CustomerStore({ slug, initialView = "inicio", initialQuery = "",
                   ? "Crear cuenta y entrar"
                   : "Entrar"}
             </Button>
-            <p className="text-center text-sm text-muted-foreground">{mode==="register"?"¿Ya tienes cuenta?":"¿Todavía no tienes cuenta?"} <button type="button" className="font-bold text-primary underline-offset-4 hover:underline" onClick={()=>{setMode(mode==="register"?"login":"register");setPassword("");setConfirmation("");setShowLoginPassword(false);setError("");}}>{mode==="register"?"Entrar":"Regístrate aquí"}</button></p>
+            {!shop.id ? <p className="text-center text-sm text-muted-foreground">¿Aún no tienes acceso? Solicita a MA² tu invitación personal para conservar el historial de tu ficha.</p> : <p className="text-center text-sm text-muted-foreground">{mode==="register"?"¿Ya tienes cuenta?":"¿Todavía no tienes cuenta?"} <button type="button" className="font-bold text-primary underline-offset-4 hover:underline" onClick={()=>{setMode(mode==="register"?"login":"register");setPassword("");setConfirmation("");setShowLoginPassword(false);setError("");}}>{mode==="register"?"Entrar":"Regístrate aquí"}</button></p>}
             {!shop.id && mode === "login" && (
               <Button type="button" variant="ghost" className="w-full" disabled={busy} onClick={() => openRecovery()}>
                 Olvidé mi contraseña
