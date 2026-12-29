@@ -57,7 +57,7 @@ function AccessPage() {
     const root = document.documentElement;
     const previous = root.classList.contains("dark");
     root.classList.toggle("dark", dark);
-    return () => root.classList.toggle("dark", previous);
+    return () => { root.classList.toggle("dark", previous); };
   }, [shopSlug, dark]);
   const [username, setUsername] = useState(requestedUsername);
   const [password, setPassword] = useState("");
@@ -76,7 +76,7 @@ function AccessPage() {
       if (shopSlug) window.location.assign(`/mi-catalogo?tienda=${encodeURIComponent(shopSlug)}`);
       else if (requestedCatalog)
         window.location.assign(`/mi-catalogo?catalogo=${encodeURIComponent(requestedCatalog)}`);
-      else void navigate({ to: "/mi-catalogo" });
+      else void navigate({ to: "/mi-catalogo",search:{tienda:"",catalogo:""} });
     } catch (err) {
       const message = err instanceof Error ? err.message : "No se pudo entrar";
       if (shopSlug) setError(message);

@@ -57,11 +57,13 @@ export async function requireAdminCode(code: string) {
   await requireAdminCode(code);
 }
 
-export async function listDeliveryRows(businessId: string|null = null) {
+export async function listDeliveryRows(businessId: string|null, cursor?: {at:string;id:string}) {
   const {opsDB}=await import("@/lib/workspace/operations.server");
-  let query=opsDB().from("notification_log").select("*").eq("channel",CHANNEL);
+  let query=opsDB().from("notification_log").select("id,detail,created_at").eq("channel",CHANNEL);
   query=businessId?query.eq("delivery_business_id",businessId):query.is("delivery_business_id",null);
-  const {data,error}=await query.order("created_at",{ascending:false}).limit(250);
+  // Keyset pagination keeps pages stable across new deliveries and deletions.
+  if(cursor) query=query.or(`created_at.lt.${cursor.at},and(created_at.eq.${cursor.at},id.lt.${cursor.id})`);
+  const {data,error}=await query.order("created_at",{ascending:false}).order("id",{ascending:false}).limit(25);
   if (error) throw new Error(error.message);
   return (data ?? []) as Row[];
 }

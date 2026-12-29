@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SlugRouteImport } from './routes/$slug'
 import { Route as AccesoRouteImport } from './routes/acceso'
+import { Route as ActivarCuentaRouteImport } from './routes/activar-cuenta'
 import { Route as ContratarRouteImport } from './routes/contratar'
 import { Route as CuentaRouteImport } from './routes/cuenta'
 import { Route as MiCatalogoRouteImport } from './routes/mi-catalogo'
@@ -19,6 +20,7 @@ import { Route as PlataformaRouteImport } from './routes/plataforma'
 import { Route as RecuperarAccesoRouteImport } from './routes/recuperar-acceso'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as VerificarRespaldoRouteImport } from './routes/verificar-respaldo'
 import { Route as ClienteIdRouteImport } from './routes/cliente.$id'
 import { Route as DemoIdRouteImport } from './routes/demo.$id'
 import { Route as EIdRouteImport } from './routes/e.$id'
@@ -42,6 +44,11 @@ const SlugRoute = SlugRouteImport.update({
 const AccesoRoute = AccesoRouteImport.update({
   id: '/acceso',
   path: '/acceso',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ActivarCuentaRoute = ActivarCuentaRouteImport.update({
+  id: '/activar-cuenta',
+  path: '/activar-cuenta',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ContratarRoute = ContratarRouteImport.update({
@@ -77,6 +84,11 @@ const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   id: '/sitemap.xml',
   path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VerificarRespaldoRoute = VerificarRespaldoRouteImport.update({
+  id: '/verificar-respaldo',
+  path: '/verificar-respaldo',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ClienteIdRoute = ClienteIdRouteImport.update({
@@ -131,6 +143,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$slug': typeof SlugRoute
   '/acceso': typeof AccesoRoute
+  '/activar-cuenta': typeof ActivarCuentaRoute
   '/contratar': typeof ContratarRoute
   '/cuenta': typeof CuentaRoute
   '/mi-catalogo': typeof MiCatalogoRoute
@@ -138,6 +151,7 @@ export interface FileRoutesByFullPath {
   '/recuperar-acceso': typeof RecuperarAccesoRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/verificar-respaldo': typeof VerificarRespaldoRoute
   '/cliente/$id': typeof ClienteIdRoute
   '/demo/$id': typeof DemoIdRoute
   '/e/$id': typeof EIdRoute
@@ -152,6 +166,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$slug': typeof SlugRoute
   '/acceso': typeof AccesoRoute
+  '/activar-cuenta': typeof ActivarCuentaRoute
   '/contratar': typeof ContratarRoute
   '/cuenta': typeof CuentaRoute
   '/mi-catalogo': typeof MiCatalogoRoute
@@ -159,6 +174,7 @@ export interface FileRoutesByTo {
   '/recuperar-acceso': typeof RecuperarAccesoRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/verificar-respaldo': typeof VerificarRespaldoRoute
   '/cliente/$id': typeof ClienteIdRoute
   '/demo/$id': typeof DemoIdRoute
   '/e/$id': typeof EIdRoute
@@ -174,6 +190,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/$slug': typeof SlugRoute
   '/acceso': typeof AccesoRoute
+  '/activar-cuenta': typeof ActivarCuentaRoute
   '/contratar': typeof ContratarRoute
   '/cuenta': typeof CuentaRoute
   '/mi-catalogo': typeof MiCatalogoRoute
@@ -181,6 +198,7 @@ export interface FileRoutesById {
   '/recuperar-acceso': typeof RecuperarAccesoRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/verificar-respaldo': typeof VerificarRespaldoRoute
   '/cliente/$id': typeof ClienteIdRoute
   '/demo/$id': typeof DemoIdRoute
   '/e/$id': typeof EIdRoute
@@ -197,6 +215,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$slug'
     | '/acceso'
+    | '/activar-cuenta'
     | '/contratar'
     | '/cuenta'
     | '/mi-catalogo'
@@ -204,6 +223,7 @@ export interface FileRouteTypes {
     | '/recuperar-acceso'
     | '/robots.txt'
     | '/sitemap.xml'
+    | '/verificar-respaldo'
     | '/cliente/$id'
     | '/demo/$id'
     | '/e/$id'
@@ -218,6 +238,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$slug'
     | '/acceso'
+    | '/activar-cuenta'
     | '/contratar'
     | '/cuenta'
     | '/mi-catalogo'
@@ -225,6 +246,7 @@ export interface FileRouteTypes {
     | '/recuperar-acceso'
     | '/robots.txt'
     | '/sitemap.xml'
+    | '/verificar-respaldo'
     | '/cliente/$id'
     | '/demo/$id'
     | '/e/$id'
@@ -239,6 +261,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$slug'
     | '/acceso'
+    | '/activar-cuenta'
     | '/contratar'
     | '/cuenta'
     | '/mi-catalogo'
@@ -246,6 +269,7 @@ export interface FileRouteTypes {
     | '/recuperar-acceso'
     | '/robots.txt'
     | '/sitemap.xml'
+    | '/verificar-respaldo'
     | '/cliente/$id'
     | '/demo/$id'
     | '/e/$id'
@@ -261,6 +285,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   SlugRoute: typeof SlugRoute
   AccesoRoute: typeof AccesoRoute
+  ActivarCuentaRoute: typeof ActivarCuentaRoute
   ContratarRoute: typeof ContratarRoute
   CuentaRoute: typeof CuentaRoute
   MiCatalogoRoute: typeof MiCatalogoRoute
@@ -268,6 +293,7 @@ export interface RootRouteChildren {
   RecuperarAccesoRoute: typeof RecuperarAccesoRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  VerificarRespaldoRoute: typeof VerificarRespaldoRoute
   ClienteIdRoute: typeof ClienteIdRoute
   DemoIdRoute: typeof DemoIdRoute
   EIdRoute: typeof EIdRoute
@@ -300,6 +326,13 @@ declare module '@tanstack/react-router' {
       path: '/acceso'
       fullPath: '/acceso'
       preLoaderRoute: typeof AccesoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/activar-cuenta': {
+      id: '/activar-cuenta'
+      path: '/activar-cuenta'
+      fullPath: '/activar-cuenta'
+      preLoaderRoute: typeof ActivarCuentaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/contratar': {
@@ -349,6 +382,13 @@ declare module '@tanstack/react-router' {
       path: '/sitemap.xml'
       fullPath: '/sitemap.xml'
       preLoaderRoute: typeof SitemapDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/verificar-respaldo': {
+      id: '/verificar-respaldo'
+      path: '/verificar-respaldo'
+      fullPath: '/verificar-respaldo'
+      preLoaderRoute: typeof VerificarRespaldoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cliente/$id': {
@@ -421,6 +461,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SlugRoute: SlugRoute,
   AccesoRoute: AccesoRoute,
+  ActivarCuentaRoute: ActivarCuentaRoute,
   ContratarRoute: ContratarRoute,
   CuentaRoute: CuentaRoute,
   MiCatalogoRoute: MiCatalogoRoute,
@@ -428,6 +469,7 @@ const rootRouteChildren: RootRouteChildren = {
   RecuperarAccesoRoute: RecuperarAccesoRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
+  VerificarRespaldoRoute: VerificarRespaldoRoute,
   ClienteIdRoute: ClienteIdRoute,
   DemoIdRoute: DemoIdRoute,
   EIdRoute: EIdRoute,

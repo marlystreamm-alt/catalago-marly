@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import type { Module } from "@/lib/workspace/model";
 import type { ProtectedDeliveryPrivate } from "@/lib/deliveries/types";
 const auth = z.object({
   ownerToken: z.string().max(500).optional(),
@@ -35,19 +36,22 @@ export const customerManageLoad = createServerFn({ method: "POST" })
     const r = await q;
     if (r.error) throw new Error("No se pudieron cargar los clientes");
     const ids = (r.data || []).map((a: any) => a.client_id);
-    const e = ids.length
-      ? await ctx.s
-          .opsDB()
-          .from("ma2_wallet_entries")
-          .select("client_id,amount_cents,kind")
-          .in("client_id", ids)
-      : { data: [], error: null };
+    const modules: Module[] = [];
+    if (!ctx.features || ctx.features.customer_support) modules.push("reports", "questions");
+    if (!ctx.features || ctx.features.customer_requests) modules.push("requests");
+    const [e, names, records] = ids.length ? await Promise.all([
+      ctx.s.opsDB().from("ma2_wallet_entries").select("client_id,amount_cents,kind").in("client_id", ids),
+      ctx.s.opsDB().from("ma2_ops_records").select("id,title").in("id", ids).is("archived_at", null),
+      ctx.s.readRecords(modules),
+    ]) : [{ data: [], error: null }, { data: [], error: null }, []];
     if (e.error) throw new Error("No se pudieron cargar los saldos");
-    const records = await ctx.s.readRecords();
+    if (names.error) throw new Error("No se pudieron cargar los clientes");
+    const titles = new Map<string, string>((names.data || []).map((r: { id: string; title: string }) => [r.id, r.title]));
+    const clientIds = new Set(ids);
     return {
       accounts: (r.data || []).map((a: any) => ({
         ...a,
-        name: records.find((c) => c.id === a.client_id)?.title || "Cliente",
+        name: titles.get(a.client_id) || "Cliente",
         balance:
           (e.data || [])
             .filter(
@@ -65,12 +69,7 @@ export const customerManageLoad = createServerFn({ method: "POST" })
         price_tier: "retail" | "reseller";
       }[],
       requests: records
-        .filter(
-          (r) =>
-            ids.includes(r.data.clientId) &&
-            ["reports", "questions", "requests"].includes(r.module) &&
-            (!ctx.features || (r.module==="requests" ? ctx.features.customer_requests : ctx.features.customer_support)),
-        )
+        .filter(r => clientIds.has(r.data.clientId))
         .map((r) => ({
           id: r.id,
           version: r.version,

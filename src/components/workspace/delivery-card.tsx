@@ -118,7 +118,7 @@ export function WhatsAppNotice({ phone, client, service, expiry, daysLeft, onMar
 }
 
 export function DeliveryCard({ platform, serviceType, client, phone = "", amount, expiry, deliveredOn, countdown, tone, daysLeft,
-  edit, credentials, onMark, validity, footer, administration, embedded = false,
+  edit, credentials, copyCredentials, onMark, validity, footer, administration, embedded = false,
 }: {
   platform: string;
   embedded?: boolean;
@@ -133,6 +133,7 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
   daysLeft?: number | null;
   edit?: () => void;
   credentials?: () => void;
+  copyCredentials?: () => void;
   onMark?: () => void;
   validity?: { providerDate?: string; releaseBlocked?: string; busy: boolean;
     renew?: () => void; release?: () => void; close?: () => void };
@@ -151,6 +152,7 @@ export function DeliveryCard({ platform, serviceType, client, phone = "", amount
   const body = <div className={embedded ? "delivery-reference-body" : "seller-disclosure-body delivery-reference-body"}>
       <div className="delivery-reference-tools">
         {edit && <Button type="button" size="sm" variant="outline" onClick={edit}><Pencil />Editar</Button>}
+        {copyCredentials && <Button type="button" size="sm" variant="outline" onClick={copyCredentials}><Copy/>Copiar credenciales</Button>}
         {credentials && <Button type="button" size="sm" variant="outline" onClick={credentials}><KeyRound />Credenciales</Button>}
         <WhatsAppNotice phone={phone} client={client} service={service} expiry={expiry} daysLeft={daysLeft} onMark={onMark} />
       </div>

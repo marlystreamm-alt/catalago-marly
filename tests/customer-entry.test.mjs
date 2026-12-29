@@ -29,7 +29,10 @@ test("sign-in shows one form with automatic role routing",async()=>{
 test("initial entry waits for both catalogue and verified session without flashing old workspace",async()=>{
  const [root,store,portal,loader]=await Promise.all(["src/routes/index.tsx","src/lib/catalog/store.tsx","src/components/customer/customer-store.tsx","src/components/customer/access-loading.tsx"].map(read));
  assert.match(root,/if \(!hydrated\) return <AccessLoading\/>;\s*if \(hydrated && !isAdmin/);
- assert.match(store,/const session = remembered\s*\? await adminSessionValidate/);
+ assert.match(store,/await catalogSyncLoad\(\{ data: \{ token: remembered \|\| undefined, restoreSession: true \} \}\)/);
+ assert.doesNotMatch(store,/adminSessionValidate/);
+ assert.match(store,/loadedState.current = remote.state;\s*setState\(remote.state\)/);
+ assert.match(store,/if \(!hydrated \|\| !isAdmin \|\| mustChangePassword \|\| state === loadedState.current\) return/);
  assert.match(store,/await catalogSyncLoad\([\s\S]*?finally \{\s*if \(!cancelled\) setHydrated\(true\)/);
  assert.match(portal,/if \(loading \|\| !shop\) return <AccessLoading\/>/);
  assert.match(loader,/role="status"/);

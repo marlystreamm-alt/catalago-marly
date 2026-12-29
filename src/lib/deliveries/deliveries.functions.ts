@@ -45,23 +45,26 @@ function canOpen(d: ProtectedDeliveryPrivate) {
 }
 
 export const deliveriesList = createServerFn({ method: "POST" })
-  .validator((v: unknown) => vaultAuth.parse(v))
-  .handler(async ({ data }): Promise<ProtectedDelivery[]> => {
+  .validator((v: unknown) => vaultAuth.extend({cursor:z.object({
+    at:z.string().datetime({offset:true}), id:z.string().max(160).regex(/^[a-zA-Z0-9:_-]+$/)
+  }).optional()}).parse(v))
+  .handler(async ({ data }) => {
     const s = await import("./deliveries.server");
     const businessId=await vaultScope(data);
-    const rows = await s.listDeliveryRows(businessId);
+    const rows = await s.listDeliveryRows(businessId,data.cursor);
     const out: ProtectedDelivery[] = [];
     for (const row of rows) {
       try {
         const payload = await s.decryptPayload<ProtectedDeliveryPrivate>(String(row["detail"] ?? ""));
         assertDocumentScope(payload,businessId);
         const normalized = { ...payload, images: Array.isArray(payload.images) ? payload.images.slice(0, 2) : [], attachment: payload.attachment ?? null, imageCount: Array.isArray(payload.images) ? payload.images.length : 0, id: String(row["id"] ?? payload.id) };
-        out.push(publicOf(normalized));
+        out.push(publicOf({...normalized,images:[],attachment:null}));
       } catch {
         // Ignora filas antiguas/no compatibles del log.
       }
     }
-    return out;
+    const last=rows.at(-1);
+    return {items:out, next:rows.length===25 && last ? {at:String(last.created_at),id:String(last.id)} : null};
   });
 
 const createSchema = vaultAuth.extend({

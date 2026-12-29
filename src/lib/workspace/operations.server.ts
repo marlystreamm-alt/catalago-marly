@@ -2,23 +2,34 @@ import { encryptPayload, decryptPayload } from "@/lib/deliveries/deliveries.serv
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { Module, OpsRecord, Payload } from "./model";
 export const opsDB = () => supabaseAdmin as any;
-export async function readRecords(module?: Module): Promise<OpsRecord[]> {
+const recordColumns = "id,module,title,status,payload_cipher,price_tier,client_reference,credit_mode,support_stock_id,version,created_at,updated_at";
+const walletColumns = "id,client_id,amount_cents,request_id,kind,note,created_at";
+
+export async function readRecords(
+  module?: Module | readonly Module[],
+  { status, limit }: { status?: string; limit?: number } = {},
+): Promise<OpsRecord[]> {
   const db = opsDB();
-  const rows: any[] = [];
-  for (let start = 0; ; start += 500) {
+  if (typeof module !== "string" && module?.length === 0) return [];
+  const rows: OpsRecord[] = [];
+  for (let start = 0; limit === undefined || start < limit; start += 500) {
+    const size = limit === undefined ? 500 : Math.min(500, limit - start);
     let q = db
       .from("ma2_ops_records")
-      .select("*")
+      .select(recordColumns)
       .is("archived_at", null)
       .order("created_at", { ascending: false })
       .order("id");
-    if (module) q = q.eq("module", module);
-    const { data, error } = await q.range(start, start + 499);
+    if (typeof module === "string") q = q.eq("module", module);
+    else if (module) q = q.in("module", module);
+    if (status) q = q.eq("status", status);
+    const { data, error } = await q.range(start, start + size - 1);
     if (error) throw new Error("No se pudieron cargar los registros");
-    rows.push(...(data || []));
-    if ((data || []).length < 500) break;
+    const page = data ?? [];
+    rows.push(...await Promise.all(page.map(decode)));
+    if (page.length < size) break;
   }
-  return Promise.all(rows.map(decode));
+  return rows;
 }
 export async function decode(row: any): Promise<OpsRecord> {
   return {
@@ -37,7 +48,7 @@ export async function decode(row: any): Promise<OpsRecord> {
 export async function readRecord(id: string) {
   const { data, error } = await opsDB()
     .from("ma2_ops_records")
-    .select("*")
+    .select(recordColumns)
     .eq("id", id)
     .is("archived_at", null)
     .maybeSingle();
@@ -48,7 +59,7 @@ export async function createRecord(module: Module, title: string, status: string
   const { data: row, error } = await opsDB()
     .from("ma2_ops_records")
     .insert({ module, title, status, payload_cipher: await encryptPayload(data) })
-    .select("*")
+    .select(recordColumns)
     .single();
   if (error) throw new Error("No se pudo guardar el registro");
   return decode(row);
@@ -71,7 +82,7 @@ export async function changeRecord(
     .eq("id", record.id)
     .eq("version", record.version)
     .is("archived_at", null)
-    .select("*")
+    .select(recordColumns)
     .maybeSingle();
   if (error || !data)
     throw new Error("El registro cambió en otro dispositivo. Actualiza antes de guardar.");
@@ -80,7 +91,7 @@ export async function changeRecord(
 export async function walletEntries(clientId?: string) {
   let q = opsDB()
     .from("ma2_wallet_entries")
-    .select("*")
+    .select(walletColumns)
     .order("created_at", { ascending: false })
     .order("id");
   if (clientId) q = q.eq("client_id", clientId);

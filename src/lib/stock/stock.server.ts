@@ -1,33 +1,46 @@
 import { expiresAfterMonths, businessToday, newStockPurchaseDates } from './duration';
-import type { StockItem, StockStatus } from "./types";
+import type { StockItem, StockStatus, PackageAccess } from "./types";
 import type { ProtectedDeliveryPrivate } from "@/lib/deliveries/types";
 type Row = Record<string, unknown>;
 async function admin(){ const { supabaseAdmin } = await import("@/integrations/supabase/client.server"); return supabaseAdmin; }
 const s=(v:unknown)=>typeof v === "string" ? v : "";
 export async function rowToStock(row: Row): Promise<StockItem>{
   let password="";
+  let packageAccesses: PackageAccess[] | undefined;
   const cipher=s(row["password_cipher"]);
-  if(cipher){ try { const d=await import("@/lib/deliveries/deliveries.server"); password=(await d.decryptPayload<{password:string}>(cipher)).password ?? ""; } catch { password=""; } }
+  if(cipher){ try { const d=await import("@/lib/deliveries/deliveries.server"); const decoded=await d.decryptPayload<{password:string;packageAccesses?:PackageAccess[]}>(cipher); password=decoded.password ?? ""; packageAccesses=Array.isArray(decoded.packageAccesses)?decoded.packageAccesses:undefined; } catch { password=""; } }
   let panelPassword="";
   const panelCipher=s(row["panel_password_cipher"]);
   if(panelCipher){ try { const d=await import("@/lib/deliveries/deliveries.server"); panelPassword=(await d.decryptPayload<{password:string}>(panelCipher)).password ?? ""; } catch { panelPassword=""; } }
-  return { supportCaseId:s(row["support_case_id"]), durationMonths:Number(row["duration_months"]||1), startsOnSale:row["starts_on_sale"]!==false, id:s(row["id"]), businessId: row["business_id"] ? s(row["business_id"]) : null, platform:s(row["platform"]), accountType:s(row["account_type"]), stockKind:(s(row["stock_kind"]) === "profile" ? "profile" : "complete"), parentStockId:row["parent_stock_id"]?s(row["parent_stock_id"]):null, username:s(row["username"]), password, profilePin:s(row["profile_pin"]), profileName:s(row["profile_name"]), providerExpiresOn:row["provider_expires_on"]?s(row["provider_expires_on"]):null, panelUrl:s(row["panel_url"]), panelUsername:s(row["panel_username"]), panelPassword, provider:s(row["provider"]), catalogRef:s(row["catalog_ref"]), clientName:s(row["client_name"]), clientWhatsapp:s(row["client_whatsapp"]), status:s(row["status"]) as StockStatus, acquiredOn:row["acquired_on"]?s(row["acquired_on"]):null, deliveredOn:row["delivered_on"]?s(row["delivered_on"]):null, expiresOn:row["expires_on"]?s(row["expires_on"]):null, notes:s(row["notes"]), cost:row["cost"] == null ? null : Number(row["cost"]), salePrice:Number(row["sale_price"]??0)||0, relatedOrderId:s(row["related_order_id"]), renewalStatus:s(row["renewal_status"]), renewalNotifiedAt:row["renewal_notified_at"]?s(row["renewal_notified_at"]):null, protectedDeliveryId:s(row["protected_delivery_id"]), createdAt:s(row["created_at"]), updatedAt:s(row["updated_at"]) };
+  return { packageAccesses, supportCaseId:s(row["support_case_id"]), durationMonths:Number(row["duration_months"]||1), startsOnSale:row["starts_on_sale"]!==false, id:s(row["id"]), businessId: row["business_id"] ? s(row["business_id"]) : null, platform:s(row["platform"]), accountType:s(row["account_type"]), stockKind:(s(row["stock_kind"]) === "profile" ? "profile" : "complete"), parentStockId:row["parent_stock_id"]?s(row["parent_stock_id"]):null, username:s(row["username"]), password, profilePin:s(row["profile_pin"]), profileName:s(row["profile_name"]), providerExpiresOn:row["provider_expires_on"]?s(row["provider_expires_on"]):null, panelUrl:s(row["panel_url"]), panelUsername:s(row["panel_username"]), panelPassword, provider:s(row["provider"]), catalogRef:s(row["catalog_ref"]), clientName:s(row["client_name"]), clientWhatsapp:s(row["client_whatsapp"]), status:s(row["status"]) as StockStatus, acquiredOn:row["acquired_on"]?s(row["acquired_on"]):null, deliveredOn:row["delivered_on"]?s(row["delivered_on"]):null, expiresOn:row["expires_on"]?s(row["expires_on"]):null, notes:s(row["notes"]), cost:row["cost"] == null ? null : Number(row["cost"]), salePrice:Number(row["sale_price"]??0)||0, relatedOrderId:s(row["related_order_id"]), renewalStatus:s(row["renewal_status"]), renewalNotifiedAt:row["renewal_notified_at"]?s(row["renewal_notified_at"]):null, protectedDeliveryId:s(row["protected_delivery_id"]), createdAt:s(row["created_at"]), updatedAt:s(row["updated_at"]) };
 }
 export async function listStock(businessId: string | null){
- const db=await admin(); let q=db.from("stock_items").select("*").order("created_at",{ascending:false}); q=businessId ? q.eq("business_id",businessId) : q.is("business_id",null); const {data,error}=await q; if(error) throw new Error(error.message); const out=[] as StockItem[]; for(const r of data??[]) out.push(await rowToStock(r as Row)); return out;
+ const db=await admin(); const out:StockItem[]=[]; for(let from=0;;from+=1000){let q=db.from("stock_items").select("*").order("created_at",{ascending:false}).order("id"); q=businessId ? q.eq("business_id",businessId) : q.is("business_id",null); const {data,error}=await q.range(from,from+999); if(error) throw new Error(error.message); for(const r of data??[]) out.push(await rowToStock(r as Row)); if((data?.length||0)<1000)break;} return out;
 }
-export async function saveStock(item: Omit<StockItem,"createdAt"|"updatedAt">){
+async function stockPayload(item: Omit<StockItem,"createdAt"|"updatedAt">){
  if (!item.id) {
    const acquiredOn = item.acquiredOn || businessToday();
    item = item.parentStockId
      ? { ...item, acquiredOn }
      : { ...item, ...newStockPurchaseDates(acquiredOn, item.providerExpiresOn, item.durationMonths || 1) };
  }
- const db=await admin(); const d=await import("@/lib/deliveries/deliveries.server"); const payload={ duration_months:item.durationMonths||1, starts_on_sale:item.startsOnSale!==false, business_id:item.businessId, platform:item.platform, account_type:item.accountType, stock_kind:item.stockKind||"complete", parent_stock_id:item.parentStockId||null, username:item.username, password_cipher: item.password ? await d.encryptPayload({password:item.password}) : "", profile_pin:item.profilePin, ...(item.profileName!==undefined?{profile_name:item.profileName.trim()||null}:{}), ...(item.providerExpiresOn!==undefined?{provider_expires_on:item.providerExpiresOn}:{}), panel_url:item.panelUrl, panel_username:item.panelUsername, panel_password_cipher: item.panelPassword ? await d.encryptPayload({password:item.panelPassword}) : "", provider:item.provider, catalog_ref:item.catalogRef, client_name:item.clientName, client_whatsapp:item.clientWhatsapp, status:item.status, acquired_on:item.acquiredOn||null, delivered_on:item.deliveredOn||null, expires_on:item.expiresOn||(item.startsOnSale===false?expiresAfterMonths(item.acquiredOn||businessToday(),item.durationMonths||1):null), notes:item.notes, cost:item.cost, sale_price:item.salePrice||0, related_order_id:item.relatedOrderId||"", renewal_status:item.renewalStatus||"", renewal_notified_at:item.renewalNotifiedAt||null, protected_delivery_id:item.protectedDeliveryId||null, updated_at:new Date().toISOString() };
+ const d=await import("@/lib/deliveries/deliveries.server"); const payload={ duration_months:item.durationMonths||1, starts_on_sale:item.startsOnSale!==false, business_id:item.businessId, platform:item.platform, account_type:item.accountType, stock_kind:item.stockKind||"complete", parent_stock_id:item.parentStockId||null, username:item.username, password_cipher: item.password ? await d.encryptPayload({password:item.password,...(item.packageAccesses?.length?{packageAccesses:item.packageAccesses}:{})}) : "", profile_pin:item.profilePin, ...(item.profileName!==undefined?{profile_name:item.profileName.trim()||null}:{}), ...(item.providerExpiresOn!==undefined?{provider_expires_on:item.providerExpiresOn}:{}), panel_url:item.panelUrl, panel_username:item.panelUsername, panel_password_cipher: item.panelPassword ? await d.encryptPayload({password:item.panelPassword}) : "", provider:item.provider, catalog_ref:item.catalogRef, client_name:item.clientName, client_whatsapp:item.clientWhatsapp, status:item.status, acquired_on:item.acquiredOn||null, delivered_on:item.deliveredOn||null, expires_on:item.expiresOn||(item.startsOnSale===false?expiresAfterMonths(item.acquiredOn||businessToday(),item.durationMonths||1):null), notes:item.notes, cost:item.cost, sale_price:item.salePrice||0, related_order_id:item.relatedOrderId||"", renewal_status:item.renewalStatus||"", renewal_notified_at:item.renewalNotifiedAt||null, protected_delivery_id:item.protectedDeliveryId||null, updated_at:new Date().toISOString() };
+ return payload;
+}
+export async function saveStock(item: Omit<StockItem,"createdAt"|"updatedAt">){
+ const db=await admin(); const payload=await stockPayload(item);
  const {platform,username,password_cipher,panel_url,panel_username,panel_password_cipher,provider,provider_expires_on,acquired_on,...profilePayload}=payload;
  // Shared credentials are owned by the parent; editing a linked profile cannot overwrite them.
  const updatePayload=item.id&&item.parentStockId?profilePayload:payload;
  const q=item.id ? (item.businessId ? db.from("stock_items").update(updatePayload).eq("id",item.id).eq("business_id",item.businessId) : db.from("stock_items").update(updatePayload).eq("id",item.id).is("business_id",null)).select("*").single() : db.from("stock_items").insert(payload).select("*").single(); const {data,error}=await q; if(error) throw new Error(error.message); return rowToStock(data as Row);
+}
+/** Atomic bulk insert: either every reviewed row is inserted or none is. */
+export async function insertStockBatch(items: Omit<StockItem,"createdAt"|"updatedAt">[]) {
+ const db=await admin();
+ const rows=await Promise.all(items.map(stockPayload));
+ const {data,error}=await db.from("stock_items").insert(rows).select("*");
+ if(error)throw new Error("No se guardó el lote: revisa duplicados y datos.");
+ return Promise.all((data??[]).map(row=>rowToStock(row as Row)));
 }
 export async function removeStock(id:string,businessId:string|null){ const db=await admin(); let q=db.from("stock_items").delete().eq("id",id); q=businessId?q.eq("business_id",businessId):q.is("business_id",null); const {data,error}=await q.select("id"); if(error) throw new Error(error.message); if(!data?.length) throw new Error("No se encontró el registro de stock para eliminar"); }
 
@@ -166,6 +179,10 @@ export async function listStockHistory(stockId:string,businessId:string|null){
 
 export async function convertStockProfiles(id:string,businessId:string|null,count:number){
  const db=await admin();
+ let query=db.from("stock_items").select("account_type").eq("id",id);
+ query=businessId?query.eq("business_id",businessId):query.is("business_id",null);
+ const current=await query.maybeSingle();
+ if(current.error||!current.data||current.data.account_type==="Paquete")throw new Error("El paquete no puede dividirse en perfiles.");
  const {data,error}=await db.rpc("ma2_stock_convert_profiles",{p_id:id,p_business:businessId,p_count:count});
  if(error)throw new Error(error.message);
  return {count:Number(data)};

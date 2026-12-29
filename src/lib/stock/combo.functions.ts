@@ -107,6 +107,7 @@ export const comboAssign=createServerFn({method:"POST"}).validator((v:unknown)=>
  }
  const lines = stock.map(unit => {
    const expiry = unit.startsOnSale ? customerExpiryAtDelivery(today, unit.durationMonths) : unit.expiresOn;
+   if(unit.packageAccesses?.length) return stockCredentialsText(unit)+(expiry?"\nVencimiento: "+deliveryDateLabel(expiry):"");
    return [
      unit.platform + " · " + unit.accountType + (items.get(unit.id)?.gift ? " · Obsequio" : ""),
      "Usuario: " + unit.username,

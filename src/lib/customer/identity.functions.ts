@@ -23,7 +23,11 @@ export const customerRequestRecovery=createServerFn({method:"POST"}).validator((
  return neutral;
 });
 
-export const customerResetFromLink=createServerFn({method:"POST"}).validator((v:unknown)=>z.object({accessToken:token,password}).parse(v)).handler(async({data})=>{
+export const customerConfirmInvitation = createServerFn({method:"POST"})
+ .validator((v:unknown)=>z.object({accessToken:token,requestId:z.string().uuid(),password:password.optional()}).parse(v))
+ .handler(async({data})=>(await import("./invitation.server")).confirmInvitation(data));
+
+export const customerResetFromLink=createServerFn({method:"POST"}).validator((v:unknown)=>z.object({accessToken:token,password}).strict().parse(v)).handler(async({data})=>{
  const c=await customer(),identity=await (await import("./identity.server")).verifiedCustomerIdentity(data.accessToken,"otp");
  await c.customerThrottle("customer-reset",identity.email,5);
  const p=await import("./password.server"),salt=p.customerSalt();
@@ -52,6 +56,7 @@ export const customerGoogleAccess=createServerFn({method:"POST"}).validator((v:u
  if(!a){
   const {validFullName,validWhatsApp,phoneNumber}=await import("@/lib/workspace/model");
   if(!validFullName(data.name||"")||!validWhatsApp(data.whatsapp||""))throw Error("Escribe tu nombre completo y WhatsApp con lada");
+  await (await import("./registration-guard.server")).requireNewMainContact(identity.email,data.whatsapp!);
   salt=p.customerSalt();hash=await p.customerHash(crypto.randomUUID()+crypto.randomUUID(),salt);
   payload=await (await import("@/lib/deliveries/deliveries.server")).encryptPayload({email:identity.email,whatsapp:phoneNumber(data.whatsapp!),shopId:"main"});
  }

@@ -757,6 +757,7 @@ export type Database = {
       };
       menu_businesses: {
         Row: {
+          service_kind: string | null;
           access_hash: string;
           access_salt: string;
           access_suspended: boolean;
@@ -789,6 +790,7 @@ export type Database = {
           whatsapp_template: string;
         };
         Insert: {
+          service_kind?: string | null;
           access_hash?: string;
           access_salt?: string;
           access_suspended?: boolean;
@@ -821,6 +823,7 @@ export type Database = {
           whatsapp_template?: string;
         };
         Update: {
+          service_kind?: string | null;
           access_hash?: string;
           access_salt?: string;
           access_suspended?: boolean;
@@ -1512,6 +1515,8 @@ export type Database = {
       };
       stock_items: {
         Row: {
+          profile_name: string | null;
+          provider_expires_on: string | null;
           account_type: string;
           acquired_on: string | null;
           business_id: string | null;
@@ -1546,6 +1551,8 @@ export type Database = {
           username: string;
         };
         Insert: {
+          profile_name?: string | null;
+          provider_expires_on?: string | null;
           account_type?: string;
           acquired_on?: string | null;
           business_id?: string | null;
@@ -1580,6 +1587,8 @@ export type Database = {
           username?: string;
         };
         Update: {
+          profile_name?: string | null;
+          provider_expires_on?: string | null;
           account_type?: string;
           acquired_on?: string | null;
           business_id?: string | null;

@@ -6,7 +6,7 @@ import { ReleaseStockForm, RenewStockForm } from "@/components/workspace/stock-v
 import { isParamountProfile, providerValidity, releaseBlock } from "@/lib/stock/validity";
 import { isMicrosoftInvitation, stockCredentialsText } from "@/lib/stock/delivery-panel";
 import { fileToAttachment } from "@/lib/deliveries/read-attachment";
-import { opsLoad } from "@/lib/workspace/operations.functions";
+import { opsStockOptions } from "@/lib/workspace/operations.functions";
 import { ContactPhoneInput } from "@/components/workspace/contact-phone-input";
 import { phoneNumber, validWhatsApp, validFullName, transferReferenceMessage } from "@/lib/workspace/model";
 import { pricingLoad } from "@/lib/customer/pricing.functions";
@@ -14,7 +14,7 @@ import { pricingKey, type PriceRow } from "@/lib/customer/pricing";
 import { MASTER_PLANS, stockPlatform, groupPlatforms, platformFamily } from "@/lib/stock/master-products";
 import {stockRevertPlan} from "@/lib/stock/revert";
 import { duplicateComplete } from "@/lib/stock/duplicate";
-import { parseStockBulkLine } from "@/lib/stock/bulk";
+import { deliveryWhatsAppUrl, PACKAGE_TITLE, reviewBulk, validatePackage, duplicateRegistration } from "@/lib/stock/registration";
 import { Switch } from '@/components/ui/switch';
 import { customerExpiryAtDelivery, businessToday, newStockPurchaseDates, providerCoverageEndsEarly } from '@/lib/stock/duration';
 import { daysRemaining } from '@/lib/stock/traffic-light';
@@ -77,6 +77,8 @@ import {
   stockAdminHistory,
   stockAdminList,
   stockAdminSave,
+  stockAdminBatchSave,
+  stockOwnerBatchSave,
   stockAdminProtectedLink,
   stockAdminReview,
   stockAdminRenewal,
@@ -93,7 +95,7 @@ import {
   stockOwnerProtectedLink,
   stockOwnerReview,
 } from "@/lib/stock/stock.functions";
-import { STOCK_STATUS_LABELS, type StockItem } from "@/lib/stock/types";
+import { STOCK_STATUS_LABELS, type StockItem, type PackageAccess } from "@/lib/stock/types";
 import type { DeliveryAttachment } from "@/lib/deliveries/types";
 import { getPrimaryFichaTemplate, renderDeliveryFicha } from "@/lib/delivery-fichas";
 
@@ -254,10 +256,18 @@ export function StockManagerDialog({
 
   const [formOpen, setFormOpen] = useState(autoAdd || Boolean(initialEdit));
   const [bulkMode, setBulkMode] = useState(false);
+  const [packageMode, setPackageMode] = useState(false);
+  const emptyAccess = ():PackageAccess => ({platform:"",username:"",password:"",profilePin:""});
+  const [packageAccesses,setPackageAccesses] = useState<PackageAccess[]>(()=>[emptyAccess(),emptyAccess()]);
+  const [reviewedBulk,setReviewedBulk] = useState(false);
+
   const [splitOnSave, setSplitOnSave] = useState(false);
   const [profileCount, setProfileCount] = useState("5");
   const [bulkText, setBulkText] = useState("");
   const [form, setForm] = useState<StockItem>(() => initialEdit || blank());
+  const activeBusiness = ownerToken ? items[0]?.businessId || null : null;
+  const batchReview = useMemo(()=>reviewBulk(bulkText,form.stockKind,form.platform,items,activeBusiness),[bulkText,form.stockKind,form.platform,items,activeBusiness]);
+  useEffect(()=>setReviewedBulk(false),[bulkText,form.platform,form.stockKind]);
   const [showPass, setShowPass] = useState(false);
   const [datesOpen, setDatesOpen] = useState(false);
   useEffect(() => {
@@ -286,23 +296,6 @@ export function StockManagerDialog({
   const [clientLoadError, setClientLoadError] = useState(false);
   const [clientsLoading, setClientsLoading] = useState(false);
   const deliveryOpen = Boolean(deliver);
-  useEffect(() => {
-    if (!deliveryOpen || !admin) return;
-    let active = true;
-    void opsLoad({ data: { code } })
-      .then(result => {
-        if (!active) return;
-        setRegisteredClients(result.records
-          .filter(r => r.module === "clients" && r.status === "active" && (!r.data.shopId || r.data.shopId === "main"))
-          .map(r => ({
-            id: r.id, name: r.title, whatsapp: r.data.whatsapp || "", email: r.data.email || "",
-            clientReference: r.clientReference, priceTier: r.priceTier,
-          })));
-      })
-      .catch(() => { if (active) setClientLoadError(true); })
-      .finally(() => { if (active) setClientsLoading(false); });
-    return () => { active = false; };
-  }, [deliveryOpen, admin, code]);
   const [deliverWhatsapp, setDeliverWhatsapp] = useState("");
   const [deliverStockExpires, setDeliverStockExpires] = useState("");
   const deliveryDay = deliver ? businessToday() : "";
@@ -311,20 +304,32 @@ export function StockManagerDialog({
     : "";
   const providerShortfall = providerCoverageEndsEarly(deliver?.providerExpiresOn, deliveryExpiry);
   const [deliverSalePrice, setDeliverSalePrice] = useState("");
-  useEffect(()=>{
-    if(!admin || (!formOpen && !deliveryOpen))return;
-    let active=true;
-    void pricingLoad({data:{code}}).then(rows=>{if(active)setPrices(rows);}).catch(()=>{});
-    void opsLoad({ data: { code } }).then(result => {
-      if (!active) return;
-      const suppliers = result.records.filter(record => record.module === "providers");
-      setProviderCredits(Object.fromEntries(suppliers.map(record =>
-        [record.title.trim().toLowerCase(), Number(record.data.credit || 0)])));
-      setStockProviderNames([...new Set(suppliers.filter(record => record.status === "active")
-        .map(record => record.title.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")));
+  const stockOptionsOpen = formOpen || deliveryOpen;
+  useEffect(() => {
+    if (!admin || !stockOptionsOpen) return;
+    let active = true;
+    void pricingLoad({ data: { code } }).then(rows => {
+      if (active) setPrices(rows);
     }).catch(() => {});
-    return ()=>{active=false;};
-  },[admin,formOpen,deliveryOpen,code]);
+    return () => { active = false; };
+  }, [admin, stockOptionsOpen, code]);
+  useEffect(() => {
+    if (!admin || !stockOptionsOpen) return;
+    let active = true;
+    void opsStockOptions({ data: { code, includeClients: deliveryOpen } }).then(result => {
+      if (!active) return;
+      if (deliveryOpen) setRegisteredClients(result.clients);
+      setProviderCredits(Object.fromEntries(result.providers.map(provider =>
+        [provider.title.trim().toLowerCase(), provider.credit])));
+      setStockProviderNames([...new Set(result.providers.filter(provider => provider.status === "active")
+        .map(provider => provider.title.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")));
+    }).catch(() => {
+      if (active && deliveryOpen) setClientLoadError(true);
+    }).finally(() => {
+      if (active && deliveryOpen) setClientsLoading(false);
+    });
+    return () => { active = false; };
+  }, [admin, stockOptionsOpen, deliveryOpen, code]);
   const formPrice=prices.find(row=>row.key===pricingKey(form.platform,form.stockKind,form.durationMonths || 1));
   useEffect(()=>{
     if(!formOpen || form.id || !formPrice)return;
@@ -458,7 +463,7 @@ export function StockManagerDialog({
     if (!form.platform.trim()) return toast.error("Escribe la plataforma");
     if (form.id && !can("stock_edit")) return toast.error("No tienes permiso para editar stock");
     if (!form.id && !can("stock_add")) return toast.error("No tienes permiso para agregar stock");
-    const splitting = !bulkMode && form.stockKind === "complete" && form.status === "available" && splitOnSave;
+    const splitting = !bulkMode && !packageMode && !form.packageAccesses?.length && form.stockKind === "complete" && form.status === "available" && splitOnSave;
     const count = Number(profileCount);
     if (splitting && (!can("stock_edit") || !can("stock_add"))) return toast.error("Necesitas permiso para agregar y editar stock");
     if (splitting && [form.expiresOn, form.providerExpiresOn || calculatedProviderExpiry].some(date => date && date < businessToday())) {
@@ -468,7 +473,7 @@ export function StockManagerDialog({
     if (!window.confirm(splitting ? `¿Guardar esta cuenta y convertirla en ${count} perfiles?` : "¿Está seguro de guardar estos cambios?")) return;
     setBusy(true);
     try {
-      const saved = await persist({ ...form, stockKind: form.stockKind || "complete", accountType: form.id && isContainer(form) ? form.accountType : form.stockKind === "profile" ? "Perfil" : "Completa" }, "");
+      const saved = await persist({ ...form, stockKind: form.stockKind || "complete", accountType: form.id && (isContainer(form)||form.packageAccesses?.length) ? form.accountType : form.stockKind === "profile" ? "Perfil" : "Completa" }, "");
       // If conversion fails, keep the saved id so retrying cannot insert the complete again.
       setForm(saved);
       if (splitting) await splitAccount(saved.id, count);
@@ -486,31 +491,36 @@ export function StockManagerDialog({
     }
   }
 
+  async function saveBatch(rows:StockItem[]) {
+    setBusy(true);
+    try {
+      let saved:StockItem[];
+      if(ownerToken) saved=await stockOwnerBatchSave({data:{token:ownerToken,items:rows}});
+      else saved=await stockAdminBatchSave({data:{code:getSavedCode(),items:rows}});
+      setItems(current=>[...saved,...current]);
+      setStockTab("available"); setQ("");setBulkText("");setReviewedBulk(false);setPackageMode(false);setBulkMode(false);
+      setPackageAccesses([emptyAccess(),emptyAccess()]);setForm(blank());setFormOpen(false);
+      toast.success(saved.length===1?"Registro guardado":saved.length+" cuentas agregadas al stock");
+      await load();
+    } catch(e) { toast.error(err(e)); } finally { setBusy(false); }
+  }
   async function saveBulk() {
     if (!can("stock_add")) return toast.error("No tienes permiso para agregar stock");
     if (!form.platform.trim()) return toast.error("Escribe la plataforma del lote");
-    const lines = bulkText.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
-    if (!lines.length) return toast.error("Agrega al menos una cuenta");
-    if (lines.length > 100) return toast.error("Puedes agregar hasta 100 cuentas por lote");
-    if (!window.confirm(`¿Está seguro de guardar ${lines.length} registro(s) de stock?`)) return;
-    setBusy(true);
-    try {
-      for (const line of lines) {
-        const { username, password, profilePin, profileName } = parseStockBulkLine(line, form.stockKind);
-        // En modo lote nunca reutilizar credenciales capturadas previamente en modo individual.
-        await persist({ ...form, id: "", stockKind: form.stockKind, accountType: form.stockKind === "profile" ? "Perfil" : "Completa", parentStockId: null, username, password, profilePin, profileName, clientName: "", clientWhatsapp: "", deliveredOn: null, relatedOrderId: "", renewalStatus: "", renewalNotifiedAt: null }, "");
-      }
-      setStockTab("available"); setQ("");
-      setBulkText("");
-      setForm(blank());
-      setFormOpen(false);
-      await load();
-      toast.success(`${lines.length} cuenta(s) agregadas al stock`);
-    } catch (e) {
-      toast.error(err(e));
-    } finally {
-      setBusy(false);
-    }
+    if (!batchReview.length || batchReview.length>100) return toast.error("Agrega entre 1 y 100 cuentas");
+    if (!reviewedBulk) {setReviewedBulk(true);return;}
+    if (batchReview.some(row=>row.invalid||row.duplicate)) return toast.error("Corrige las filas marcadas antes de guardar");
+    if (!window.confirm("¿Guardar "+batchReview.length+" cuentas revisadas?")) return;
+    await saveBatch(batchReview.map(({username,password,profilePin,profileName})=>({...form,id:"",stockKind:form.stockKind,accountType:form.stockKind==="profile"?"Perfil":"Completa",
+      parentStockId:null,username,password,profilePin,profileName,status:"available",clientName:"",clientWhatsapp:"",deliveredOn:null,relatedOrderId:"",protectedDeliveryId:"",renewalStatus:"",renewalNotifiedAt:null})));
+  }
+  async function savePackage() {
+    if(!can("stock_add"))return toast.error("No tienes permiso para agregar stock");
+    try {validatePackage(packageAccesses);}catch(e){return toast.error(err(e));}
+    if(!form.platform.trim()||form.cost===null)return toast.error("Indica el nombre y costo total del paquete");
+    if(duplicateRegistration(items,{...form,packageAccesses,businessId:activeBusiness}))return toast.error("Un acceso ya existe en el inventario");
+    if(!window.confirm("¿Guardar un paquete con "+packageAccesses.length+" accesos por $"+form.cost.toFixed(2)+"?")) return;
+    await saveBatch([{...form,id:"",accountType:"Paquete",stockKind:"complete",status:"available",parentStockId:null,packageAccesses,username:"",password:"",clientName:"",clientWhatsapp:"",deliveredOn:null,relatedOrderId:"",protectedDeliveryId:""}]);
   }
 
   async function splitAccount(id: string, count: number) {
@@ -520,7 +530,7 @@ export function StockManagerDialog({
   }
 
   async function convertToProfiles(x: StockItem) {
-    if (busy || x.stockKind === "profile" || x.status !== "available" || isContainer(x)) return;
+    if (busy || x.packageAccesses?.length || x.accountType==="Paquete" || x.stockKind === "profile" || x.status !== "available" || isContainer(x)) return;
     if ([x.expiresOn, x.providerExpiresOn].some(date => date && date < businessToday())) {
       return toast.error("Revisa el vencimiento antes de dividir la cuenta: la fecha registrada ya pasó.");
     }
@@ -611,7 +621,7 @@ export function StockManagerDialog({
         toast.success("Registro eliminado. Puedes volver a agregarlo.", {
           action: { label: "Agregar de nuevo", onClick: () => {
             setForm({ ...deleted, id: "", status: "available", clientName: "", clientWhatsapp: "", deliveredOn: null, relatedOrderId: "", protectedDeliveryId: "", renewalStatus: "", renewalNotifiedAt: null });
-            setBulkMode(false); setSplitOnSave(false); setFormOpen(true);
+            setBulkMode(false); setPackageMode(false); setSplitOnSave(false); setFormOpen(true);
           } },
         });
       } else {
@@ -843,10 +853,13 @@ export function StockManagerDialog({
         return;
       }
       if (admin) {
-        const text = stockCredentialsText(deliver);
-        setDeliveryResult({link:"", text, phone:phoneNumber(res.whatsapp || deliverWhatsapp), item:deliver, password:"", ficha:""});
+        const text = "deliveryText" in res ? String(res.deliveryText||"") : "";
+        const url=deliveryWhatsAppUrl(res.whatsapp || deliverWhatsapp,text+transferReferenceMessage("clientReference" in res?String(res.clientReference||""):""));
         setDeliver(null);
         toast.success("Entrega registrada");
+        onDelivered?.();
+        if(url&&!demo){window.location.assign(url);return;}
+        if(!demo)toast.info("Entrega guardada. Copia las credenciales desde Entregas.");
         await load();
         return;
       }
@@ -889,7 +902,7 @@ export function StockManagerDialog({
 
   const suggestedCost = formPrice?.costCents == null ? null : formPrice.costCents / 100;
   const stockPresentation = (
-    <div><Label>{admin ? "Presentación" : "Tipo de servicio"}</Label>{form.id&&isContainer(form)?<p className="rounded-lg border bg-muted/30 p-2 text-sm">Cuenta principal · Perfiles</p>:<Select value={splitOnSave?"split":form.stockKind} disabled={Boolean(form.id)} onValueChange={v=>{setSplitOnSave(v==="split");if(v==="split")setBulkMode(false);setForm({...form,stockKind:v==="profile"?"profile":"complete",accountType:v==="profile"?"Perfil":"Completa"});}}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="complete">Cuenta completa</SelectItem>{!bulkMode&&can("stock_edit")&&can("stock_add")&&<SelectItem value="split">Cuenta completa para dividir en perfiles</SelectItem>}<SelectItem value="profile">Perfil individual</SelectItem></SelectContent></Select>}</div>
+    <div><Label>{admin ? "Presentación" : "Tipo de servicio"}</Label>{form.id&&isContainer(form)?<p className="rounded-lg border bg-muted/30 p-2 text-sm">Cuenta principal · Perfiles</p>:<Select value={splitOnSave?"split":form.stockKind} disabled={Boolean(form.id)||packageMode} onValueChange={v=>{setSplitOnSave(v==="split");if(v==="split")setBulkMode(false);setForm({...form,stockKind:v==="profile"?"profile":"complete",accountType:v==="profile"?"Perfil":"Completa"});}}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="complete">Cuenta completa</SelectItem>{!bulkMode&&can("stock_edit")&&can("stock_add")&&<SelectItem value="split">Cuenta completa para dividir en perfiles</SelectItem>}<SelectItem value="profile">Perfil individual</SelectItem></SelectContent></Select>}</div>
   );
   const additionalStockFields = (<>
               {!isContainer(form)&&<div><Label>Precio de venta</Label><Input type="number" min={0} step="0.01" value={form.salePrice || ""} onChange={(e) => setForm({ ...form, salePrice: Number(e.target.value) || 0 })} /></div>}
@@ -922,24 +935,30 @@ export function StockManagerDialog({
                   </label>}
                 </div>
   );
-  const editor = <Dialog open={formOpen} onOpenChange={(value) => { setFormOpen(value); if (!value) { setForm(blank()); setBulkMode(false); setSplitOnSave(false); onEditClose?.(false); } }}>
+  const editor = <Dialog open={formOpen} onOpenChange={(value) => { setFormOpen(value); if (!value) { setForm(blank()); setBulkMode(false); setPackageMode(false); setPackageAccesses([emptyAccess(),emptyAccess()]); setReviewedBulk(false); setSplitOnSave(false); onEditClose?.(false); } }}>
           <DialogContent className="ma2-stock-editor max-h-[92dvh] w-[calc(100%_-_1rem)] max-w-2xl gap-3 overflow-x-hidden overflow-y-auto rounded-2xl bg-card p-3 sm:p-5">
             <DialogHeader className="ma2-stock-band pr-10 text-left"><DialogTitle className="flex items-center gap-2"><Boxes className="size-4 shrink-0" aria-hidden="true" />{form.parentStockId?"Editar perfil":form.id ? "Editar cuenta" : "Nueva cuenta en Stock"}</DialogTitle><DialogDescription>{form.id ? (isContainer(form)?"Los datos compartidos se actualizan en sus perfiles.":"Edita los datos del registro.") : "Registra una cuenta para tu inventario."}</DialogDescription></DialogHeader>
             {!form.id && (
-              <div className={admin ? "grid grid-cols-2 gap-1.5" : "flex gap-2"} role="group" aria-label="Modalidad">
-                <Button type="button" size="sm" variant={!bulkMode ? "default" : "outline"} aria-pressed={!bulkMode}
-                  onClick={() => { setBulkMode(false); setBulkText(""); }}>{admin ? "Individual" : "Agregar individual"}</Button>
-                <Button type="button" size="sm" variant={bulkMode ? "default" : "outline"} aria-pressed={bulkMode}
-                  onClick={() => { setBulkMode(true); setSplitOnSave(false); setForm(current => ({ ...current, username: "", password: "", profilePin: "" })); }}>
-                  {admin ? "Lotes" : "Agregar por lote"}
-                </Button>
-              </div>
+              <label className="grid gap-1.5 text-sm font-semibold">Tipo de registro
+                <select className="h-11 w-full rounded-lg border bg-background px-2 text-base" value={packageMode?"package":bulkMode?"bulk":"single"}
+                  onChange={event=>{
+                    const mode=event.target.value;setBulkMode(mode==="bulk");setPackageMode(mode==="package");setSplitOnSave(false);setReviewedBulk(false);
+                    setForm(current=>({...current,username:"",password:"",profilePin:"",packageAccesses:undefined,
+                      ...(mode==="package"?{platform:PACKAGE_TITLE,durationMonths:12,stockKind:"complete" as const,accountType:"Paquete",cost:null}
+                        :current.accountType==="Paquete"?{platform:"",durationMonths:1,stockKind:"complete" as const,accountType:"Completa",cost:null}:{})}));
+                    if(mode==="package")setPackageAccesses([{...emptyAccess(),platform:"Disney Anual"},{...emptyAccess(),platform:"ViX Premium Anual"}]);
+                  }}>
+                  <option value="single">Cuenta individual</option>
+                  <option value="package">Paquete con varios accesos</option>
+                  <option value="bulk">Carga por lote</option>
+                </select>
+              </label>
             )}
             {form.renewalStatus === "Reposición de proveedor" && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Actualiza los datos de la cuenta que te dio el proveedor. Se conserva la fecha de vencimiento del cliente. Registra la vigencia nueva del proveedor abajo.</p>}
             {form.parentStockId?<div ref={formRef} className="grid gap-3 sm:grid-cols-2"><p className="sm:col-span-2 text-xs text-muted-foreground">El correo, contraseña, proveedor y panel se editan desde la cuenta principal.</p><div><Label>Nombre del perfil</Label><Input value={form.profileName||""} onChange={e=>setForm({...form,profileName:e.target.value})}/></div><div><Label>PIN del perfil</Label><Input value={form.profilePin} onChange={e=>setForm({...form,profilePin:e.target.value})}/></div><div><Label>Vigencia del perfil</Label><Input type="date" value={form.expiresOn||""} onChange={e=>setForm({...form,expiresOn:e.target.value||null})}/></div><div><Label>Precio de venta</Label><Input type="number" min={0} step="0.01" value={form.salePrice||""} onChange={e=>setForm({...form,salePrice:Number(e.target.value)||0})}/></div>{form.clientName&&<p className="sm:col-span-2 text-sm">Cliente: {form.clientName}</p>}</div>:<div ref={formRef} className="grid min-w-0 grid-cols-2 gap-2.5">
               <div className="min-w-0">
                 <Label htmlFor="stock-platform-plan">{admin ? "Plataforma" : "Plataforma y plan"}</Label>
-                <Select value={selectedPlatform(form,options)} onValueChange={value=>setForm(current=>{
+                {packageMode||form.accountType==="Paquete" ? <Input id="stock-platform-plan" value={form.platform} readOnly={Boolean(form.id)} onChange={e=>setForm({...form,platform:e.target.value})}/> : <><Select value={selectedPlatform(form,options)} onValueChange={value=>setForm(current=>{
                   const option = options.find(item=>item.id===value);
                   if (!option) return {...current,platform:""};
                   const stockKind = current.id || splitOnSave ? current.stockKind : option.kind || (admin ? "complete" : current.stockKind);
@@ -957,7 +976,7 @@ export function StockManagerDialog({
                   </SelectContent>
                 </Select>
                 {selectedPlatform(form,options)==="manual" && <Input className="mt-2" value={form.platform}
-                  onChange={e=>setForm({...form,platform:e.target.value})} placeholder="Nombre exacto del servicio" />}
+                  onChange={e=>setForm({...form,platform:e.target.value})} placeholder="Nombre exacto del servicio" />}</>}
               </div>
               {admin && <div className="min-w-0">
                 <Label htmlFor="stock-duration">Duración</Label>
@@ -970,7 +989,7 @@ export function StockManagerDialog({
                   </SelectContent>
                 </Select>
               </div>}
-              {!admin && stockPresentation}
+              {!admin && !packageMode && !form.packageAccesses?.length && stockPresentation}
               {!admin && !form.id && <p className="col-span-2 flex items-center gap-2 text-xs text-muted-foreground">
                 Estado <span className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-medium text-foreground">
                   <span className="size-2 rounded-full bg-emerald-500" aria-hidden="true" /> Disponible
@@ -983,9 +1002,9 @@ export function StockManagerDialog({
                   </h3>
                 </div>
               )}
-              {!bulkMode ? <div><Label>{isMicrosoftProduct(form.platform)?"Link de invitación":"Usuario / correo"}</Label><Input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></div> : null}
-              {!bulkMode && (!isMicrosoftProduct(form.platform)||Boolean(form.password)) ? <div><Label>Contraseña</Label><div className="relative"><Input type={showPass && can("stock_view_password") ? "text" : "password"} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="pr-10" /><Button type="button" variant="ghost" size="icon" className="absolute right-1 top-1/2 size-8 -translate-y-1/2" onClick={() => setShowPass((v) => !v)}>{showPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</Button></div></div> : null}
-              {admin ? (
+              {!bulkMode && !packageMode && !form.packageAccesses?.length ? <div><Label>{isMicrosoftProduct(form.platform)?"Link de invitación":"Usuario / correo"}</Label><Input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></div> : null}
+              {!bulkMode && !packageMode && !form.packageAccesses?.length && (!isMicrosoftProduct(form.platform)||Boolean(form.password)) ? <div><Label>Contraseña</Label><div className="relative"><Input type={showPass && can("stock_view_password") ? "text" : "password"} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="pr-10" /><Button type="button" variant="ghost" size="icon" className="absolute right-1 top-1/2 size-8 -translate-y-1/2" onClick={() => setShowPass((v) => !v)}>{showPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</Button></div></div> : null}
+              {packageMode || form.packageAccesses?.length ? null : admin ? (
               <div className="col-span-2 space-y-2">
                 <Button type="button" variant="outline" className="w-full justify-between" aria-expanded={panelOpen}
                   onClick={() => setPanelOpen(value => !value)}>
@@ -1007,6 +1026,15 @@ export function StockManagerDialog({
               ) : (
                 <div className="col-span-2 space-y-3"><Button type="button" variant="outline" className="w-full justify-between" aria-expanded={panelOpen} onClick={() => setPanelOpen(v => !v)}><span>＋ Agregar panel</span><span>{panelOpen ? "⌃" : "⌄"}</span></Button>{panelOpen ? <div className="grid gap-3 rounded-xl border p-3 sm:grid-cols-3"><div><Label>🔗 Link</Label><Input value={form.panelUrl} onChange={(e) => setForm({ ...form, panelUrl: e.target.value })} /></div><div><Label>👤 Usuario</Label><Input value={form.panelUsername} onChange={(e) => setForm({ ...form, panelUsername: e.target.value })} /></div><div><Label>🔑 Contraseña</Label><Input type={showPass && can("stock_view_password") ? "text" : "password"} value={form.panelPassword} onChange={(e) => setForm({ ...form, panelPassword: e.target.value })} /></div></div> : null}</div>
               )}
+              {packageMode && <div className="col-span-2 space-y-2">
+                {packageAccesses.map((access,index)=><div key={index} className="grid gap-2 rounded-xl border p-3">
+                  <div className="flex items-center justify-between"><b>Acceso {index+1}</b>{packageAccesses.length>2&&<Button variant="ghost" type="button" size="sm" onClick={()=>setPackageAccesses(rows=>rows.filter((_,i)=>i!==index))}>Quitar</Button>}</div>
+                  {(["platform","username","password","profilePin"] as const).map((key,i)=><label key={key} className="grid gap-1 text-sm">{["Plataforma","Usuario / correo","Contraseña","PIN (opcional)"][i]}<Input autoComplete="off" type={key==="password"?"password":"text"} value={access[key]||""} onChange={event=>setPackageAccesses(rows=>rows.map((row,j)=>j===index?{...row,[key]:event.target.value}:row))}/></label>)}
+                </div>)}
+                <Button type="button" variant="outline" className="w-full min-h-11" disabled={busy||packageAccesses.length>=10} onClick={()=>setPackageAccesses(rows=>[...rows,emptyAccess()])}><Plus/>Agregar otro acceso</Button>
+                <p className="text-xs text-muted-foreground">Se registra una sola unidad y un solo costo. Spotify se selecciona como obsequio al vender, no en este paquete.</p>
+              </div>}
+              {form.packageAccesses?.length&&!packageMode&&<p className="col-span-2 text-xs text-muted-foreground">Paquete con {form.packageAccesses.length} accesos cifrados. Los accesos no se modifican desde este formulario.</p>}
               {!bulkMode && form.stockKind==="profile" && !isContainer(form) ? <><div><Label>Nombre del perfil</Label><Input value={form.profileName||""} placeholder="Ej. Perfil 1" onChange={(e) => setForm({ ...form, profileName: e.target.value })} /></div><div><Label>PIN del perfil</Label><Input value={form.profilePin} onChange={(e) => setForm({ ...form, profilePin: e.target.value })} /></div></> : null}
               {!admin && <h3 className="ma2-stock-band col-span-2 flex items-center gap-2 text-sm font-semibold">
                 <CalendarDays className="size-4" aria-hidden="true" /> Vigencias y fechas
@@ -1064,7 +1092,7 @@ export function StockManagerDialog({
                 <Coins className="size-4" aria-hidden="true" /> Compra y precio
               </h3>}
               <div className="min-w-0 space-y-1">
-                <Label htmlFor="stock-acquisition-cost">Costo de adquisición</Label>
+                <Label htmlFor="stock-acquisition-cost">{packageMode?"Costo total del paquete":"Costo de adquisición"}</Label>
                 <Input id="stock-acquisition-cost" type="number" inputMode="decimal" min={0} step="0.01"
                   value={form.cost ?? ""} placeholder="Sin capturar" aria-describedby="stock-cost-status"
                   onChange={(event) => {
@@ -1094,18 +1122,18 @@ export function StockManagerDialog({
                 <p className="text-xs text-muted-foreground">Opcional</p>
               </div>
               {(!admin || form.id) && additionalStockFields}
-              {bulkMode ? <div className="col-span-2"><Label>Cuentas del lote</Label><Textarea rows={7} value={bulkText} onChange={(e) => setBulkText(e.target.value)} placeholder={'correo1@ejemplo.com | contraseña1 | PIN1 | Perfil 1\ncorreo2@ejemplo.com | contraseña2 | PIN2 | Perfil 2'} /><p className="mt-1 text-[11px] text-muted-foreground">Una cuenta por renglón: correo/usuario | contraseña | PIN | nombre del perfil. El cuarto campo se guarda por separado al agregar Perfiles; en Completas se ignora.</p></div> : null}
+              {bulkMode ? <div className="col-span-2"><Label>Cuentas del lote</Label><Textarea rows={7} value={bulkText} onChange={(e) => setBulkText(e.target.value)} placeholder={'correo1@ejemplo.com | contraseña1 | PIN1 | Perfil 1\ncorreo2@ejemplo.com | contraseña2 | PIN2 | Perfil 2'} /><p className="mt-1 text-[11px] text-muted-foreground">Una cuenta por renglón: correo/usuario | contraseña | PIN | nombre del perfil. El cuarto campo se guarda por separado al agregar Perfiles; en Completas se ignora.</p>{reviewedBulk&&<div className="mt-2 grid gap-1 rounded-lg border p-2" role="status">{batchReview.map(row=><p key={row.line} className="break-all text-sm">Fila {row.line}: {row.username || "sin usuario"} · {row.invalid?"Datos incompletos":row.duplicate?"Duplicada":"Lista para guardar"}</p>)}</div>}</div> : null}
             </div>}
-            {!bulkMode && form.stockKind === "complete" && form.status === "available" && can("stock_add") && can("stock_edit") && splitOnSave ? (
+            {!bulkMode && !packageMode && !form.packageAccesses?.length && form.stockKind === "complete" && form.status === "available" && can("stock_add") && can("stock_edit") && splitOnSave ? (
               <div className="space-y-3 rounded-xl border p-3">
                 {splitOnSave ? <div><Label>Cantidad de perfiles (1 a 10)</Label><Input type="number" min={1} max={10} step={1} value={profileCount} onChange={e => setProfileCount(e.target.value)} /><p className="mt-2 text-xs text-muted-foreground">Los perfiles conservarán el correo, contraseña, panel y vigencia. La completa quedará fuera de Disponibles.</p></div> : null}
               </div>
             ) : null}
             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] gap-2">
               <Button variant="outline" onClick={() => { setFormOpen(false); onEditClose?.(false); }}>Cancelar</Button>
-              <Button className="h-auto min-h-9 whitespace-normal px-2" onClick={() => void (bulkMode ? saveBulk() : save())} disabled={busy}>
+              <Button className="h-auto min-h-9 whitespace-normal px-2" onClick={() => void (packageMode ? savePackage() : bulkMode ? saveBulk() : save())} disabled={busy}>
                 <Save className="size-4" aria-hidden="true" />
-                {!bulkMode && form.stockKind === "complete" && splitOnSave ? "Guardar y dividir" : form.id ? "Guardar cambios" : bulkMode ? "Agregar lote" : "Guardar en Stock"}
+                {!bulkMode && !packageMode && !form.packageAccesses?.length && form.stockKind === "complete" && splitOnSave ? "Guardar y dividir" : form.id ? "Guardar cambios" : packageMode ? "Guardar paquete" : bulkMode ? reviewedBulk ? "Confirmar lote" : "Revisar lote" : "Guardar en Stock"}
               </Button>
             </div>
           </DialogContent>
@@ -1123,7 +1151,7 @@ export function StockManagerDialog({
           <Input className="h-10 min-w-0 flex-1" value={q} onChange={(event) => setQ(event.target.value)}
             aria-label="Buscar en inventario" placeholder="Buscar…" />
           {can("stock_add") && <Button size="sm" className="h-10 shrink-0 gap-1 px-2.5" aria-label="Agregar stock" onClick={() => {
-            setForm(blank()); setSplitOnSave(false); setBulkMode(false); setFormOpen(true);
+            setForm(blank()); setSplitOnSave(false); setBulkMode(false); setPackageMode(false); setFormOpen(true);
           }}><Plus className="size-4" /><span>Agregar<span className="hidden sm:inline"> stock</span></span></Button>}
           {compact&&<InventoryFilterMenu count={Number(Boolean(platformFilter))+Number(Boolean(familyFilter))+Number(Boolean(initialClient)&&kindFilter!=="all")+Number(availability!=="all")+Number(!initialClient&&stockTab!=="available")+Number(Boolean(providerFilter))+Number(dataGap!=="all")} onClear={()=>{setPlatformFilter(null);setFamilyFilter("");setKindFilter(compact&&!initialClient?kindFilter:"all");setAvailability("all");setProviderFilter("");setDataGap("all");setStockTab("available");}}>
             {platformFilter&&<div className="flex items-center justify-between gap-1 text-xs"><span>{platformFilter.platform}</span><Button size="sm" variant="ghost" onClick={()=>setPlatformFilter(null)}>Quitar</Button></div>}
@@ -1244,7 +1272,7 @@ export function StockManagerDialog({
                         <Button size="sm" variant="outline" disabled={busy} onClick={() => void resolveReview(x,"expire")}>Sin suscripción</Button>
                       </>}
                       {can("stock_edit") && <Button size="sm" variant="outline" onClick={() => {
-                        setForm({ ...x }); setBulkMode(false); setSplitOnSave(false); setFormOpen(true);
+                        setForm({ ...x }); setBulkMode(false); setPackageMode(false); setSplitOnSave(false); setFormOpen(true);
                       }}><Pencil />Editar</Button>}
                       <Button size="sm" variant="ghost" onClick={() => setToolsItem(x)}>
                         <Settings2 />Detalles y acciones
@@ -1391,7 +1419,7 @@ export function StockManagerDialog({
                 <div className="ma2-stock-action-grid grid grid-cols-4 gap-1.5">
                   <Button variant="outline" onClick={() => void copyFullAccess(toolsItem)}><Copy aria-hidden="true" />{isMicrosoftInvitation(toolsItem) ? "Invitación" : "Credenciales"}</Button>
                   <Button variant="outline" disabled={isContainer(toolsItem)} onClick={() => void copyFullAccess(toolsItem, true)}><MessageCircle aria-hidden="true" />WhatsApp</Button>
-                  <Button variant="outline" onClick={() => { setForm({ ...toolsItem }); setBulkMode(false); setSplitOnSave(false); setFormOpen(true); setToolsItem(null); }}><Pencil aria-hidden="true" />Editar</Button>
+                  <Button variant="outline" onClick={() => { setForm({ ...toolsItem }); setBulkMode(false); setPackageMode(false); setSplitOnSave(false); setFormOpen(true); setToolsItem(null); }}><Pencil aria-hidden="true" />Editar</Button>
                   <Button variant="outline"
                     disabled={busy || (!isContainer(toolsItem) && toolsItem.stockKind !== "profile" && toolsItem.status !== "available")}
                     onClick={() => void (toolsItem.stockKind === "profile" || isContainer(toolsItem) ? revertToComplete(toolsItem) : convertToProfiles(toolsItem))}><Users aria-hidden="true" />Convertir</Button>
@@ -1444,7 +1472,7 @@ export function StockManagerDialog({
                 {toolsItem.status === "provider_replacement" && !toolsItem.supportCaseId && admin && can("stock_edit") &&
                   <Button size="sm" onClick={() => {
                     setForm({ ...toolsItem, status: "assigned", renewalStatus: "Reposición de proveedor" });
-                    setBulkMode(false); setSplitOnSave(false); setFormOpen(true); setToolsItem(null);
+                    setBulkMode(false); setPackageMode(false); setSplitOnSave(false); setFormOpen(true); setToolsItem(null);
                   }}>Registrar cuenta nueva del proveedor</Button>}
                 {admin && toolsItem.parentStockId && ["assigned", "expiring"].includes(toolsItem.status) &&
                   !toolsItem.supportCaseId && toolsItem.expiresOn && toolsItem.expiresOn >= businessToday() && (
@@ -1453,7 +1481,7 @@ export function StockManagerDialog({
                   }}>Reorganizar perfil</Button>
                 )}
                 {!admin && <>
-                {can("stock_edit") ? <Button size="sm" variant="outline" onClick={() => { setForm({ ...toolsItem }); setBulkMode(false); setSplitOnSave(false); setFormOpen(true); setToolsItem(null); }}><Pencil className="mr-1 size-3.5" />Editar datos</Button> : null}
+                {can("stock_edit") ? <Button size="sm" variant="outline" onClick={() => { setForm({ ...toolsItem }); setBulkMode(false); setPackageMode(false); setSplitOnSave(false); setFormOpen(true); setToolsItem(null); }}><Pencil className="mr-1 size-3.5" />Editar datos</Button> : null}
                 {can("stock_edit") && can("stock_add") && toolsItem.stockKind !== "profile" && toolsItem.status === "available" ? <Button size="sm" variant="outline" onClick={() => void convertToProfiles(toolsItem)}>Convertir a perfiles</Button> : null}
                 {can("stock_edit") && toolsItem.stockKind === "profile" ? <Button size="sm" variant="outline" onClick={() => void revertToComplete(toolsItem)}>Revertir a completa</Button> : null}
                 {can("stock_assign") && !isContainer(toolsItem) && toolsItem.status === "available" && (!admin||availableIds.has(toolsItem.id)) ? <Button size="sm" variant="outline" onClick={() => openManualDelivery(toolsItem)}><PackageCheck className="mr-1 size-3.5" />Asignar a cliente</Button> : null}

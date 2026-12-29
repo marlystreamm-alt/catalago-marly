@@ -560,7 +560,9 @@ export async function notifyBackupFailure({ urgent = false } = {}) {
   if (!settings.enabled) return false;
   const body = "Los intentos de respaldo de Martgor terminaron sin una copia verificada. Revisa el semáforo en MA².";
   const [alexa, push] = await Promise.allSettled([
-    notifyAlexaEvent("backup_failure", body, urgent),
+    settings.channelAlexa || settings.channelAlexaApp
+      ? notifyAlexaEvent("backup_failure", body, urgent)
+      : Promise.resolve({ ok: false, skipped: true }),
     settings.channelPush ? sendPushPayload({
       title: "Urgente · Respaldo de Martgor",
       body,
@@ -571,12 +573,12 @@ export async function notifyBackupFailure({ urgent = false } = {}) {
   const alexaSent = alexa.status === "fulfilled" && alexa.value.ok && !alexa.value.skipped;
   const phoneSent = push.status === "fulfilled" && push.value.startsWith("Push enviado a ");
   console.info("martgor_backup_final_notice", { phoneSent, alexaSent });
-  return phoneSent && alexaSent;
+  return settings.channelPush ? phoneSent : alexaSent;
 }
 
 async function sendPushPayload(message: { title: string; body: string; url: string; tag: string }, createKeys = true) {
   const db = await admin();
-  const { data, error } = await db.from("push_subscriptions").select("*").eq("active", true);
+  const { data, error } = await db.from("push_subscriptions").select("endpoint,p256dh,auth").eq("active", true);
   if (error) throw new Error("No se pudieron consultar los dispositivos registrados.");
   const subs = (data ?? []) as Row[];
   if (!subs.length) return "Sin dispositivos registrados";

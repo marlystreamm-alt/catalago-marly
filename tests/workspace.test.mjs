@@ -7,9 +7,9 @@ const compile=s=>ts.transpileModule(s,{compilerOptions:{target:ts.ScriptTarget.E
 const modelURL=url(compile(await readFile(new URL('../src/lib/workspace/model.ts',import.meta.url),'utf8')));const model=await import(modelURL);
 const factory=url(`export const createServerFn=()=>({handler:h=>h,validator:v=>({handler:h=>async({data})=>h({data:v(data)})})});`);
 const auth=url(`export const requireAdminCode=async code=>{if(code!=='ma2s_valid')throw new Error('Unauthorized')};`);
-const server=url(`export const readRecords=async module=>globalThis.__ops.rows.filter(r=>!module||r.module===module);export const walletEntries=async id=>globalThis.__ops.entries.filter(e=>!id||e.client_id===id);export const totals=entries=>({balance:entries.reduce((s,e)=>s+e.amount_cents/100,0),debt:0});export const portalClient=async(id,token)=>{if(token!=='t'.repeat(72)||id!==globalThis.__ops.client.id)throw new Error('Denied');return globalThis.__ops.client;};export const readRecord=async id=>{const r=globalThis.__ops.rows.find(r=>r.id===id);if(!r)throw new Error('Missing');return r;};export const changeRecord=async(r,p)=>{globalThis.__ops.writes.push(p);return {...r,...p}};export const createRecord=async(module,title,status,data)=>{const r={id:crypto.randomUUID(),module,title,status,data};globalThis.__ops.writes.push(r);return r};export const opsDB=()=>({rpc:async(name,data)=>{globalThis.__ops.writes.push({name,data});return {data:crypto.randomUUID(),error:null}}});`);
+const server=url(`export const readRecords=async(module,{status}={})=>{globalThis.__ops.reads.push([module,status]);return globalThis.__ops.rows.filter(r=>(!module||(Array.isArray(module)?module.includes(r.module):r.module===module))&&(!status||r.status===status));};export const walletEntries=async id=>{globalThis.__ops.reads.push("wallet");return globalThis.__ops.entries.filter(e=>!id||e.client_id===id);};export const totals=entries=>({balance:entries.reduce((s,e)=>s+e.amount_cents/100,0),debt:0});export const portalClient=async(id,token)=>{if(token!=='t'.repeat(72)||id!==globalThis.__ops.client.id)throw new Error('Denied');return globalThis.__ops.client;};export const readRecord=async id=>{const r=globalThis.__ops.rows.find(r=>r.id===id);if(!r)throw new Error('Missing');return r;};export const changeRecord=async(r,p)=>{globalThis.__ops.writes.push(p);return {...r,...p}};export const createRecord=async(module,title,status,data)=>{const r={id:crypto.randomUUID(),module,title,status,data};globalThis.__ops.writes.push(r);return r};export const opsDB=()=>({rpc:async(name,data)=>{globalThis.__ops.writes.push({name,data});return {data:crypto.randomUUID(),error:null}}});`);
 const source=compile(await readFile(new URL('../src/lib/workspace/operations.functions.ts',import.meta.url),'utf8')).replaceAll("'@tanstack/react-start'",JSON.stringify(factory)).replaceAll("'zod'",JSON.stringify(import.meta.resolve('zod'))).replaceAll("'./model'",JSON.stringify(modelURL)).replaceAll("'./operations.server'",JSON.stringify(server)).replaceAll("'@/lib/notify/notify.server'",JSON.stringify(auth));const api=await import(url(source.replaceAll('"@tanstack/react-start"',JSON.stringify(factory)).replaceAll('"zod"',JSON.stringify(import.meta.resolve('zod'))).replaceAll('"./model"',JSON.stringify(modelURL)).replaceAll('"./operations.server"',JSON.stringify(server)).replaceAll('"@/lib/notify/notify.server"',JSON.stringify(auth))));
-function fixture(){const client={id:crypto.randomUUID(),module:'clients',title:'Fixture',status:'active',data:{},version:1};globalThis.__ops={client,rows:[client],entries:[],writes:[]};return globalThis.__ops;}
+function fixture(){const client={id:crypto.randomUUID(),module:'clients',title:'Fixture',status:'active',data:{},version:1};globalThis.__ops={client,rows:[client],entries:[],writes:[],reads:[]};return globalThis.__ops;}
 const portalData=s=>({id:s.client.id,token:'t'.repeat(72)});
 test('every private workspace mutation rejects missing or invalid admin credentials',async()=>{const s=fixture();const id=crypto.randomUUID();for(const [fn,params] of [[api.opsLoad,{}],[api.opsImportClients,{}],[api.opsGet,{id}],[api.opsSave,{module:'clients',title:'X',status:'active',payload:{whatsapp:'528440000000'}}],[api.opsArchive,{id,version:1}],[api.walletPost,{clientId:id,amount:1,kind:'recharge',note:'Fixture',requestId:id}],[api.opsPortalLink,{id}]])await assert.rejects(fn({data:{code:'wrong',...params}}),/Unauthorized/);assert.equal(s.writes.length,0);});
 test('a client portal never returns another client data or expired document contents',async()=>{const s=fixture();s.rows.push({id:'own',module:'questions',title:'Own',status:'pending',data:{clientId:s.client.id,message:'Own'}},{id:'other',module:'codes',title:'Other',status:'active',data:{clientId:crypto.randomUUID(),value:'secret'}},{id:'private',module:'providers',title:'Private',status:'active',data:{notes:'secret'}},{id:'expired',module:'documents',status:'active',title:'Old',data:{clientId:s.client.id,expiresAt:'2000-01-01T00:00:00Z',attachment:'private'}},{id:'code',module:'codes',status:'active',title:'Old code',data:{clientId:s.client.id,value:'12345',expiresAt:'2000-01-01T00:00:00Z'}});const result=await api.portalLoad({data:portalData(s)});assert.deepEqual(result.records.map(r=>r.id),['own','code']);assert.equal(result.records.find(r=>r.id==='code').data.value,'');await assert.rejects(api.portalLoad({data:{...portalData(s),id:crypto.randomUUID()}}),/Denied/);});
@@ -56,4 +56,40 @@ test('acta requests persist the product, private CURP and attachment without exp
     code: 'ma2s_valid', module: 'requests', title: product, status: 'pending',
     payload: {platform: product, attachment: 'data:text/html;base64,PGgxPg=='},
   }}), /Adjunta PDF o imagen/);
+});
+
+test("stock options skip wallet and unrelated records, and scope delivery contacts", async () => {
+  const s = fixture();
+  s.client.data = { whatsapp: "528440000000", portalHash: "private", notes: "private" };
+  s.client.priceTier = "reseller";
+  s.rows.push(
+    { id: "provider", module: "providers", title: "Proveedor", status: "active", data: { credit: "50", notes: "private" } },
+    { id: "other", module: "clients", status: "active", data: { shopId: "other-shop" } },
+    { id: "inactive", module: "clients", status: "inactive", data: {} },
+  );
+  const form = await api.opsStockOptions({ data: { code: "ma2s_valid", includeClients: false } });
+  assert.deepEqual(s.reads, [["providers", undefined]]);
+  assert.deepEqual(form, { providers: [{ title: "Proveedor", status: "active", credit: 50 }], clients: [] });
+  s.reads.length = 0;
+  const delivery = await api.opsStockOptions({ data: { code: "ma2s_valid", includeClients: true } });
+  assert.deepEqual(s.reads, [["providers", undefined], ["clients", "active"]]);
+  assert.deepEqual(delivery.clients.map(client => client.id), [s.client.id]);
+  assert.equal(delivery.clients[0].priceTier, "reseller");
+  assert.doesNotMatch(JSON.stringify(delivery), /portalHash|private/);
+  await assert.rejects(api.opsStockOptions({ data: { code: "wrong", includeClients: true } }), /Unauthorized/);
+});
+
+test("public notices fetch only active notices and keep current pinned promotions", async () => {
+  const s = fixture();
+  s.rows.push(
+    { id: "news", module: "notices", status: "active", data: { public: "Sí" } },
+    { id: "sale", module: "notices", status: "active", data: { public: "Sí", pinned: "Sí", kind: "Promoción" } },
+    { id: "expired", module: "notices", status: "active", data: { public: "Sí", expiresAt: "2000-01-01T00:00:00Z" } },
+    { id: "private", module: "notices", status: "active", data: { public: "No" } },
+    { id: "inactive", module: "notices", status: "inactive", data: { public: "Sí" } },
+  );
+  const notices = await api.storeNotices({});
+  assert.deepEqual(s.reads, [["notices", "active"]]);
+  assert.deepEqual(notices.map(notice => notice.id), ["sale", "news"]);
+  assert.equal(notices[0].kind, "Promoción");
 });

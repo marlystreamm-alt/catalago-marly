@@ -36,7 +36,7 @@ function receiptMatches(row, date, key) {
 
 export function recoveryJournal(db) {
   async function change(id, status, detail = "") {
-    const result = await db.from("notification_log").update({ status, detail }).eq("id", id);
+    const result = await db.from("notification_log").update({ status, detail }).eq("id", id).select("id").single();
     if (result.error) throw new Error("backup journal update failed");
   }
   return {
@@ -120,8 +120,25 @@ export async function runBackupCycle({ phase, now = new Date(), journal, snapsho
     const signed = JSON.stringify({ detail, signature: sign(detail, key).toString("hex") });
     stored = { id, status: "stored", detail: signed };
     if (!receiptMatches(stored, date, key)) throw new Error("invalid integrity proof");
-    await journal.change(id, stored.status, stored.detail);
-  } catch {
+    // Retrying the small, signed receipt must never repeat the snapshot or upload.
+    try {
+      await journal.change(id, stored.status, stored.detail);
+    } catch {
+      const saved = (await journal.attempts(date)).find(row => row.id === id);
+      if (saved?.detail === stored.detail && receiptMatches(saved, date, key)) {
+        if (saved.status === "verified") return { status: "already_verified" };
+      } else if (saved?.status === "running") {
+        await journal.change(id, stored.status, stored.detail);
+      } else {
+        throw new Error("Unconfirmed backup receipt");
+      }
+    }
+  } catch (error) {
+    // Never overwrite a possibly committed receipt on an ambiguous response.
+    if (stored && receiptMatches(stored, date, key)) {
+      await journal.publish(date, phase, "recovering", "Acuse de respaldo por verificar");
+      return { status: "attempt_failed", stage: "receipt" };
+    }
     await journal.change(id, "failed", stage);
     await journal.publish(date, phase, "recovering", "Respaldo pendiente de recuperación");
     return { status: "attempt_failed", stage };

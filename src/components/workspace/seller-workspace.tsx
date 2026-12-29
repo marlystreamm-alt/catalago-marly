@@ -162,7 +162,7 @@ export function SellerLayout({
   const groups=availableSections?NAV_GROUPS.filter(group=>isVisible(group.main)).map(group=>({
     ...group,children:group.children.filter(isVisible),
   })):NAV_GROUPS;
-  const parent = section==="shop"||section==="combos"?"inventory":NAV_GROUPS.find((group) => group.children.includes(section))?.main ?? "home";
+  const parent = section==="shop"||(section as string)==="combos"?"inventory":NAV_GROUPS.find((group) => group.children.includes(section))?.main ?? "home";
   const navButton=(id:Section,label?:string)=>{const item=SECTIONS.find(s=>s[0]===id)!;return <button key={id} onClick={()=>go(id)} className={`w-full ${id===section?"active":""}`} aria-current={id===section?"page":undefined}><span aria-hidden="true">{item[1]}</span>{label||item[2]}</button>;};
   const nav = (
     <>
@@ -506,6 +506,9 @@ export function SellerWorkspace() {
     content = (
     <div className="space-y-4">
       <QuickFinance openFinance={() => navigate("finance")} />
+      <Button asChild variant="outline" className="min-h-11">
+        <a href="/verificar-respaldo">Verificar respaldo</a>
+      </Button>
       {summary && (
       <SellerHome
         stock={summary}

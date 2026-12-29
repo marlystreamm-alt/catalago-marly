@@ -22,7 +22,6 @@ import {
   adminSessionLogin,
   adminSessionLogout,
   adminSessionChangePassword,
-  adminSessionValidate,
 } from "@/lib/admin-session.functions";
 import {
   findClientByCredentials,
@@ -199,6 +198,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   const [clients, setClients] = useState<ClientAccess[]>([]);
   const [clientSession, setClientSession] = useState<ClientAccess | null>(null);
   const syncQueue = useRef<Promise<void>>(Promise.resolve());
+  const loadedState = useRef<AppState | null>(null);
   const syncSuccessNotified = useRef(false);
 
   useEffect(() => {
@@ -208,22 +208,19 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     const remembered = getRememberedAdminSession();
     void (async () => {
       try {
-        const session = remembered
-          ? await adminSessionValidate({ data: { token: remembered } }).catch(() => null)
-          : null;
-        const token = session?.valid && !session.mustChangePassword ? remembered : undefined;
-        if (remembered && session && !session.valid) {
+        const remote = await catalogSyncLoad({ data: { token: remembered || undefined, restoreSession: true } });
+        if (cancelled) return;
+        if (remembered && !remote.admin) {
           rememberAdminSession("");
           clearCode();
         }
-        const remote = await catalogSyncLoad({ data: { token } });
-        if (cancelled) return;
         clearState();
+        loadedState.current = remote.state;
         setState(remote.state);
-        if (session?.valid) {
+        if (remote.admin) {
           setAdminToken(remembered);
           setIsAdmin(true);
-          setMustChangePassword(session.mustChangePassword);
+          setMustChangePassword(remote.admin.mustChangePassword);
         }
       } catch {
         if (!cancelled) toast.error("No se pudo cargar el catálogo compartido.");
@@ -242,7 +239,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   }, [prefsMap, hydrated]);
 
   useEffect(() => {
-    if (!hydrated || !isAdmin || mustChangePassword) return;
+    if (!hydrated || !isAdmin || mustChangePassword || state === loadedState.current) return;
     const timer = window.setTimeout(() => {
       const code = getSavedCode();
       syncQueue.current = syncQueue.current
@@ -520,7 +517,10 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
             data: { code: password, actorName: "Marla" },
           });
           const remote = result.mustChangePassword ? null : await catalogSyncLoad({ data: { token: result.token } });
-          if (remote) setState(remote.state);
+          if (remote) {
+            loadedState.current = remote.state;
+            setState(remote.state);
+          }
           clearFailedAttempts();
           saveCode(password);
           setAdminToken(result.token);
@@ -552,6 +552,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
             data: { token, currentCode: current, newCode: next },
           });
           const remote = await catalogSyncLoad({ data: { token } });
+          loadedState.current = remote.state;
           setState(remote.state);
           saveCode(next);
           setMustChangePassword(false);
