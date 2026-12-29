@@ -1,4 +1,5 @@
 import { phoneNumber, validWhatsApp } from "../workspace/model.ts";
+import { packageCredentials } from "./registration.ts";
 import type { StockItem } from "./types";
 
 type PanelStock = Pick<StockItem, "stockKind" | "parentStockId" | "accountType" | "panelUrl" | "panelUsername" | "panelPassword">;
@@ -22,7 +23,8 @@ export function isMicrosoftInvitation(item: Pick<StockItem, "platform" | "userna
     /^https:\/\/aka\.ms\/\S+$/i.test(item.username.trim());
 }
 
-export function stockCredentialsText(item: Pick<StockItem, "platform" | "username" | "password" | "profileName" | "profilePin">) {
+export function stockCredentialsText(item: Pick<StockItem, "platform" | "username" | "password" | "profileName" | "profilePin" | "packageAccesses">) {
+  if(item.packageAccesses?.length) return "📦 " + item.platform + "\n" + packageCredentials(item.packageAccesses);
   const invitation = isMicrosoftInvitation(item);
   return [
     `📺 ${item.platform}`,

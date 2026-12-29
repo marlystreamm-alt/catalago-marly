@@ -396,6 +396,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               expiry={external.expiresOn} countdown={closed ? external.renewalStatus : countdownText(external.expiresOn)} daysLeft={daysLeft}
               tone={TONE_CLASSES[renewalTone(daysLeft, limits)]} edit={() => openExternalOrder(external)}
               onMark={closed ? undefined : () => markExternalNotice(external)}
+              copyCredentials={scope==="deliveries"&&!closed&&external.protectedDeliveryId?()=>openCredentials(()=>cyberdocsCopyCredentials({data:{code:getSavedCode(),orderId:external.id}})):undefined}
               credentials={!closed && external.protectedDeliveryId ? () => openCredentials(
                 () => cyberdocsCopyCredentials({ data: { code: getSavedCode(), orderId: external.id } }),
                 external.protectedDeliveryId || undefined) : undefined}
@@ -469,6 +470,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
                 client={r.clientName || linkedClient?.title} phone={phone} expiry={r.expiresOn} amount={webOrder?.amount ?? r.salePrice}
                 countdown={closed ? "Sin suscripción" : countdownText(r.expiresOn)} daysLeft={delta} tone={TONE_CLASSES[closed ? "expired" : color]}
                 edit={() => linkedOrder ? openExternalOrder(linkedOrder) : linkedRequest ? setEditorOrder(linkedRequest) : setEditorStock(items.find(item => item.id === r.id) || r)}
+                copyCredentials={scope==="deliveries"&&!closed&&!webOrder?.credentials ? ()=>openCredentials(copy):undefined}
                 credentials={closed ? undefined : () => webOrder?.credentials ? setDialog({ title: "Credenciales", content: <div className="flex flex-wrap gap-2">{webOrder.credentials}</div> }) : openCredentials(copy)}
                 onMark={linkedOrder ? () => markExternalNotice(linkedOrder) : canRenew ? () => void saveRenewal(r) : undefined}
                 validity={{ providerDate: verifiedUntil, releaseBlocked, busy,

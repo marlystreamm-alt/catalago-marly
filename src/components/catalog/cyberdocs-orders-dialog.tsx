@@ -1,3 +1,4 @@
+import { deliveryWhatsAppUrl } from "@/lib/stock/registration";
 import { isStockFreeOrder, type ManualOrderFlow } from "@/lib/customer/order-flow";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { RequestAttachments } from "@/components/customer/request-attachments";
@@ -484,7 +485,7 @@ export function CyberDocsOrdersDialog({
       }});
       replaceOrder(result.order);
       if (result.completionError) toast.warning(result.completionError);
-      else toast.success("Entrega preparada · copia las credenciales o el enlace para finalizar");
+      else toast.success("Entrega preparada · finaliza el pedido para abrir WhatsApp");
       if (result.order.status === "in_process") onStageChange?.(result.order.id, "processing");
       setAccessPassword(""); setConfirmPassword(""); setStockItemId(""); setDeliveryNotes(""); setDeliveryAttachment(null); setDeliverySource("");
       await refresh();
@@ -515,7 +516,7 @@ export function CyberDocsOrdersDialog({
       }});
       replaceOrder(result.order);
       if (result.completionError) toast.warning(result.completionError);
-      else toast.success("Entrega preparada · copia las credenciales o el enlace para finalizar");
+      else toast.success("Entrega preparada · finaliza el pedido para abrir WhatsApp");
       if (result.order.status === "in_process") onStageChange?.(result.order.id, "processing");
       setAccessPassword(""); setConfirmPassword(""); setDeliveryNotes(""); setDeliveryAttachment(null); setDeliverySource("");
       setManualUsername(""); setManualPassword(""); setManualPin(""); setManualLink(""); setManualPanelUsername(""); setManualPanelPassword("");
@@ -574,23 +575,41 @@ export function CyberDocsOrdersDialog({
     }
   };
 
+  const preparedWhatsApp = async (order: typeof selected) => {
+    if (!order?.protectedDeliveryId) return "";
+    const result = await cyberdocsGetDeliveryLink({ data: { code, orderId: order.id } });
+    const message = buildOrderDeliveryMessage(
+      { link: linkTemplate, password: passwordTemplate, combined: combinedTemplate },
+      { client: order.clientName || "", platform: order.serviceName || "",
+        link: `${window.location.origin}/e/${result.id}?t=${encodeURIComponent(result.token)}`,
+        accessPassword: result.accessPassword },
+      result.accessPassword ? "combined" : "link",
+    ) + transferReferenceMessage(result.clientReference);
+    return deliveryWhatsAppUrl(order.whatsapp || "", message);
+  };
+
   const retryCompletion = async () => {
     if (!selected || busy) return;
-    if (!confirm("¿Confirmas que ya entregaste los datos al cliente? Se guardará la fecha y se cerrará el aviso.")) return;
+    if (!validWhatsApp(selected.whatsapp || "")) return toast.error("Guarda primero el WhatsApp del cliente.");
+    if (!confirm("¿Finalizar el pedido y abrir WhatsApp con la entrega preparada? Tú confirmarás el envío.")) return;
     setBusy(true);
     try {
+      const destination = await preparedWhatsApp(selected);
+      if (!destination) throw new Error("No se pudo preparar el mensaje de entrega.");
       const order = await cyberdocsRetryDeliveryCompletion({ data: { code, orderId: selected.id } });
       replaceOrder(order);
       if (order.status === "completed") {
         toast.success("Pedido finalizado con el documento guardado");
         onStageChange?.(order.id, "deliveries");
+        window.location.assign(destination);
+        return;
       }
       await refresh();
     } catch (error) { toast.error(errorText(error)); } finally { setBusy(false); }
   };
 
   const finalize = async () => {
-    if (!selected) return;
+    if (!selected || busy) return;
     const pin = window.prompt("PIN para finalizar el pedido:", getSavedCode())?.trim();
     if (!pin) return;
     const notes = window.prompt("Nota final opcional:", selected.finalNotes || "") ?? null;
@@ -1253,7 +1272,7 @@ export function CyberDocsOrdersDialog({
                       {selected.protectedDeliveryId || selected.status === "completed" ? (
                         <div className="rounded-xl border border-emerald-300/50 bg-emerald-50 p-3 text-emerald-950">
                           <p className="text-sm font-semibold">{selected.status === "completed" ? "Entrega finalizada" : "Entrega preparada · pendiente de enviar"}</p>
-                          <p className="text-xs">{selected.status === "completed" ? "Puedes consultar y compartir esta entrega sin volver a procesarla." : "Al copiar el enlace o las credenciales, el pedido pasa a Entregadas."}</p>
+                          <p className="text-xs">{selected.status === "completed" ? "Puedes consultar y compartir esta entrega sin volver a procesarla." : "Finaliza el pedido para guardarlo y abrir WhatsApp."}</p>
                           {selected.protectedDeliveryId ? (
                             <>
                               <p className="mt-2 text-xs">Usa tu mensaje de LINK + CONTRASEÑA; si el documento no tiene contraseña, usa tu mensaje de LINK.</p>

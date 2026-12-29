@@ -36,7 +36,9 @@ export async function deliverManualWithWallet(input:Input){
    const row=await ds.getDeliveryRow(input.requestId);
    if(!row)throw new Error("Entrega registrada; consulta el historial del cliente.");
    const payload=await ds.decryptPayload<ProtectedDeliveryPrivate>(String(row.detail));
-   return {id:input.requestId,token:payload.token,client:client.title,whatsapp:client.data.whatsapp||"",platform:item.platform,clientReference:client.clientReference||""};
+   const deliveryText=[payload.platform,payload.username&&"Usuario: "+payload.username,payload.password&&"Contraseña: "+payload.password,payload.link&&"Enlace: "+payload.link,
+     (payload.notes||"").split("\n").find(line=>line.startsWith("Perfil / PIN:"))].filter(Boolean).join("\n");
+   return {id:input.requestId,token:payload.token,client:client.title,whatsapp:client.data.whatsapp||"",platform:item.platform,clientReference:client.clientReference||"",deliveryText};
  };
  if(item.relatedOrderId===input.requestId&&item.protectedDeliveryId===input.requestId)return saved();
  if(item.status!=="available")throw new Error("La cuenta ya no está disponible.");

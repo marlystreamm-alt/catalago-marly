@@ -2,7 +2,9 @@ export type StockStatus = "available" | "assigned" | "expiring" | "expired" | "c
 export const STOCK_STATUS_LABELS: Record<StockStatus,string> = {
   available: "Disponible", assigned: "Asignada", expiring: "Por vencer", expired: "Caducada", client_replacement: "Reposición cliente", provider_replacement: "Reposición proveedor", review: "Validar cuenta",
 };
+export type PackageAccess = { platform: string; username: string; password: string; profilePin?: string };
 export type StockItem = {
+  packageAccesses?: PackageAccess[];
   originalStockId?: string;
   durationMonths?: number;
   startsOnSale?: boolean;

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { comboAssign, comboCopyCredentials, comboStockLoad } from "@/lib/stock/combo.functions";
+import { comboAssign, comboStockLoad } from "@/lib/stock/combo.functions";
 import { getSavedCode } from "@/lib/notify/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { copyText } from "@/lib/browser/clipboard";
+import { deliveryWhatsAppUrl } from "@/lib/stock/registration";
 import type { PendingCombo } from "@/components/customer/web-orders";
 import { money, phoneNumber, type OpsRecord } from "@/lib/workspace/model";
 import { toast } from "sonner";
@@ -32,7 +32,7 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
   const [client, setClient] = useState("");
   const [title, setTitle] = useState(pendingOrder?.title.slice(0,140) || "");
   const [protect, setProtect] = useState(false);
-  const [result, setResult] = useState<{ id: string; text: string; url: string } | null>(null);
+
   const decidedOrderClient = useRef<string | undefined>(undefined);
   const request = useRef<{ key: string; id: string } | null>(null);
 
@@ -110,18 +110,20 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
     if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() };
     setBusy(true);
     setError("");
-    setResult(null);
+
     try {
       const delivery = await comboAssign({ data: {
         code: getSavedCode(), requestId: request.current.id, clientId: client, title,
         kind: "mixed", protected: protect, items, pendingOrderId: pendingOrder?.id,
       } });
-      setResult(delivery);
+      const destination=deliveryWhatsAppUrl(clients.find(row=>row.id===client)?.data.whatsapp||"",delivery.text);
       request.current = null;
       setSelection({});
       setTotalInput(null);
-      await load();
       toast.success("Combo entregado");
+      onDelivered?.();
+      if(destination){window.location.assign(destination);return;}
+      await load();
     } catch (error) {
       setError(error instanceof Error ? error.message : "No se pudo asignar");
     } finally {
@@ -208,20 +210,7 @@ export function StockComboPlanner({ records = [], onDelivered, pendingOrder }: {
           {busy ? "Guardando…" : "Confirmar entrega"}
         </Button>
       </form>
-      {result && <div className="space-y-2 rounded-xl border p-3">
-        <strong>Entrega registrada</strong>
-        <Button type="button" onClick={async () => {
-          try {
-            await copyText(() => comboCopyCredentials({data:{code:getSavedCode(),id:result.id}}));
-            toast.success("Credenciales copiadas");
-          } catch (cause) { toast.error(cause instanceof Error ? cause.message : "No se pudieron copiar las credenciales"); }
-        }}>Copiar credenciales</Button>
-        {result.url && <Button type="button" variant="outline" onClick={async () => {
-          try { await copyText(result.text); toast.success("Documento copiado"); }
-          catch (cause) { toast.error(cause instanceof Error ? cause.message : "No se pudo copiar el documento"); }
-        }}>Copiar documento protegido</Button>}
-        {onDelivered && <Button variant="outline" onClick={onDelivered}>Ir a Entregas</Button>}
-      </div>}
+
       </div>
     </section>
   );
