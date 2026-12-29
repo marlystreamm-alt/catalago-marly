@@ -359,7 +359,61 @@ export const pairWarranty=createServerFn({method:"POST"}).validator((v:unknown)=
 export const pairExpenses=createServerFn({method:"POST"}).validator((v:unknown)=>z.object({code}).parse(v)).handler(async({data:d})=>{
  await adminGate(d.code);
  const {opsDB}=await import("@/lib/workspace/operations.server");
- const {data,error,count}=await opsDB().from("ma2_pair_warranty").select("event_id,created_at,pair_number,service,extra_cents",{count:"exact"}).order("created_at",{ascending:false});
+ const {data,error,count}=await opsDB().from("ma2_pair_warranty").select("event_id,created_at,pair_number,stock_id,service,extra_cents",{count:"exact"}).order("created_at",{ascending:false});
  if(error||!data||count!==data.length)throw Error("Consulta incompleta");
- return data as {event_id:string;created_at:string;pair_number:number;service:string;extra_cents:number}[];
+ return data as {event_id:string;created_at:string;pair_number:number|null;stock_id:string;service:string;extra_cents:number}[];
+});
+
+/** Replace a single component of a native package without changing the assignment. */
+export const nativePackageAccess=createServerFn({method:"POST"}).validator((v:unknown)=>z.object({
+ code,id:z.string().uuid(),version:z.string().datetime({offset:true}),action:z.enum(["edit","warranty"]),
+ index:z.number().int().min(0).max(9),username:z.string().trim().min(1).max(250),password:z.string().max(1000),
+ cents:z.number().int().min(0).max(2147483647).default(0)
+}).parse(v)).handler(async({data:d})=>{
+ await adminGate(d.code);
+ const {opsDB}=await import("@/lib/workspace/operations.server");
+ const {encryptPayload,decryptPayload}=await import("@/lib/deliveries/deliveries.server");
+ const {rowToStock}=await import("./stock.server");
+ const {registeredKeys}=await import("./registration");
+ const {createHash}=await import("node:crypto");
+ const db=opsDB(), err=()=>new Error("Verifica el paquete y la entrega antes de guardar.");
+ const {data:row}=await db.from("stock_items").select("*").eq("id",d.id).is("business_id",null).single();
+ if(!row||row.account_type!=="Paquete")throw err();
+ const unit=await rowToStock(row);
+ if(!unit.packageAccesses?.[d.index]||unit.updatedAt!==d.version)throw err();
+ if(d.action==="warranty"&&!d.password)throw err();
+ const old=unit.packageAccesses, before=packageCredentials(old);
+ const target=old[d.index];
+ const updated=old.map((a,i)=>i===d.index?{...a,username:d.username,password:d.password||a.password}:a);
+ validatePackage(updated);
+ if(updated.some(a=>/[\r\n]/.test(a.username)||/[\r\n]/.test(a.password)))throw err();
+ const after=packageCredentials(updated);
+ let order="",previous="",next="";
+ const replace=(s:string)=>{if(typeof s!=="string"||s.split(before).length!==2)throw err();return s.replace(before,()=>after)};
+ if(d.action==="warranty"){
+  if(!row.related_order_id)throw err();
+  const result=await db.from("ma2_ops_records").select("payload_cipher").eq("id",row.related_order_id).eq("module","requests").eq("status","completed").is("archived_at",null).single();
+  if(!result.data)throw err();order=result.data.payload_cipher;
+  const payload=await decryptPayload<Record<string,string>>(order);
+  const combo=payload.comboStockIds?JSON.parse(payload.comboStockIds):[];
+  if(payload.manualStockId!==d.id&&(!Array.isArray(combo)||combo.filter((x:unknown)=>x===d.id).length!==1))throw err();
+  if(row.protected_delivery_id){
+   if(String(row.protected_delivery_id)!==row.related_order_id)throw err();
+   const doc=await db.from("notification_log").select("detail").eq("id",row.protected_delivery_id).eq("channel","protected_delivery").is("delivery_business_id",null).single();
+   if(!doc.data)throw err();previous=doc.data.detail;
+   const record=await decryptPayload<Record<string,unknown>>(previous);
+   if(record.id!==row.related_order_id||!(record.status==="active"||(record.status==="suspended"&&record.pendingSetup===true)))throw err();
+   if(record.password===before&&record.username===old[0].username)next=await encryptPayload({...record,username:updated[0].username,password:after,updatedAt:new Date().toISOString()});
+   else next=await encryptPayload({...record,notes:replace(String(record.notes||"")),updatedAt:new Date().toISOString()});
+  }else{
+   if(payload.deliveryUrl)throw err();
+   next=await encryptPayload({...payload,reply:replace(payload.reply)});
+  }
+ }
+ const keys=registeredKeys({...unit,packageAccesses:updated}).map(k=>createHash("sha256").update(k.replaceAll("\u0000","\u001f")).digest("hex"));
+ const result=await db.rpc("ma2_native_package_access",{p_id:d.id,p_version:d.version,p_action:d.action,p_service:target.platform,
+ p_user:updated[0].username,p_cipher:await encryptPayload({password:after,packageAccesses:updated}),p_keys:keys,
+ p_cents:d.cents,p_order:order,p_previous:previous,p_next:next});
+ if(result.error||result.data!==true)throw err();
+ return true;
 });

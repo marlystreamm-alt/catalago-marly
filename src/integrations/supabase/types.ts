@@ -1732,6 +1732,7 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      ma2_native_package_access: { Args: { p_id:string;p_version:string;p_action:string;p_service:string;p_user:string;p_cipher:string;p_keys:string[];p_cents:number;p_order:string;p_previous:string;p_next:string }; Returns:boolean };
       ma2_pair_replace: { Args: { p_num:number;p_d:string;p_v:string;p_order:string;p_previous:string;p_next:string;p_target:string;p_dv:string;p_vv:string;p_user:string;p_cipher:string;p_cents:number }; Returns:boolean };
       ma2_package_action: { Args: { p_users:string[];p_cipher:string[]; p_number:number;p_disney:string;p_vix:string;p_dversion:string;p_vversion:string;p_action:string;p_notes:string[];p_expiry:string|null;p_move:string|null }; Returns:boolean };
       ma2_stock_confirmed_pair_refs: { Args: Record<string,never>; Returns:{numero:number;tanda:number;disney:string;vix:string;pending:boolean}[] };

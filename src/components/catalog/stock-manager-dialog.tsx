@@ -1,3 +1,4 @@
+import {NativePackage} from "./native-package";
 import {PackageCard} from "./package-card";
 import {LinkedPackage} from "./linked-package";
 import { ReportAccountButton } from "@/components/workspace/support-panel";
@@ -1279,6 +1280,7 @@ export function StockManagerDialog({
                 const renderUnit=(x:StockItem)=>{
                 const d = daysUntil(x.expiresOn);
                 const statusText = x.renewalStatus === "Pendiente de recuperación" ? x.renewalStatus : x.renewalStatus==="Baja anticipada" ? "Baja anticipada" : isExpired(x) ? "Caducada" : isContainer(x) ? "Dividida en perfiles · vigente" : x.status==="available"&&admin&&!availableIds.has(x.id)?"Datos incompletos":x.status === "review" ? "Validar cuenta" : ["assigned", "expiring"].includes(x.status) && d !== null && d <= 7 && d >= 0 ? `Por vencer · ${d === 0 ? "hoy" : `${d}d`}` : STOCK_STATUS_LABELS[x.status];
+                if(admin&&x.packageAccesses?.length)return <NativePackage key={x.id} item={x} code={code} status={statusText} busy={busy} assign={availableIds.has(x.id)&&can("stock_assign")?()=>openManualDelivery(x):undefined} details={()=>setToolsItem(x)} refresh={async()=>{await load();onValidityChanged?.()}}/>;
                 if(x.packageAccesses?.length)return <PackageCard key={x.id} title={x.platform} number={x.id.slice(-6).toUpperCase()}
                   accounts={x.packageAccesses.map(a=>({platform:a.platform,username:a.username,providerExpiresOn:x.providerExpiresOn}))}
                   status={statusText} expiry={x.status==="available"?undefined:x.expiresOn||"Por confirmar"} busy={busy}

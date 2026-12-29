@@ -708,7 +708,7 @@ export function SellerWorkspace() {
 
 import {pairExpenses} from "@/lib/stock/stock.functions";
 function WarrantyExpenses(){
- const [list,update]=useState<{event_id:string;created_at:string;pair_number:number;service:string;extra_cents:number}[]>([]);
+ const [list,update]=useState<{event_id:string;created_at:string;pair_number:number|null;stock_id:string;service:string;extra_cents:number}[]>([]);
  const [msg,setMsg]=useState("");
  return <details className="seller-disclosure" onToggle={async e=>{
   if(!e.currentTarget.open)return;
@@ -716,6 +716,6 @@ function WarrantyExpenses(){
   try{const rows=await pairExpenses({data:{code:getSavedCode()}});update(rows);setMsg("Gasto adicional acumulado $"+(rows.reduce((a,r)=>a+r.extra_cents,0)/100).toFixed(2)+" MXN");}
   catch{setMsg("No se pudieron consultar los gastos de garantía.")}}}>
   <summary>Reemplazos por garantía</summary><p>{msg}</p>
-  {list.map(r=><p key={r.event_id}>{new Date(r.created_at).toLocaleDateString("es-MX",{timeZone:"America/Monterrey"})} · #{r.pair_number} · {r.service} · ${(r.extra_cents/100).toFixed(2)} MXN</p>)}
+  {list.map(r=><p key={r.event_id}>{new Date(r.created_at).toLocaleDateString("es-MX",{timeZone:"America/Monterrey"})} · #{r.pair_number??r.stock_id.slice(-6).toUpperCase()} · {r.service} · ${(r.extra_cents/100).toFixed(2)} MXN</p>)}
  </details>
 }
