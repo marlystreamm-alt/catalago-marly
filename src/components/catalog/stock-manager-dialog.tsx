@@ -1255,10 +1255,10 @@ export function StockManagerDialog({
 
             {busy ? <Loader2 className="mx-auto size-5 animate-spin" /> : null}
             {pairLoadError&&<p role="alert" className="text-sm text-destructive">{pairLoadError}</p>}
-            {admin&&pairRows.map(row=><LinkedPackage key={row.pair.disney+row.pair.vix} row={row} code={code} busy={busy}
+            <div className="overflow-hidden rounded-2xl border">
+            {admin&&pairRows.map(row=><LinkedPackage stockMode key={row.pair.disney+row.pair.vix} row={row} code={code} busy={busy}
               status={row.ready?"Disponible":({available:"Revisar",sold:"Asignada",review:"Revisar",expired:"Vencida",expiring:"Por vencer",all:"Revisar"})[pairTab(row)]}
               assign={onOpenPair} clientId={initialClient?.id} refresh={async()=>{await load();onValidityChanged?.()}}/>)}
-            <div className="overflow-hidden rounded-2xl border">
               {Array.from(new Set(tabItems.map(x=>isMicrosoftProduct(x.platform)&&!x.parentStockId&& !isContainer(x)?`links:${x.durationMonths}`:x.parentStockId||x.id))).map(rootId=>{
                 const linkGroup=rootId.startsWith("links:");
                 const groupKey=(x:StockItem)=>isMicrosoftProduct(x.platform)&&!x.parentStockId&&!isContainer(x)?`links:${x.durationMonths}`:x.parentStockId||x.id;
@@ -1280,8 +1280,8 @@ export function StockManagerDialog({
                 const renderUnit=(x:StockItem)=>{
                 const d = daysUntil(x.expiresOn);
                 const statusText = x.renewalStatus === "Pendiente de recuperación" ? x.renewalStatus : x.renewalStatus==="Baja anticipada" ? "Baja anticipada" : isExpired(x) ? "Caducada" : isContainer(x) ? "Dividida en perfiles · vigente" : x.status==="available"&&admin&&!availableIds.has(x.id)?"Datos incompletos":x.status === "review" ? "Validar cuenta" : ["assigned", "expiring"].includes(x.status) && d !== null && d <= 7 && d >= 0 ? `Por vencer · ${d === 0 ? "hoy" : `${d}d`}` : STOCK_STATUS_LABELS[x.status];
-                if(admin&&x.packageAccesses?.length)return <NativePackage key={x.id} item={x} code={code} status={statusText} busy={busy} assign={availableIds.has(x.id)&&can("stock_assign")?()=>openManualDelivery(x):undefined} details={()=>setToolsItem(x)} refresh={async()=>{await load();onValidityChanged?.()}}/>;
-                if(x.packageAccesses?.length)return <PackageCard key={x.id} title={x.platform} number={x.id.slice(-6).toUpperCase()}
+                if(admin&&x.packageAccesses?.length)return <NativePackage stockMode key={x.id} item={x} code={code} status={statusText} busy={busy} assign={availableIds.has(x.id)&&can("stock_assign")?()=>openManualDelivery(x):undefined} details={()=>setToolsItem(x)} refresh={async()=>{await load();onValidityChanged?.()}}/>;
+                if(x.packageAccesses?.length)return <PackageCard stockMode key={x.id} title={x.platform} number={x.id.slice(-6).toUpperCase()}
                   accounts={x.packageAccesses.map(a=>({platform:a.platform,username:a.username,providerExpiresOn:x.providerExpiresOn}))}
                   status={statusText} expiry={x.status==="available"?undefined:x.expiresOn||"Por confirmar"} busy={busy}
                   assign={availableIds.has(x.id)&&can("stock_assign")?()=>openManualDelivery(x):undefined}
