@@ -401,3 +401,24 @@ export const portalDocument = createServerFn({ method: "POST" })
       throw new Error("Documento no disponible");
     return { attachment: doc.data.attachment, filename: doc.data.filename || "documento" };
   });
+
+export const opsMergeMainClients = createServerFn({ method: "POST" })
+  .validator((v: unknown) => auth.extend({
+    sourceId: id, targetId: id, sourceVersion: z.number().int().positive(),
+    targetVersion: z.number().int().positive(), confirmed: z.literal(true),
+  }).parse(v))
+  .handler(async ({ data }) => {
+    await gate(data.code);
+    const {mergeMainClients}=await import("./corrections.server");
+    return mergeMainClients(data.sourceId,data.targetId,data.sourceVersion,data.targetVersion);
+  });
+
+export const opsReverseMainDelivery = createServerFn({ method: "POST" })
+  .validator((v:unknown)=>auth.extend({
+    id, version:z.string().min(1).max(100), accessRecovered:z.literal(true),
+  }).parse(v))
+  .handler(async({data})=>{
+    await gate(data.code);
+    const {reverseMainDelivery}=await import("./corrections.server");
+    return reverseMainDelivery(data.id,data.version);
+  });

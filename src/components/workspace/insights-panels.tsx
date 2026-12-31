@@ -1,3 +1,4 @@
+import { opsReverseMainDelivery } from "@/lib/workspace/operations.functions";
 import { isStockClosure } from "@/lib/stock/profile-occupancy";
 import { stockCredentialsText } from "@/lib/stock/delivery-panel";
 import { ReportAccountButton } from "./support-panel";
@@ -256,6 +257,14 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
       return saved;
     }} /> });
   };
+  const reverseDelivery=async(item:StockItem)=>{
+    if(busy||!confirm("¿Deseas revertir esta entrega y regresar la cuenta al stock disponible? Al confirmar declaras que recuperaste el acceso del cliente."))return;
+    setBusy(true);
+    try {
+      await opsReverseMainDelivery({data:{code:getSavedCode(),id:item.id,version:item.updatedAt,accessRecovered:true}});
+      await load();onChanged?.();toast.success("Entrega revertida; cuenta disponible. Pagos sin cambios.");
+    }catch(e){toast.error(errorText(e));}finally{setBusy(false);}
+  };
   const markNoRenewal = (item: StockItem) => verifyUnit(item, false);
   const saveRenewal=async(r:StockItem,date?:string,moveId?:string)=>{
     setBusy(true);
@@ -413,7 +422,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
             const text = [manual.data.reply === "Entrega manual" ? "" : manual.data.reply, manual.data.deliveryUrl].filter(Boolean).join("\n");
             return <DeliveryCard key={id} deliveredOn={date} platform={manual.data.platform || manual.title} client={client?.title}
               phone={client?.data.whatsapp} expiry={expiry} amount={manual.data.amount ? Number(manual.data.amount) : undefined}
-              countdown={archived ? "Liberada" : countdownText(expiry)} daysLeft={daysLeft} tone={TONE_CLASSES[archived ? "expired" : renewalTone(daysLeft, limits)]}
+              countdown={manual.data.deliveryReverted ? "Revertida" : archived ? "Liberada" : countdownText(expiry)} daysLeft={daysLeft} tone={TONE_CLASSES[archived ? "expired" : renewalTone(daysLeft, limits)]}
               edit={() => setEditorOrder(manual)}
               credentials={!archived && (documentId || text) ? () => openCredentials(text ? async () => text : undefined, documentId) : undefined} />;
           }
@@ -450,7 +459,7 @@ export function StockInsights({ sales = false, showSummary = true, limits=DEFAUL
               const canRenew = !closed && Boolean(r.clientName || r.deliveredOn) && ["assigned","expired","expiring","review"].includes(r.status);
               const docId = r.protectedDeliveryId || linkedOrder?.protectedDeliveryId || (linkedRequest ? linkedRequest.id : undefined);
               return <DeliveryCard key={r.id} embedded={Boolean(combo)} deliveredOn={r.deliveredOn || date} platform={deliveryPlatformLabel(label)} serviceType={r.stockKind === "profile" ? "Perfil" : "Completa"}
-                footer={!closed && <div className="flex flex-wrap gap-2"><ReportAccountButton stockId={r.id} replacement/><ReportAccountButton stockId={r.id} compact/></div>}
+                footer={!closed && <div className="flex flex-wrap gap-2"><ReportAccountButton stockId={r.id} replacement/><ReportAccountButton stockId={r.id} compact/>{scope==="deliveries"&&!combo&&!linkedOrder&&!webOrder&&linkedRequest?.data.manualStockId===r.id&&linkedRequest.status==="completed"&&!r.parentStockId&&!profiles.length&&["assigned","expiring"].includes(r.status)&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>void reverseDelivery(original)}>Revertir cuenta</Button>}</div>}
                 administration={scope === "deliveries" ? {
                   copy: webOrder?.credentials ? undefined : () => openCredentials(copy),
                   document: docId ? () => openCredentials(undefined, docId) : undefined,

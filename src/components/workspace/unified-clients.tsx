@@ -1,4 +1,4 @@
-import { walletPost } from "@/lib/workspace/operations.functions";
+import { walletPost, opsMergeMainClients } from "@/lib/workspace/operations.functions";
 import { customerCreditMode } from "@/lib/customer/credit-mode.functions";
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {toast} from "sonner";
@@ -23,6 +23,7 @@ function AccessSheet({email,password,phone,onHide}:{email:string;password:string
 const empty:HistoryData={accounts:[],purchases:[],stock:[],released:[],orders:[],replacements:[]};
 export function UnifiedClients({records,entries,reload,onAssign,onWallet}:{records:OpsRecord[];entries:Entry[];reload:()=>Promise<void>;onAssign:(id:string)=>void;onWallet:(id:string)=>void}){
  const [data,setData]=useState<HistoryData|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false),[temporary,setTemporary]=useState<{id:string;password:string;email?:string;reference?:string}|null>(null);
+ const [mergeOpen,setMergeOpen]=useState(false),[sourceId,setSourceId]=useState(""),[targetId,setTargetId]=useState("");
  const requests=useRef(new Map<string,string>());
  const refresh=useCallback(async()=>{try{setData(await mainClientHistory({data:{code:getSavedCode()}}));setError("");}catch(e){setError(errorText(e));}},[]);
  useEffect(()=>{void refresh();},[refresh]);
@@ -35,6 +36,20 @@ export function UnifiedClients({records,entries,reload,onAssign,onWallet}:{recor
  const unlinked=data?data.orders.length-[...histories.values()].reduce((count,h)=>count+h.rows.filter(r=>r.id.startsWith("order:")).length,0):0;
  return <div className="space-y-3">
  <Button size="sm" disabled={busy||Boolean(temporary)} onClick={()=>void run(async()=>{const r=await customerManageGenerateNewAccess({data:{code:getSavedCode()}});setTemporary(r);toast.success("Acceso generado");})}>Generar acceso automático</Button>
+ <Button size="sm" variant="outline" disabled={busy} onClick={()=>setMergeOpen(value=>!value)}>Unificar clientes</Button>
+ {mergeOpen&&<form className="grid gap-2 rounded-lg border p-3" onSubmit={event=>{
+    event.preventDefault();
+    const source=displayRecords.find(r=>r.id===sourceId&&r.module==="clients"),target=displayRecords.find(r=>r.id===targetId&&r.module==="clients");
+    if(!source||!target||source.id===target.id||busy)return;
+    if(!confirm(`¿Confirmas que son la misma persona? Se conservará ${target.title} y se unificará el historial de ${source.title}.`))return;
+    void run(async()=>{
+      await opsMergeMainClients({data:{code:getSavedCode(),sourceId:source.id,targetId:target.id,sourceVersion:source.version,targetVersion:target.version,confirmed:true}});
+      setMergeOpen(false);setSourceId("");setTargetId("");toast.success("Clientes unificados");
+    });
+ }}>
+ <label className="grid gap-1 text-sm">Ficha duplicada<select required value={sourceId} onChange={e=>setSourceId(e.target.value)} className="rounded-lg border bg-background p-2"><option value="">Seleccionar</option>{displayRecords.filter(r=>r.module==="clients"&&r.status==="active"&&r.id!==targetId).map(r=><option key={r.id} value={r.id}>{r.title} · {r.data.whatsapp}</option>)}</select></label>
+ <label className="grid gap-1 text-sm">Ficha que se conserva<select required value={targetId} onChange={e=>setTargetId(e.target.value)} className="rounded-lg border bg-background p-2"><option value="">Seleccionar</option>{displayRecords.filter(r=>r.module==="clients"&&r.status==="active"&&r.id!==sourceId).map(r=><option key={r.id} value={r.id}>{r.title} · {r.data.whatsapp}</option>)}</select></label>
+ <Button type="submit" disabled={busy||!sourceId||!targetId}>Unificar</Button></form>}
  {temporary?.email&&<AccessSheet email={temporary.email} password={temporary.password} reference={temporary.reference} phone={displayRecords.find(record=>data?.accounts.some(a=>a.client_id===record.id&&a.email===temporary.email))?.data.whatsapp} onHide={()=>setTemporary(null)}/>}
  {error&&<p role="alert" className="text-sm text-destructive">{error} · <Button size="sm" variant="outline" onClick={()=>void refresh()}>Reintentar</Button></p>}
  {!data&&!error&&<p className="text-xs text-muted-foreground">Cargando historial y origen de clientes…</p>}

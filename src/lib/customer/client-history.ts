@@ -67,7 +67,8 @@ export function buildClientHistories(records:OpsRecord[],data:HistoryData){
   if(data.purchases.some(p=>p.client_id===id&&p.stock_id===s.stock_id&&deliveryDateKey(p.created_at).startsWith(s.delivered_on))||data.orders.some(o=>o.stock_item_id===s.stock_id&&contactId(o.whatsapp,String(o.client_name||""))===id&&deliveryDateKey(o.delivered_on||o.finalized_at).startsWith(s.delivered_on)))continue;
   if(s.related_order_id)linkedRequests.add(s.related_order_id);
   const number=phone(s.client_whatsapp||"");
-  add(id,{id:"released:"+s.id,title:s.platform+" · "+(s.account_type||"Cuenta"),date:s.delivered_on,kind:"Cuenta anterior",detail:number?"Historial de entrega · WhatsApp +"+number:"Historial de entrega",amount:Number(s.sale_price),expires:s.expires_on});
+  const reversed=requestById.get(s.related_order_id)?.data.deliveryReverted==="true";
+  add(id,{id:"released:"+s.id,title:s.platform+" · "+(s.account_type||"Cuenta"),date:s.delivered_on,kind:"Cuenta anterior",detail:reversed?"Entrega revertida":number?"Historial de entrega · WhatsApp +"+number:"Historial de entrega",amount:Number(s.sale_price),expires:s.expires_on});
  }
  for(const r of records){
   if(!r.supportStockId)continue;
